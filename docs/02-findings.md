@@ -397,3 +397,9 @@ The Android audio backend logs startup, decoded sample duration, first successfu
 |---|---|---|---|---|---|
 | GE-161 | S2 | Settled foreground games keep simulating and invalidating, and the browser loop ignores the presentation cap | `Engine.cs`, `Engine.Pacing.cs` | deterministic pacing tests and live-loop CPU benchmark | fixed |
 | GE-162 | S3 | Static effect backgrounds rasterize again on every draw, and live catch-up copies snapshots for each step | `RenderEffects.cs`, `Engine.cs`, `GameView.cs` | retained-background pixel tests and frame-stage profiles | fixed |
+
+## Per-stage render statistics
+
+| ID | Sev | Finding | Location | Confirmed | Status |
+|---|---|---|---|---|---|
+| GE-170 | S3 | Total draw time cannot identify which rendering stage consumes the CPU budget | `RenderSystem.cs`, `RenderEffects.cs` | baseline PNG equality, stage and count tests, zero-allocation retained draw and raster stage benchmark | fixed |

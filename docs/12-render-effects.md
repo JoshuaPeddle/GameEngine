@@ -106,3 +106,19 @@ Bloom-marked custom layers draw once into a retained source surface, with any la
 ## Host GPU instrumentation (GE-142)
 
 `GameView.DrawBoundary` is an optional `Action<SKCanvas, bool>`. It receives `true` before scene rendering and `false` afterward, with the after callback protected by `finally`. Both calls use the scene's existing graphics lease. The canvas is borrowed for the duration of each callback and must not be retained. Observers run on the paint thread, must not throw and must not access live ECS state. With no observer, the host keeps its ordinary drawing path. Aurora uses these boundaries only in its isolated Android benchmark; a real Skia game UI check verifies balanced callbacks.
+
+## Per-stage render statistics (GE-170)
+
+Set `RenderOptions.DrawStats` to a `RenderStatsHandler(in RenderFrameStats stats, ReadOnlySpan<double> layerSeconds)`. The callback runs under the draw lock on the paint thread after canvas restoration. Keep it short and non-throwing. It can run alongside `DrawMeasured`. The span is borrowed for the callback and has one slot per `RenderEffects.Layers` entry in array order, with zero for skipped layers. A null handler disables stage instrumentation. The renderer reuses the timing buffer while the layer count stays the same.
+
+| Stage | Work measured |
+|---|---|
+| Background | Background shader and layers, including the cached image draw on a hit |
+| Entities | Snapshot traversal and culling, sprite atlas batches, animations, text and debug entity draws |
+| Layers | Custom layer callbacks and their shaders, plus the overlay shader. Each span slot measures the work for that layer only. |
+| Bloom | Source buffers and blits, additive batch redraw, blur and glow composite |
+| Composite | Resolution-cap and post-process buffer setup, cap blit and full-screen post-process pass |
+
+`TotalSeconds` also includes setup and cleanup outside these stages. The stats describe CPU draw and submission time. They exclude asynchronous GPU completion, the host HUD and frame pacing. `Accelerated` indicates whether the canvas has a GPU context. Counts cover snapshot entries that issued a draw, nonempty atlas batches and their real sprites in the entity pass, animation and text draws, configured layers, and offscreen surfaces created during the draw. `BackgroundCacheHit` flags reuse of the cached background image. `SceneWidth` and `SceneHeight` are the scene target size in device pixels after any resolution cap.
+
+To log p95, have the callback copy each stage's seconds into preallocated arrays and hand completed batches to a logger off the paint thread. For example, sort 300 samples per stage, read index 284 for the nearest-rank p95 and multiply by 1000 to log milliseconds. Copy any per-layer samples you need before the callback returns. Run `dotnet run --project GameEngine.Benchmarks -c Release -p:UsedAvaloniaProducts= -- --stages` for a raster example.

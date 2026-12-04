@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using GameEngine.Core.Systems;
 using SkiaSharp;
 
 namespace GameEngine.Core.Effects;
@@ -58,11 +60,13 @@ public sealed class RenderEffects : IDisposable
 
     public void InvalidateBackground() => Interlocked.Increment(ref backgroundVersion);
 
-    public void DrawBackground(SKCanvas canvas, in EffectFrame frame)
+    public void DrawBackground(SKCanvas canvas, in EffectFrame frame) => DrawBackground(canvas, frame, null);
+
+    internal void DrawBackground(SKCanvas canvas, in EffectFrame frame, RenderStatsCollector? stats)
     {
         if (!CacheBackground)
         {
-            DrawBackgroundCore(canvas, frame);
+            DrawBackgroundCore(canvas, frame, stats);
             return;
         }
         int version = Volatile.Read(ref backgroundVersion);
@@ -73,19 +77,20 @@ public sealed class RenderEffects : IDisposable
         {
             cachedBackground?.Dispose();
             cachedBackground = null;
-            Ensure(ref cachedBackgroundSurface, width, height, canvas.Context);
+            Ensure(ref cachedBackgroundSurface, width, height, canvas.Context, stats);
             cachedBackgroundSurface!.Canvas.Clear(SKColors.Transparent);
-            DrawBackgroundCore(cachedBackgroundSurface.Canvas, frame);
+            DrawBackgroundCore(cachedBackgroundSurface.Canvas, frame, stats);
             cachedBackground = cachedBackgroundSurface.Snapshot();
             cachedBackgroundVersion = version;
             cachedResolution = frame.Resolution;
             cachedCamera = frame.Camera;
             cachedScale = BackgroundScale;
         }
+        else if (stats is not null) stats.BackgroundCacheHit = true;
         canvas.DrawImage(cachedBackground, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
     }
 
-    private void DrawBackgroundCore(SKCanvas canvas, in EffectFrame frame)
+    private void DrawBackgroundCore(SKCanvas canvas, in EffectFrame frame, RenderStatsCollector? stats)
     {
         float scale = BackgroundScale;
         if (Background is not null)
@@ -100,7 +105,7 @@ public sealed class RenderEffects : IDisposable
             {
                 int width = Math.Max(1, (int)(frame.Resolution.Width * scale));
                 int height = Math.Max(1, (int)(frame.Resolution.Height * scale));
-                Ensure(ref backgroundSurface, width, height, canvas.Context);
+                Ensure(ref backgroundSurface, width, height, canvas.Context, stats);
                 var target = backgroundSurface!.Canvas;
                 target.Clear(SKColors.Transparent);
                 int saved = target.Save();
@@ -124,14 +129,18 @@ public sealed class RenderEffects : IDisposable
         canvas.DrawRect(SKRect.Create(frame.Resolution), paint);
         paint.Shader = null;
     }
-    public void DrawLayers(SKCanvas canvas, in EffectFrame frame, Action<SKCanvas>? drawBright = null)
+    public void DrawLayers(SKCanvas canvas, in EffectFrame frame, Action<SKCanvas>? drawBright = null) =>
+        DrawLayers(canvas, frame, drawBright, null);
+
+    internal void DrawLayers(SKCanvas canvas, in EffectFrame frame, Action<SKCanvas>? drawBright, RenderStatsCollector? stats)
     {
         var quality = Bloom;
         int width = Math.Max(1, (int)frame.Resolution.Width), height = Math.Max(1, (int)frame.Resolution.Height);
         if (quality != BloomQuality.Off)
         {
+            long bloomBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
             int divisor = quality switch { BloomQuality.Low => 4, BloomQuality.Medium => 3, _ => 2 };
-            Ensure(ref glow, Math.Max(1, width / divisor), Math.Max(1, height / divisor), canvas.Context);
+            Ensure(ref glow, Math.Max(1, width / divisor), Math.Max(1, height / divisor), canvas.Context, stats);
             if (filter is null || allocatedQuality != quality)
             {
                 filter?.Dispose();
@@ -141,30 +150,42 @@ public sealed class RenderEffects : IDisposable
                 allocatedQuality = quality;
             }
             glow!.Canvas.Clear(SKColors.Transparent);
+            if (stats is not null) stats.BloomTicks += Stopwatch.GetTimestamp() - bloomBegan;
         }
-        foreach (var layer in Layers)
+        for (int i = 0; i < Layers.Length; i++)
         {
+            var layer = Layers[i];
             if (layer.Bloom && quality != BloomQuality.Off)
             {
+                long bloomBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
                 float scale = quality switch { BloomQuality.Low => .5f, BloomQuality.Medium => .75f, _ => 1 };
-                Ensure(ref brightLayerSurface, Math.Max(1, (int)(width * scale)), Math.Max(1, (int)(height * scale)), canvas.Context);
+                Ensure(ref brightLayerSurface, Math.Max(1, (int)(width * scale)), Math.Max(1, (int)(height * scale)), canvas.Context, stats);
                 var target = brightLayerSurface!.Canvas;
                 target.Clear(SKColors.Transparent);
                 int saved = target.Save();
                 try
                 {
                     target.Scale((float)target.DeviceClipBounds.Width / width, (float)target.DeviceClipBounds.Height / height);
-                    DrawComposedLayer(layer, target, frame, width, height);
+                    if (stats is not null) stats.BloomTicks += Stopwatch.GetTimestamp() - bloomBegan;
+                    DrawTimedLayer(layer, target, frame, width, height, stats, i);
                 }
-                finally { target.RestoreToCount(saved); }
-                using var brightLayer = brightLayerSurface.Snapshot();
-                canvas.DrawImage(brightLayer, SKRect.Create(frame.Resolution), new SKSamplingOptions(SKFilterMode.Linear));
-                glow!.Canvas.DrawImage(brightLayer, new SKRect(0, 0, glow.Canvas.DeviceClipBounds.Width, glow.Canvas.DeviceClipBounds.Height), new SKSamplingOptions(SKFilterMode.Linear));
+                finally
+                {
+                    bloomBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+                    target.RestoreToCount(saved);
+                }
+                using (var brightLayer = brightLayerSurface.Snapshot())
+                {
+                    canvas.DrawImage(brightLayer, SKRect.Create(frame.Resolution), new SKSamplingOptions(SKFilterMode.Linear));
+                    glow!.Canvas.DrawImage(brightLayer, new SKRect(0, 0, glow.Canvas.DeviceClipBounds.Width, glow.Canvas.DeviceClipBounds.Height), new SKSamplingOptions(SKFilterMode.Linear));
+                }
+                if (stats is not null) stats.BloomTicks += Stopwatch.GetTimestamp() - bloomBegan;
             }
-            else DrawComposedLayer(layer, canvas, frame, width, height);
+            else DrawTimedLayer(layer, canvas, frame, width, height, stats, i);
         }
         if (quality != BloomQuality.Off)
         {
+            long bloomBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
             if (drawBright is not null)
             {
                 int saved = glow!.Canvas.Save();
@@ -176,19 +197,38 @@ public sealed class RenderEffects : IDisposable
                 finally { glow.Canvas.RestoreToCount(saved); }
             }
             using var bright = glow!.Snapshot();
-            Ensure(ref blurredSurface, bright.Width, bright.Height, canvas.Context);
+            Ensure(ref blurredSurface, bright.Width, bright.Height, canvas.Context, stats);
             blurredSurface!.Canvas.Clear(SKColors.Transparent);
             blurredSurface.Canvas.DrawImage(bright, 0, 0, new SKSamplingOptions(SKFilterMode.Linear), blur);
             using var image = blurredSurface.Snapshot();
             composite.Color = SKColors.White.WithAlpha((byte)(Math.Clamp(BloomStrength, 0, 1) * 255));
             canvas.DrawImage(image, SKRect.Create(frame.Resolution), new SKSamplingOptions(SKFilterMode.Linear), composite);
+            if (stats is not null) stats.BloomTicks += Stopwatch.GetTimestamp() - bloomBegan;
         }
-        if (Overlay is not null) DrawShader(canvas, Overlay, frame);
+        if (Overlay is not null)
+        {
+            long layerBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+            DrawShader(canvas, Overlay, frame);
+            if (stats is not null) stats.LayersTicks += Stopwatch.GetTimestamp() - layerBegan;
+        }
     }
-    private void DrawComposedLayer(EffectLayer layer, SKCanvas canvas, in EffectFrame frame, int width, int height)
+
+    private void DrawTimedLayer(EffectLayer layer, SKCanvas canvas, in EffectFrame frame, int width, int height,
+        RenderStatsCollector? stats, int index)
+    {
+        long began = stats is null ? 0 : Stopwatch.GetTimestamp();
+        try { DrawComposedLayer(layer, canvas, frame, width, height, stats); }
+        finally
+        {
+            if (stats is not null) stats.RecordLayer(index, Stopwatch.GetTimestamp() - began);
+        }
+    }
+
+    private void DrawComposedLayer(EffectLayer layer, SKCanvas canvas, in EffectFrame frame, int width, int height,
+        RenderStatsCollector? stats)
     {
         if (layer.Shader is null) { DrawLayer(layer, canvas, frame); return; }
-        Ensure(ref layerSurface, width, height, canvas.Context);
+        Ensure(ref layerSurface, width, height, canvas.Context, stats);
         layerSurface!.Canvas.Clear(SKColors.Transparent);
         DrawLayer(layer, layerSurface.Canvas, frame);
         using var image = layerSurface.Snapshot();
@@ -209,11 +249,13 @@ public sealed class RenderEffects : IDisposable
         try { layer.Draw(canvas, frame); }
         finally { canvas.RestoreToCount(saved); }
     }
-    private static void Ensure(ref SKSurface? surface, int width, int height, GRRecordingContext? context)
+    private static void Ensure(ref SKSurface? surface, int width, int height, GRRecordingContext? context,
+        RenderStatsCollector? stats)
     {
         if (surface is not null && surface.Canvas.DeviceClipBounds.Width == width && surface.Canvas.DeviceClipBounds.Height == height && surface.Context?.Handle == context?.Handle) return;
         surface?.Dispose();
         surface = (context is null ? SKSurface.Create(new SKImageInfo(width, height)) : SKSurface.Create(context, true, new SKImageInfo(width, height))) ?? throw new InvalidOperationException("Cannot allocate effect surface.");
+        if (stats is not null) stats.SurfacesCreated++;
     }
     public void Dispose()
     {
