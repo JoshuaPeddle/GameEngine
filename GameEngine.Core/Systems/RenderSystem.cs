@@ -100,42 +100,83 @@ namespace GameEngine.Core.Systems
             lock (_drawLock)
             {
                 if (_disposed) return;
-                var measured = options.DrawMeasured;
-                long began = measured is null ? 0 : Stopwatch.GetTimestamp();
-                int saved = canvas.Save();
+                var handler = options.DrawStats;
+                if (handler is null)
+                {
+                    DrawFrame(canvas, snapshot, viewport, null, null);
+                    return;
+                }
+
+                // A reentrant draw must preserve the outer callback's borrowed span.
+                var stats = availableStats ?? new RenderStatsCollector();
+                availableStats = stats.Next;
                 try
                 {
-                    var bounds = viewport ?? FullCanvas(canvas);
-                    if (viewport is not null) canvas.ClipRect(bounds);
-                    var device = DeviceSize(canvas, bounds);
-                    if (options.Effects?.PostProcess is { } postProcess)
-                    {
-                        int width = device.Width, height = device.Height;
-                        if (postSurface is null || postSurface.Canvas.DeviceClipBounds.Width != width || postSurface.Canvas.DeviceClipBounds.Height != height || postSurface.Context?.Handle != canvas.Context?.Handle)
-                        {
-                            postSurface?.Dispose();
-                            postSurface = canvas.Context is { } context ? SKSurface.Create(context, true, new SKImageInfo(width, height)) : SKSurface.Create(new SKImageInfo(width, height));
-                        }
-                        DrawResolutionLimited(postSurface!.Canvas, snapshot, new SKRect(0, 0, width, height), device);
-                        using var image = postSurface.Snapshot();
-                        using var content = image.ToShader();
-                        using var shader = postProcess.Create(new EffectFrame(effectTime, new SKSize(width, height), snapshot.ActiveCamera is { } cam ? new SKPoint((float)cam.Position.X, (float)cam.Position.Y) : default), content);
-                        canvas.Translate(bounds.Left, bounds.Top);
-                        canvas.Scale(bounds.Width / width, bounds.Height / height);
-                        if (shader is null) canvas.DrawImage(image, 0, 0, _animationSampling);
-                        else
-                        {
-                            using var paint = new SKPaint { Shader = shader };
-                            canvas.DrawRect(0, 0, width, height, paint);
-                        }
-                    }
-                    else DrawResolutionLimited(canvas, snapshot, bounds, device);
+                    stats.Reset(options.Effects?.Layers.Length ?? 0);
+                    DrawFrame(canvas, snapshot, viewport, stats, handler);
                 }
                 finally
                 {
-                    canvas.RestoreToCount(saved);
-                    measured?.Invoke(new(Stopwatch.GetElapsedTime(began).TotalSeconds, canvas.Context is not null));
+                    stats.Next = availableStats;
+                    availableStats = stats;
                 }
+            }
+        }
+
+        private RenderStatsCollector? availableStats;
+
+        private void DrawFrame(SKCanvas canvas, RenderSnapshot snapshot, SKRect? viewport,
+            RenderStatsCollector? stats, RenderStatsHandler? handler)
+        {
+            long statsBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+            var measured = options.DrawMeasured;
+            long began = measured is null ? 0 : Stopwatch.GetTimestamp();
+            int saved = canvas.Save();
+            try
+            {
+                var bounds = viewport ?? FullCanvas(canvas);
+                if (viewport is not null) canvas.ClipRect(bounds);
+                var device = DeviceSize(canvas, bounds);
+                if (options.Effects?.PostProcess is { } postProcess)
+                {
+                    long compositeBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+                    int width = device.Width, height = device.Height;
+                    if (postSurface is null || postSurface.Canvas.DeviceClipBounds.Width != width || postSurface.Canvas.DeviceClipBounds.Height != height || postSurface.Context?.Handle != canvas.Context?.Handle)
+                    {
+                        postSurface?.Dispose();
+                        postSurface = canvas.Context is { } context ? SKSurface.Create(context, true, new SKImageInfo(width, height)) : SKSurface.Create(new SKImageInfo(width, height));
+                        if (stats is not null && postSurface is not null) stats.SurfacesCreated++;
+                    }
+                    if (stats is not null) stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
+                    DrawResolutionLimited(postSurface!.Canvas, snapshot, new SKRect(0, 0, width, height), device, stats);
+                    compositeBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+                    DrawPostProcess(canvas, snapshot, bounds, postSurface, postProcess, width, height);
+                    if (stats is not null) stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
+                }
+                else DrawResolutionLimited(canvas, snapshot, bounds, device, stats);
+            }
+            finally
+            {
+                canvas.RestoreToCount(saved);
+                long statsEnded = stats is null ? 0 : Stopwatch.GetTimestamp();
+                measured?.Invoke(new(Stopwatch.GetElapsedTime(began).TotalSeconds, canvas.Context is not null));
+                if (stats is not null) stats.Report(handler!, statsEnded - statsBegan, canvas.Context is not null);
+            }
+        }
+
+        private void DrawPostProcess(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds, SKSurface surface,
+            RuntimeShader postProcess, int width, int height)
+        {
+            using var image = surface.Snapshot();
+            using var content = image.ToShader();
+            using var shader = postProcess.Create(new EffectFrame(effectTime, new SKSize(width, height), snapshot.ActiveCamera is { } cam ? new SKPoint((float)cam.Position.X, (float)cam.Position.Y) : default), content);
+            canvas.Translate(bounds.Left, bounds.Top);
+            canvas.Scale(bounds.Width / width, bounds.Height / height);
+            if (shader is null) canvas.DrawImage(image, 0, 0, _animationSampling);
+            else
+            {
+                using var paint = new SKPaint { Shader = shader };
+                canvas.DrawRect(0, 0, width, height, paint);
             }
         }
 
@@ -155,14 +196,21 @@ namespace GameEngine.Core.Systems
         }
 
         private SKSurface? sceneSurface;
-        private void DrawResolutionLimited(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds, SKSizeI device)
+        private void DrawResolutionLimited(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds, SKSizeI device,
+            RenderStatsCollector? stats)
         {
             int cap = options.MaxRenderWidth;
             if (cap == 0 || device.Width <= cap)
             {
-                DrawSnapshot(canvas, snapshot, bounds);
+                if (stats is not null)
+                {
+                    stats.SceneWidth = device.Width;
+                    stats.SceneHeight = device.Height;
+                }
+                DrawSnapshot(canvas, snapshot, bounds, stats);
                 return;
             }
+            long compositeBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
             int height = Math.Max(1, (int)Math.Round((double)device.Height * cap / device.Width));
             if (sceneSurface is null || sceneSurface.Canvas.DeviceClipBounds.Width != cap || sceneSurface.Canvas.DeviceClipBounds.Height != height || sceneSurface.Context?.Handle != canvas.Context?.Handle)
             {
@@ -170,10 +218,18 @@ namespace GameEngine.Core.Systems
                 var info = new SKImageInfo(cap, height);
                 sceneSurface = (canvas.Context is { } context ? SKSurface.Create(context, true, info) : SKSurface.Create(info))
                     ?? throw new InvalidOperationException("Cannot allocate scene surface.");
+                if (stats is not null) stats.SurfacesCreated++;
             }
-            DrawSnapshot(sceneSurface.Canvas, snapshot, new SKRect(0, 0, cap, height));
-            using var image = sceneSurface.Snapshot();
-            canvas.DrawImage(image, bounds, _animationSampling);
+            if (stats is not null)
+            {
+                stats.SceneWidth = cap;
+                stats.SceneHeight = height;
+                stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
+            }
+            DrawSnapshot(sceneSurface.Canvas, snapshot, new SKRect(0, 0, cap, height), stats);
+            compositeBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+            using (var image = sceneSurface.Snapshot()) canvas.DrawImage(image, bounds, _animationSampling);
+            if (stats is not null) stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
         }
 
         private readonly Action<SKCanvas> drawBright;
@@ -194,7 +250,7 @@ namespace GameEngine.Core.Systems
             }
             finally { canvas.RestoreToCount(saved); }
         }
-        private void DrawSnapshot(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds)
+        private void DrawSnapshot(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds, RenderStatsCollector? stats)
         {
             int saved = canvas.Save();
             try
@@ -209,28 +265,33 @@ namespace GameEngine.Core.Systems
                 canvas.Scale((float)viewport.ScaleX, (float)viewport.ScaleY);
                 canvas.ClipRect(new SKRect(0, 0, options.VirtualWidth, options.VirtualHeight));
                 var effectFrame = new EffectFrame(effectTime, new SKSize(options.VirtualWidth, options.VirtualHeight), snapshot.ActiveCamera is { } active ? new SKPoint((float)active.Position.X, (float)active.Position.Y) : default);
-                options.Effects?.DrawBackground(canvas, effectFrame);
+                if (options.Effects is { } backgroundEffects)
+                {
+                    long backgroundBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+                    backgroundEffects.DrawBackground(canvas, effectFrame, stats);
+                    if (stats is not null) stats.BackgroundTicks = Stopwatch.GetTimestamp() - backgroundBegan;
+                }
                 canvas.Translate(options.VirtualWidth / 2 + cameraEffect.Offset.X, options.VirtualHeight / 2 + cameraEffect.Offset.Y);
                 canvas.Scale(cameraEffect.Zoom);
                 canvas.Translate(-options.VirtualWidth / 2, -options.VirtualHeight / 2);
 
                 canvas.Save();
-                if (snapshot.ActiveCamera is { } camera)
+                var activeCamera = snapshot.ActiveCamera;
+                if (activeCamera is { } camera)
                 {
                     canvas.Translate(options.VirtualWidth / 2, options.VirtualHeight / 2);
                     canvas.Scale(camera.Zoom, camera.Zoom);
                     canvas.Translate(-((float)camera.Position.X), -((float)camera.Position.Y));
-
-                    DrawSnapshotEntries(canvas, snapshot, camera);
                 }
-                else
-                {
-                    DrawSnapshotEntries(canvas, snapshot, null);
-                }
+                long entitiesBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+                DrawSnapshotEntries(canvas, snapshot, activeCamera, stats);
+                if (stats is not null) stats.EntitiesTicks = Stopwatch.GetTimestamp() - entitiesBegan;
 
                 canvas.Restore();
                 drawingSnapshot = snapshot;
-                options.Effects?.DrawLayers(canvas, effectFrame, drawBright);
+                var layerEffects = options.Effects;
+                if (stats is not null) stats.SetLayerCount(layerEffects?.Layers.Length ?? 0);
+                layerEffects?.DrawLayers(canvas, effectFrame, drawBright, stats);
                 drawingSnapshot = RenderSnapshot.Empty;
                 canvas.Restore();
 
@@ -257,7 +318,7 @@ namespace GameEngine.Core.Systems
         // ── Snapshot-based rendering ────────────────────────────────────────
 
         private void DrawSnapshotEntries(SKCanvas canvas, RenderSnapshot snapshot,
-            RenderSnapshot.CameraData? camera)
+            RenderSnapshot.CameraData? camera, RenderStatsCollector? stats)
         {
             ReadOnlySpan<RenderSnapshot.Entry> entries = snapshot.Entries;
 
@@ -286,7 +347,7 @@ namespace GameEngine.Core.Systems
             {
                 ref readonly var entry = ref entries[i];
                 while (batchIndex < batches.Length && batches[batchIndex].Layer < entry.Layer)
-                    DrawAtlasBatch(canvas, batches[batchIndex++]);
+                    DrawAtlasBatch(canvas, batches[batchIndex++], stats);
 
                 // Visibility culling, against everything the entry draws rather than against
                 // its origin: a scaled or rotated sprite whose origin has left the view is
@@ -294,10 +355,12 @@ namespace GameEngine.Core.Systems
                 if (cull && !cameraBounds.IntersectsWith(VisualBounds(entry)))
                     continue;
 
+                bool drawn = false;
                 // Draw animation
                 if (options.DrawAnimations && entry.Animation is { ShouldDraw: true } anim)
                 {
-                    DrawSnapshotAnimation(canvas, entry, anim);
+                    drawn = DrawSnapshotAnimation(canvas, entry, anim);
+                    if (stats is not null && drawn) stats.AnimationDraws++;
                 }
 
                 // Draw text
@@ -310,6 +373,8 @@ namespace GameEngine.Core.Systems
                         text.TextAlign,
                         _textFont,
                         text.Paint);
+                    if (stats is not null) stats.TextDraws++;
+                    drawn = true;
                 }
 
                 // Draw bounding box (debug)
@@ -321,6 +386,7 @@ namespace GameEngine.Core.Systems
                         (float)entry.Transform.Position.X + (float)bbox.Width,
                         (float)entry.Transform.Position.Y + (float)bbox.Height);
                     canvas.DrawRect(rect, _boundingBoxPaint);
+                    drawn = true;
                 }
 
                 // Draw entity center (debug)
@@ -328,22 +394,29 @@ namespace GameEngine.Core.Systems
                 {
                     var center = FindEntryCenter(entry);
                     canvas.DrawPoint((float)center.X, (float)center.Y, _debugPointPaint);
+                    drawn = true;
                 }
+                if (stats is not null && drawn) stats.EntriesDrawn++;
             }
-            while (batchIndex < batches.Length) DrawAtlasBatch(canvas, batches[batchIndex++]);
+            while (batchIndex < batches.Length) DrawAtlasBatch(canvas, batches[batchIndex++], stats);
         }
 
-        private void DrawAtlasBatch(SKCanvas canvas, RenderSnapshot.AtlasBatch batch)
+        private void DrawAtlasBatch(SKCanvas canvas, RenderSnapshot.AtlasBatch batch, RenderStatsCollector? stats = null)
         {
             if (!options.DrawAnimations || batch.Count == 0) return;
             canvas.DrawAtlas(batch.Texture, batch.Sources, batch.Matrices, batch.Tints,
                 SKBlendMode.Modulate, _animationSampling,
                 batch.Blend == SpriteBlend.Additive ? _additivePaint : _animationPaint);
+            if (stats is not null)
+            {
+                stats.AtlasBatches++;
+                stats.AtlasSprites += batch.Count;
+            }
         }
 
         private static readonly SKPaint _additivePaint = new() { BlendMode = SKBlendMode.Plus };
 
-        private void DrawSnapshotAnimation(SKCanvas canvas,
+        private bool DrawSnapshotAnimation(SKCanvas canvas,
             in RenderSnapshot.Entry entry, in RenderSnapshot.AnimationData anim)
         {
             float frameWidth = anim.SourceRect.Width;
@@ -351,7 +424,7 @@ namespace GameEngine.Core.Systems
 
             var scale = entry.Transform.Scale;
             if (scale.X == 0 || scale.Y == 0)
-                return;
+                return false;
 
             Vec2 center = FindEntryCenter(entry);
 
@@ -374,6 +447,7 @@ namespace GameEngine.Core.Systems
             }
             canvas.DrawImage(image, anim.SourceRect, destRect, _animationSampling, _animationPaint);
             canvas.Restore();
+            return true;
         }
 
         private static Vec2 FindEntryCenter(in RenderSnapshot.Entry entry) =>
@@ -569,6 +643,7 @@ namespace GameEngine.Core.Systems
             }
         }
         public Action<DrawMeasurement>? DrawMeasured { get; set; }
+        public RenderStatsHandler? DrawStats { get; set; }
         public RenderEffects? Effects { get; set; }
         public static RenderOptions Default => new();
         public float VirtualWidth { get; set; } = 1600;
