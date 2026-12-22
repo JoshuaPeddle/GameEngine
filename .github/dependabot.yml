@@ -9,6 +9,15 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    # These packages must move to the same version together, or restore fails (NU1605, NU1608).
+    # templates/game/Directory.Packages.props pins Avalonia too: update it by hand in the same PR.
+    groups:
+      avalonia:
+        patterns:
+          - "Avalonia*"
+      roslyn:
+        patterns:
+          - "Microsoft.CodeAnalysis*"
     ignore:
       - dependency-name: "Microsoft.Maui.Controls.Compatibility"
       - dependency-name: "Microsoft.Maui.Controls"
