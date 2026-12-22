@@ -1,72 +1,42 @@
-﻿using SkiaSharp;
+using SkiaSharp;
 
 namespace GameEngine.Core
 {
-    public class Assets
+    // Owns every texture it decodes and every scaled animation it derives, and outlives the
+    // engines that draw from it: a render snapshot the host is still painting holds these
+    // bitmaps by reference, so nothing here is released when an entity, an animation or a
+    // whole scene goes away. Dispose an Assets only after the engines using it are disposed.
+    public class Assets : IDisposable
     {
         private readonly Dictionary<string, SKBitmap> textures = [];
-        private Dictionary<string, Sound> sounds = new(); 
+        private readonly Dictionary<string, Sound> sounds = [];
         private readonly Dictionary<string, Animation> animations = [];
+        private readonly Dictionary<string, Animation> scaledAnimations = [];
 
         private readonly IAssetSource source;
+        private bool disposed;
 
         public Assets(string manifestPath, IAssetSource source)
         {
             ArgumentNullException.ThrowIfNull(source);
             this.source = source;
-            LoadFromPath(manifestPath);
+            Load(AssetManifest.Load(manifestPath, source));
         }
 
         public IAssetSource Source => source;
 
         public Stream Open(string path) => source.Open(path);
 
-        private void LoadFromPath(string path)
+        private void Load(AssetManifest manifest)
         {
-            using var stream = source.Open(path);
-            using var reader = new StreamReader(stream);
+            foreach (var texture in manifest.Textures)
+                LoadTexture(texture.Name, texture.Path);
 
-            string? line;
-            while ((line = reader.ReadLine()) != null)
-                ParseLine(line);
-        }
+            foreach (var animation in manifest.Animations)
+                LoadAnimation(animation);
 
-        private void ParseLine(string line)
-        {
-            var trimmed = line.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith('#'))
-                return;
-
-            var parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-            switch (parts[0])
-            {
-                case "Texture":
-                    Require(parts, 3, line);
-                    LoadTexture(parts[1], parts[2]);
-                    break;
-                case "Font":
-                    Require(parts, 3, line);
-                    LoadFont(parts[1], parts[2]);
-                    break;
-                case "Animation":
-                    Require(parts, 5, line);
-                    LoadAnimation(parts[1], parts[2], int.Parse(parts[3]), int.Parse(parts[4]));
-                    break;
-                case "Sound":
-                    Require(parts, 3, line);
-                    LoadSound(parts[1], parts[2]);
-                    break;
-                default:
-                    throw new InvalidDataException($"Unknown asset directive '{parts[0]}' in: {line}");
-            }
-        }
-
-        private static void Require(string[] parts, int count, string line)
-        {
-            if (parts.Length < count)
-                throw new InvalidDataException(
-                    $"Asset directive '{parts[0]}' needs {count - 1} arguments but got {parts.Length - 1} in: {line}");
+            foreach (var sound in manifest.Sounds)
+                sounds.Add(sound.Name, new Sound(sound.Name, sound.Path));
         }
 
         public SKBitmap GetTexture(string name)
@@ -83,6 +53,21 @@ namespace GameEngine.Core
             return animations[name];
         }
 
+        // Scaled variants are cached rather than rebuilt, because each one decodes a bitmap of
+        // its own: without this, every scene reload leaked one per scaled entity.
+        public Animation GetAnimation(string name, Vec2 scaleSize)
+        {
+            var key = $"{name}@{scaleSize.X}x{scaleSize.Y}";
+
+            if (!scaledAnimations.TryGetValue(key, out var scaled))
+            {
+                scaled = GetAnimation(name).AsScaledAnimation(scaleSize);
+                scaledAnimations[key] = scaled;
+            }
+
+            return scaled;
+        }
+
         public Sound GetSound(string name)
         {
             return sounds[name];
@@ -96,19 +81,34 @@ namespace GameEngine.Core
             textures.Add(name, bitmap);
         }
 
-        private void LoadSound(string name, string path)
+        private void LoadAnimation(AnimationEntry entry)
         {
-            sounds.Add(name, new Sound(name, path));
+            if (!textures.TryGetValue(entry.Texture, out var texture))
+                throw new InvalidDataException(
+                    $"Animation '{entry.Name}' needs texture '{entry.Texture}', which the manifest does not declare. "
+                    + $"Declared textures: {string.Join(", ", textures.Keys)}.");
+
+            animations.Add(entry.Name, new Animation(texture, entry.Frames, entry.FrameDelayMs));
         }
 
-        private void LoadFont(string name, string path)
+        public void Dispose()
         {
-            //fonts.Add(name, new Font(path));
-        }
+            if (disposed)
+                return;
+            disposed = true;
 
-        private void LoadAnimation(string name, string textureName, int frames, int delay)
-        {
-            animations.Add(name, new Animation(textures[textureName], frames, delay));
+            foreach (var scaled in scaledAnimations.Values)
+                scaled.Dispose();
+            scaledAnimations.Clear();
+
+            foreach (var texture in textures.Values)
+                texture.Dispose();
+            textures.Clear();
+
+            animations.Clear();
+            sounds.Clear();
+
+            GC.SuppressFinalize(this);
         }
     }
 }

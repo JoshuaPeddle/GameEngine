@@ -1,117 +1,206 @@
-using static SDL2.SDL;
-using static SDL2.SDL_mixer;
+namespace GameEngine.Core.Systems;
 
-namespace GameEngine.Core.Systems
+public enum SoundType { BGM, SoundEffect }
+
+public sealed class AudioSystem : ISystem, IDisposable
 {
-    public enum SoundType { BGM, SoundEffect }
+    public const int MaximumEffectVoices = 31;
+    private const int MaximumPendingSounds = 128;
+    private static readonly SoundPlaybackOptions DefaultOptions = new();
+    private sealed record Voice(string Sound, int Priority, long Order);
+    private sealed record Pending(string Path, int Count, int Priority);
+    private readonly IAssetSource assetSource;
+    private readonly IAudioBackend backend;
+    private readonly bool ownsBackend;
+    private readonly Dictionary<string, string> paths = [];
+    private readonly Dictionary<string, SoundPlaybackOptions> options = [];
+    private readonly Dictionary<string, Pending> pending = [];
+    private readonly Dictionary<string, double> lastPlayed = [];
+    private readonly Dictionary<int, Voice> voices = [];
+    private readonly HashSet<(string, SoundType)> preloaded = [];
+    private readonly int maxVoices;
+    private bool manifestLoaded;
+    private bool disposed;
+    private double time;
+    private long order;
+    private float masterVolume = 1;
+    private float musicVolume = 1;
+    private float sfxVolume = 1;
+    private bool muted;
 
-    public class AudioSystem : ISystem, IDisposable
+    public AudioSystem(IAssetSource assetSource) : this(assetSource, AudioBackends.Create(), true) { }
+
+    public AudioSystem(IAssetSource assetSource, IAudioBackend backend, bool ownsBackend = false, int maxVoices = 16)
     {
-        private const int BgmChannel = 0;
-        private const int LoopForever = -1;
+        ArgumentNullException.ThrowIfNull(assetSource);
+        ArgumentNullException.ThrowIfNull(backend);
+        if (maxVoices < 1 || maxVoices > MaximumEffectVoices)
+            throw new ArgumentOutOfRangeException(nameof(maxVoices));
+        this.assetSource = assetSource;
+        this.backend = backend;
+        this.ownsBackend = ownsBackend;
+        this.maxVoices = maxVoices;
+    }
 
-        private readonly int _numSfxChannels = 31;
-        private readonly Dictionary<string, IntPtr> _chunkCache = [];
+    public string BackendName => backend.Name;
+    public bool IsAvailable => !disposed && backend.IsAvailable;
+    public string? UnavailableReason => disposed ? "The audio system has been disposed." : backend.UnavailableReason;
+    public static AudioSystem Create(IAssetSource assetSource) => new(assetSource);
 
-        private readonly IAssetSource _assetSource;
-        private Assets? _assets;
-        private bool _disposed;
+    public float MasterVolume { get => masterVolume; set { masterVolume = ValidateVolume(value); ApplyVolumes(); } }
+    public float MusicVolume { get => musicVolume; set { musicVolume = ValidateVolume(value); ApplyVolumes(); } }
+    public float SfxVolume { get => sfxVolume; set { sfxVolume = ValidateVolume(value); ApplyVolumes(); } }
+    public bool Muted { get => muted; set { muted = value; ApplyVolumes(); } }
 
-        public static bool IsSupportedPlatform =>
-            !OperatingSystem.IsBrowser()
-            && !OperatingSystem.IsAndroid()
-            && !OperatingSystem.IsIOS();
-
-        public static AudioSystem? TryCreate(IAssetSource assetSource)
+    public void ConfigureSound(string assetName, SoundPlaybackOptions playbackOptions)
+    {
+        ArgumentNullException.ThrowIfNull(playbackOptions);
+        options[assetName] = playbackOptions;
+        foreach (var (id, _) in voices.Where(pair => pair.Value.Sound == assetName)
+            .OrderByDescending(pair => pair.Value.Priority).ThenByDescending(pair => pair.Value.Order)
+            .Skip(playbackOptions.MaxConcurrentVoices).ToArray())
         {
-            if (!IsSupportedPlatform)
-                return null;
+            backend.StopVoice(id);
+            voices.Remove(id);
+        }
+    }
 
+    public void Preload(string assetName, SoundType soundType = SoundType.SoundEffect)
+    {
+        if (IsAvailable && TryResolvePath(assetName, out var path) && preloaded.Add((assetName, soundType)))
+            backend.Preload(assetName, path, soundType);
+    }
+
+    public void Play(string assetName, SoundType soundType, int? priority = null)
+    {
+        if (!IsAvailable || !TryResolvePath(assetName, out var path))
+            return;
+        if (soundType == SoundType.BGM)
+        {
+            backend.TryPlay(0, assetName, path, soundType, Volume(soundType), priority ?? 0);
+            return;
+        }
+        var settings = Settings(assetName);
+        int requestedPriority = priority ?? settings.Priority;
+        if (pending.TryGetValue(assetName, out var existing))
+            pending[assetName] = existing with
+            {
+                Count = Math.Min(existing.Count + 1, settings.MaxEventsPerFrame),
+                Priority = Math.Max(existing.Priority, requestedPriority)
+            };
+        else if (pending.Count < MaximumPendingSounds)
+            pending.Add(assetName, new Pending(path, 1, requestedPriority));
+        else
+        {
+            var lowest = pending.MinBy(pair => pair.Value.Priority);
+            if (requestedPriority > lowest.Value.Priority)
+            {
+                pending.Remove(lowest.Key);
+                pending.Add(assetName, new Pending(path, 1, requestedPriority));
+            }
+        }
+    }
+
+    public void Update(EntityManager entityManager, double deltaSeconds)
+    {
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(deltaSeconds));
+        if (disposed)
+            return;
+        time += deltaSeconds;
+        foreach (int id in voices.Keys.ToArray())
+            if (!backend.IsPlaying(id))
+                voices.Remove(id);
+
+        foreach (var (sound, request) in pending.OrderByDescending(pair => pair.Value.Priority))
+        {
+            var settings = Settings(sound);
+            if (lastPlayed.TryGetValue(sound, out double last) && time - last < settings.MinimumRetriggerInterval)
+                continue;
+            bool played = false;
+            for (int i = 0; i < Math.Min(request.Count, settings.MaxEventsPerFrame); i++)
+            {
+                int id = FindVoice(sound, settings.MaxConcurrentVoices, request.Priority);
+                if (id < 0)
+                    break;
+                if (backend.TryPlay(id, sound, request.Path, SoundType.SoundEffect, Volume(SoundType.SoundEffect), request.Priority))
+                {
+                    voices[id] = new Voice(sound, request.Priority, order++);
+                    played = true;
+                }
+            }
+            if (played)
+                lastPlayed[sound] = time;
+        }
+        pending.Clear();
+    }
+
+    private int FindVoice(string sound, int limit, int priority)
+    {
+        var same = voices.Where(pair => pair.Value.Sound == sound).ToArray();
+        if (same.Length < limit)
+            for (int id = 1; id <= maxVoices; id++)
+                if (!voices.ContainsKey(id))
+                    return id;
+        var candidates = same.Length >= limit ? same : voices.ToArray();
+        var victim = candidates.OrderBy(pair => pair.Value.Priority).ThenBy(pair => pair.Value.Order).FirstOrDefault();
+        if (victim.Value == null || priority <= victim.Value.Priority)
+            return -1;
+        backend.StopVoice(victim.Key);
+        voices.Remove(victim.Key);
+        return victim.Key;
+    }
+
+    public void StopAll()
+    {
+        pending.Clear();
+        voices.Clear();
+        lastPlayed.Clear();
+        if (!disposed)
+            backend.StopAll();
+    }
+
+    private SoundPlaybackOptions Settings(string sound) => options.GetValueOrDefault(sound, DefaultOptions);
+    private float Volume(SoundType type) => muted ? 0 : masterVolume * (type == SoundType.BGM ? musicVolume : sfxVolume);
+    private static float ValidateVolume(float value) => float.IsFinite(value) && value >= 0 && value <= 1
+        ? value : throw new ArgumentOutOfRangeException(nameof(value), "Volume must be finite and between zero and one.");
+
+    private void ApplyVolumes()
+    {
+        if (disposed)
+            return;
+        backend.SetVolume(0, Volume(SoundType.BGM));
+        foreach (int id in voices.Keys)
+            backend.SetVolume(id, Volume(SoundType.SoundEffect));
+    }
+
+    private bool TryResolvePath(string assetName, out string path)
+    {
+        if (!manifestLoaded)
+        {
             try
             {
-                return new AudioSystem(assetSource);
+                foreach (var sound in AssetManifest.Load(AssetManifest.DefaultFileName, assetSource).Sounds)
+                    paths.Add(sound.Name, sound.Path);
+                manifestLoaded = true;
             }
             catch (Exception)
             {
-                return null;
+                paths.Clear();
             }
         }
+        return paths.TryGetValue(assetName, out path!);
+    }
 
-        public AudioSystem(IAssetSource assetSource)
-        {
-            ArgumentNullException.ThrowIfNull(assetSource);
-            _assetSource = assetSource;
-            InitializeSDL();
-        }
-
-        private void InitializeSDL()
-        {
-            if (SDL_Init(SDL_INIT_AUDIO) != 0)
-                throw new Exception($"SDL_Init Error: {SDL_GetError()}");
-            if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 1024) != 0)
-                throw new Exception($"Mix_OpenAudio Error: {Mix_GetError()}");
-            if (Mix_AllocateChannels(1 + _numSfxChannels) != 1 + _numSfxChannels)
-                throw new Exception($"Mix_AllocateChannels Error: {Mix_GetError()}");
-        }
-
-        public void Play(string assetName, SoundType soundType)
-        {
-            if (_disposed)
-                return;
-
-            IntPtr chunk = GetOrLoadChunk(assetName);
-
-            if (soundType == SoundType.BGM)
-            {
-                Mix_PlayChannel(BgmChannel, chunk, LoopForever);
-                return;
-            }
-
-            for (int channel = 1; channel <= _numSfxChannels; channel++)
-            {
-                if (Mix_Playing(channel) == 0)
-                {
-                    Mix_PlayChannel(channel, chunk, 0);
-                    return;
-                }
-            }
-
-        }
-
-        private IntPtr GetOrLoadChunk(string assetName)
-        {
-            if (_chunkCache.TryGetValue(assetName, out IntPtr cached))
-                return cached;
-
-            _assets ??= new Assets("assets.txt", _assetSource);
-            var sound = _assets.GetSound(assetName);
-
-            IntPtr chunk = Mix_LoadWAV(Path.Combine("assets", sound.Path));
-            if (chunk == IntPtr.Zero)
-                throw new FailedToLoadSoundException(
-                    $"Failed to load sound '{assetName}' from '{sound.Path}': {Mix_GetError()}");
-
-            _chunkCache[assetName] = chunk;
-            return chunk;
-        }
-
-        public void Update(EntityManager entityManager, double deltaSeconds) { }
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-            _disposed = true;
-
-            Mix_HaltChannel(-1);
-
-            foreach (IntPtr chunk in _chunkCache.Values)
-                Mix_FreeChunk(chunk);
-            _chunkCache.Clear();
-
-            Mix_CloseAudio();
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
-            GC.SuppressFinalize(this);
-        }
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+        StopAll();
+        disposed = true;
+        if (ownsBackend)
+            backend.Dispose();
+        paths.Clear();
+        GC.SuppressFinalize(this);
     }
 }

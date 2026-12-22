@@ -1,0 +1,23 @@
+{
+  "OS": "macOS 26.6.2",
+  "Architecture": "Arm64",
+  "Runtime": "10.0.10",
+  "Width": 1080,
+  "Height": 2400,
+  "Samples": 120,
+  "Warmup": 20,
+  "Results": [
+    {
+      "Theme": "Night coast",
+      "MeanMs": 3.6197875,
+      "P95Ms": 3.8181,
+      "ManagedBytesPerRepaint": 81967
+    },
+    {
+      "Theme": "Daybreak",
+      "MeanMs": 3.569730833333333,
+      "P95Ms": 3.6017,
+      "ManagedBytesPerRepaint": 81944
+    }
+  ]
+}

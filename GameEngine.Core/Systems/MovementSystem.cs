@@ -9,10 +9,18 @@ namespace GameEngine.Core.Systems
         
         public void Update(EntityManager entityManager, double deltaSeconds)
         {
+            // Every transform records where it started the step, not just the ones this system
+            // moves: the physics sweep reads that to know the path a body took, and an entity
+            // a scene repositions directly would otherwise carry a stale start point forever.
+            var transforms = entityManager.GetEntitiesWithComponents<CTransform>();
+            for (int i = 0; i < transforms.Count; i++)
+                transforms[i].Item2.PreviousPosition = transforms[i].Item2.Position;
+
             var entities = entityManager.GetEntitiesWithComponents<CMovement, CTransform>();
 
-            foreach (var (entity, movement, transform) in entities)
+            for (int i = 0; i < entities.Count; i++)
             {
+                var (entity, movement, transform) = entities[i];
                 ProcessEntityMovement(entity, movement, transform, deltaSeconds);
             }
         }
@@ -78,8 +86,6 @@ namespace GameEngine.Core.Systems
 
         private static void UpdatePosition(CTransform transform, double deltaSeconds)
         {
-            transform.PreviousPosition = transform.Position;
-            
             transform.Position = new Vec2(
                 transform.Position.X + (transform.Velocity.X * deltaSeconds),
                 transform.Position.Y + (transform.Velocity.Y * deltaSeconds)

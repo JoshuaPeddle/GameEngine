@@ -1,4 +1,5 @@
-﻿using GameEngine.Core.Systems;
+using GameEngine.Core.Effects;
+using GameEngine.Core.Systems;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
@@ -6,11 +7,25 @@ using System.Threading;
 
 namespace GameEngine.Core
 {
-    public class Engine : IDisposable
+    public partial class Engine : IDisposable
     {
-        public Action? InvalidateAction { get; }
+        private Action? _invalidateAction;
 
-        public SystemContainer Systems;
+        // Settable so a host can attach itself to an engine it did not construct, which is what
+        // embedding an already-running engine into a view requires.
+        public Action? InvalidateAction
+        {
+            get => Volatile.Read(ref _invalidateAction);
+            set => Volatile.Write(ref _invalidateAction, value);
+        }
+
+        private SystemContainer _systems = new();
+
+        // Published whole. A host that reads this while a scene change rebuilds the container
+        // sees either the complete previous set or the complete next one, never a container
+        // that is still being filled — which is what a UI thread looking up InputSystem or
+        // RenderSystem during a scene swap used to race with.
+        public SystemContainer Systems => Volatile.Read(ref _systems);
 
         public RenderOptions RenderOptions { get; } = new()
         {
@@ -28,16 +43,121 @@ namespace GameEngine.Core
         private Scene? currentScene;
         private double lastUpdateTime;
         private readonly bool _audioEnabled;
+        private AudioSystem? _audioSystem;
 
         private volatile bool _isRunning = true;
         private volatile bool _stopped;
         private readonly object _lifecycleLock = new();
+        private readonly object _frameLock = new();
+        private readonly SemaphoreSlim _loopWake = new(0, 1);
+        private volatile HostState _hostState = HostState.Active;
+        private bool _hostAttached = true;
+        public HostServices HostServices { get; }
+        public HostState HostState => _hostState;
+        public event Action<LifecycleEvent>? LifecycleChanged;
+        public event EventHandler<BackRequestEventArgs>? BackRequested;
+
+        private void UpdateHostServices() => HostServices.SetForeground(
+            _hostAttached && _hostState == HostState.Active && _isRunning && !IsFaulted && !_stopped && !IsDisposed);
+
+        private void WakeLoop()
+        {
+            try { _loopWake.Release(); }
+            catch (SemaphoreFullException) { }
+            catch (ObjectDisposedException) { }
+        }
+
+        private void NotifyLifecycle(LifecycleEvent lifecycleEvent)
+        {
+            try { LifecycleChanged?.Invoke(lifecycleEvent); }
+            catch (Exception exception) { Fail("host lifecycle", null, exception); }
+        }
+
+        public void SetHostState(HostState state)
+        {
+            if (!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
+            lock (_frameLock)
+            {
+                if (IsDisposed || _stopped || state == _hostState) return;
+                var previous = _hostState;
+                _hostState = state;
+                _suspendedPresentation = true;
+                RequestFrame();
+                UpdateHostServices();
+                if (previous == HostState.Active)
+                {
+                    InputManager.CancelAllContacts();
+                    InputManager.ReleaseAllKeys();
+                    try { InputManager.DispatchPointerEvents(); }
+                    catch (Exception exception) { Fail("host pointer dispatch", nameof(InputSystem), exception); }
+                    NotifyLifecycle(LifecycleEvent.Pause);
+                }
+                if (previous == HostState.Background) NotifyLifecycle(LifecycleEvent.Foreground);
+                if (state == HostState.Background) NotifyLifecycle(LifecycleEvent.Background);
+                if (state == HostState.Active) NotifyLifecycle(LifecycleEvent.Resume);
+                lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
+                _accumulator.Reset();
+                WakeLoop();
+            }
+        }
+
+        public void SetHostAttached(bool attached)
+        {
+            lock (_frameLock)
+            {
+                _hostAttached = attached;
+                UpdateHostServices();
+            }
+        }
+
+        public bool RequestBack()
+        {
+            lock (_frameLock)
+            {
+                if (IsDisposed || _stopped) return false;
+                var request = new BackRequestEventArgs();
+                BackRequested?.Invoke(this, request);
+                if (request.Handled) return true;
+                if (!_isRunning) return false;
+                SetRunning(false);
+                return true;
+            }
+        }
         private Thread? _runThread;
         private Task? _browserLoopTask;
         private int _disposeStarted;
 
         public bool IsRunning => _isRunning;
         public bool IsStopped => _stopped;
+        public bool IsDisposed => Volatile.Read(ref _disposeStarted) != 0;
+
+        private EngineFault? _fault;
+
+        /// <summary>What went wrong, or null while the engine is healthy.</summary>
+        public EngineFault? Fault => Volatile.Read(ref _fault);
+
+        public bool IsFaulted => Fault != null;
+
+        // Settable like InvalidateAction, and for the same reason: a host attaches to an engine
+        // it did not construct. Called on the engine thread, once, as the fault is recorded.
+        private Action<EngineFault>? _faultAction;
+
+        public Action<EngineFault>? FaultAction
+        {
+            get => Volatile.Read(ref _faultAction);
+            set => Volatile.Write(ref _faultAction, value);
+        }
+
+        // A faulted engine stops simulating rather than throwing the same exception every
+        // frame. It keeps its last snapshot so the host can still paint, and loading another
+        // scene clears the fault — which is what lets an editor replace a scene that failed.
+        private void Fail(string operation, string? systemName, Exception exception)
+        {
+            var fault = new EngineFault(operation, currentScene?.GetType().Name, systemName, exception);
+            Volatile.Write(ref _fault, fault);
+            HostServices.SetForeground(false);
+            FaultAction?.Invoke(fault);
+        }
 
         // Pooled render snapshots: filled on the engine thread, read on the UI thread.
         // Three buffers are enough for a single reader — at most one is published and one is
@@ -82,7 +202,7 @@ namespace GameEngine.Core
 
             // Filled outside the lock. The buffer is unreachable by readers (not published)
             // and excluded from any further rent, so nothing else can touch it.
-            EntityManager.BuildRenderSnapshot(buffer);
+            EntityManager.BuildRenderSnapshot(buffer, Fault is null ? Systems.TryGet<ParticleSystem>() : null);
 
             lock (_snapshotLock)
             {
@@ -109,15 +229,45 @@ namespace GameEngine.Core
             return grown;
         }
 
-        // Optional frame limiter (null = unlimited)
-        public int? TargetFrameRate { get; set; } = null;
+        private int? targetFrameRate;
+        public int? TargetFrameRate
+        {
+            get => targetFrameRate;
+            set
+            {
+                if (value.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value.Value);
+                targetFrameRate = value;
+                RequestFrame();
+            }
+        }
+
+        public int ParticleCapacity { get; }
+
+        public const double DefaultFixedTimeStep = 1.0 / 120.0;
+        public const int DefaultMaxCatchUpSteps = 8;
+
+        private FixedStepAccumulator _accumulator = new(DefaultFixedTimeStep, DefaultMaxCatchUpSteps);
+
+        /// <summary>Seconds of simulated time in one step of the live run loop.</summary>
+        public double FixedTimeStep
+        {
+            get => _accumulator.StepSeconds;
+            set => _accumulator = new FixedStepAccumulator(value, _accumulator.MaxStepsPerFrame);
+        }
+
+        /// <summary>Most steps one host frame may run before the remaining elapsed time is dropped.</summary>
+        public int MaxCatchUpSteps
+        {
+            get => _accumulator.MaxStepsPerFrame;
+            set => _accumulator = new FixedStepAccumulator(_accumulator.StepSeconds, value);
+        }
+
+        /// <summary>Simulated time the run loop has discarded because it could not keep up.</summary>
+        public double DroppedSimulationSeconds => _accumulator.DroppedSeconds;
 
         // Scene-change handoff to engine thread
         private Scene? _pendingScene;
         private volatile bool _pauseUntilFirstPresent;
-
-        // Clamp extreme dt spikes
-        private const double MaxDeltaSeconds = 0.1;
 
         public IAssetSource AssetSource { get; }
 
@@ -139,6 +289,7 @@ namespace GameEngine.Core
             }
 
             _postedWork.Enqueue(work);
+            RequestFrame();
             return true;
         }
 
@@ -152,18 +303,44 @@ namespace GameEngine.Core
         }
 
         public Engine(Action? invalidateAction = null, bool audioEnabled = true, IAssetSource? assetSource = null)
+            : this(10000, invalidateAction, audioEnabled, assetSource, new HostServices())
         {
+        }
+
+        public Engine(int particleCapacity, Action? invalidateAction = null, bool audioEnabled = true,
+            IAssetSource? assetSource = null)
+            : this(particleCapacity, invalidateAction, audioEnabled, assetSource, new HostServices())
+        {
+        }
+
+        public Engine(Action? invalidateAction, bool audioEnabled, IAssetSource? assetSource, HostServices hostServices)
+            : this(10000, invalidateAction, audioEnabled, assetSource, hostServices)
+        {
+        }
+
+        public Engine(int particleCapacity, Action? invalidateAction, bool audioEnabled, IAssetSource? assetSource,
+            HostServices hostServices)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(particleCapacity);
+            ArgumentNullException.ThrowIfNull(hostServices);
+            ParticleCapacity = particleCapacity;
+            HostServices = hostServices;
+            FramePolicy = new FramePolicy(RequestFrame);
+            CameraEffects.Activity = RequestFrame;
+            HostServices.SetForeground(true);
             InvalidateAction = invalidateAction;
             _audioEnabled = audioEnabled;
             AssetSource = assetSource ?? new FileAssetSource();
             InitializeSystems();
         }
 
-        [MemberNotNull(nameof(Systems), nameof(EntityManager), nameof(InputManager))]
+        [MemberNotNull(nameof(EntityManager), nameof(InputManager))]
         public void InitializeSystems()
         {
+            Systems.TryGet<ParticleSystem>()?.Dispose();
+            Systems.TryGet<RenderSystem>()?.Dispose();
             if (InputManager is null)
-                InputManager = new InputManager();
+                InputManager = new InputManager { Activity = RequestFrame };
             else
                 InputManager.Reset();
 
@@ -172,25 +349,29 @@ namespace GameEngine.Core
             else
                 EntityManager.Clear();
 
-            Systems = new SystemContainer();
             lastUpdateTime = 0;
 
-            Systems.Add(new InputSystem(InputManager));
-            Systems.Add(new MovementSystem());
-            Systems.Add(new PhysicsSystem());
-            Systems.Add(new AnimationSystem());
-            Systems.Add(new RenderSystem(RenderOptions));
+            var built = new SystemContainer();
+            built.Add(new InputSystem(InputManager));
+            built.Add(new MovementSystem());
+            built.Add(new PhysicsSystem());
+            built.Add(new AnimationSystem());
+            built.Add(new ParticleSystem(ParticleCapacity));
+            built.Add(new RenderSystem(RenderOptions));
+
+            // The audio device belongs to the engine, not to a scene: reopening it on every
+            // scene change would leave the previous mixer open and the reopen would fail. The
+            // service is always created when audio is enabled — on a platform with no backend
+            // it reports why it is silent rather than being quietly absent.
             if (_audioEnabled)
             {
-                var audioSystem = AudioSystem.TryCreate(AssetSource);
-                if (audioSystem != null)
-                    Systems.Add(audioSystem);
+                _audioSystem ??= AudioSystem.Create(AssetSource);
+                built.Add(_audioSystem);
             }
+
+            Volatile.Write(ref _systems, built);
         }
 
-        // Start the loop without a forced 1ms delay.
-        // Desktop/Mobile: a dedicated long-running thread for precise pacing.
-        // Browser: async loop with Task.Delay/Yield to avoid blocking the single UI thread.
         public Task Start()
         {
             lock (_lifecycleLock)
@@ -205,12 +386,11 @@ namespace GameEngine.Core
                 if (_runThread != null)
                     return Task.CompletedTask;
 
-                // Use dedicated thread with high priority for better frame timing
                 _runThread = new Thread(RunLoop)
                 {
                     Name = "GameEngine-Main",
                     IsBackground = true,
-                    Priority = ThreadPriority.AboveNormal
+                    Priority = ThreadPriority.Normal
                 };
                 _runThread.Start();
 
@@ -218,101 +398,95 @@ namespace GameEngine.Core
             }
         }
 
+        /// Advances the simulation by exactly <paramref name="deltaSeconds"/>, after applying
+        /// any pending scene change and draining posted work. This is the single simulation
+        /// primitive: the run loops reach it through <see cref="FixedStepAccumulator"/>, and a
+        /// headless consumer calls it directly and owns its own pacing — nothing here clamps
+        /// or splits the value it is given.
+        /// Returns false when the engine is stopped or paused, in which case nothing advanced.
         public bool Tick(double deltaSeconds)
         {
-            if (_stopped)
-                return false;
+            if (!double.IsFinite(deltaSeconds) || deltaSeconds < 0)
+                throw new ArgumentOutOfRangeException(nameof(deltaSeconds), deltaSeconds,
+                    "Tick needs a finite, non-negative number of seconds.");
 
+            lock (_frameLock)
+            {
+                if (_stopped || _hostState != HostState.Active) return false;
+                PumpPendingWork();
+                if (_pauseUntilFirstPresent || !_isRunning || IsFaulted) return false;
+                Update(deltaSeconds);
+                return true;
+            }
+        }
+
+        private void PumpPendingWork()
+        {
             var scene = Interlocked.Exchange(ref _pendingScene, null);
             if (scene != null)
                 ApplySceneChange(scene);
 
             DrainPostedWork();
-
-            if (_pauseUntilFirstPresent || !_isRunning)
-                return false;
-
-            Update(deltaSeconds);
-            return true;
         }
 
         private async Task StartAsyncLoopBrowser()
         {
             stopwatch.Start();
-            lastUpdateTime = 0;
-
+            lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
             while (!_stopped)
             {
-                await Task.Delay(1);
-
-                if (!Tick(CalculateDeltaTime()))
-                {
-                    lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
-                    await Task.Delay(1);
-                    continue;
-                }
-
-                InvalidateAction?.Invoke();
+                lock (_frameLock) Present(CalculateDeltaTime());
+                var delay = NextFrameDelay;
+                if (delay != Timeout.InfiniteTimeSpan)
+                    delay = TimeSpan.FromSeconds(Math.Max(.001, delay.TotalSeconds - (stopwatch.Elapsed.TotalSeconds - lastUpdateTime)));
+                await _loopWake.WaitAsync(delay);
             }
         }
 
         private void RunLoop()
         {
             stopwatch.Start();
-            lastUpdateTime = 0;
-
+            lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
             while (!_stopped)
             {
-                double frameDurationMs = TargetFrameRate.HasValue
-                    ? 1000.0 / TargetFrameRate.Value
-                    : 0.0;
+                lock (_frameLock) Present(CalculateDeltaTime());
+                var delay = NextFrameDelay;
+                if (delay != Timeout.InfiniteTimeSpan)
+                    delay = TimeSpan.FromSeconds(Math.Max(.001, delay.TotalSeconds - (stopwatch.Elapsed.TotalSeconds - lastUpdateTime)));
+                _loopWake.AvailableWaitHandle.WaitOne(delay);
+                _loopWake.Wait(0);
+            }
+        }
 
-                double frameStartMs = stopwatch.Elapsed.TotalMilliseconds;
-
-                if (!Tick(CalculateDeltaTime()))
-                {
-                    lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
-                    Thread.Sleep(1);
-                    continue;
-                }
-
-                InvalidateAction?.Invoke();
-
-                if (TargetFrameRate.HasValue)
-                {
-                    double elapsedMs = stopwatch.Elapsed.TotalMilliseconds - frameStartMs;
-                    double remainingMs = frameDurationMs - elapsedMs;
-
-                    if (remainingMs > 2.0)
-                    {
-                        Thread.Sleep((int)remainingMs - 1);
-                    }
-
-                    int spinCount = 32; 
-                    while ((stopwatch.Elapsed.TotalMilliseconds - frameStartMs) < frameDurationMs)
-                    {
-                        Thread.SpinWait(spinCount); 
-                        spinCount = Math.Min(((int)Math.Floor(spinCount * 1.5)), 1024);
-                        Thread.Yield();
-                    }
-                }
-                else
-                {
-                    Thread.Yield();
-                }
+        private void ResetFrameClock()
+        {
+            lock (_frameLock)
+            {
+                lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
+                _accumulator.Reset();
+                _presentationElapsed = 0;
             }
         }
 
         public void SetRunning(bool running)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
-            _isRunning = running;
+            lock (_frameLock)
+            {
+                _isRunning = running;
+                _suspendedPresentation = true;
+                RequestFrame();
+                UpdateHostServices();
+                WakeLoop();
+            }
         }
 
         public void Stop()
         {
             _stopped = true;
             _isRunning = false;
+            HostServices.SetForeground(false);
+            WakeLoop();
 
             Thread? runThread;
             lock (_lifecycleLock)
@@ -330,7 +504,11 @@ namespace GameEngine.Core
                 return;
 
             Stop();
+            if (!OperatingSystem.IsBrowser()) _loopWake.Dispose();
+            HostServices.Dispose();
             Systems.Dispose();
+            _audioSystem?.Dispose();
+            _audioSystem = null;
             InputManager.Reset();
             EntityManager.Clear();
             lock (_lifecycleLock)
@@ -341,19 +519,42 @@ namespace GameEngine.Core
             GC.SuppressFinalize(this);
         }
 
+        public CameraEffects CameraEffects { get; } = new();
+
         private void Update(double deltaSeconds)
         {
-            foreach (var system in Systems.Systems)
+            double realSeconds = deltaSeconds;
+            deltaSeconds = CameraEffects.Advance(realSeconds);
+            Systems.Get<RenderSystem>().AdvanceEffects(realSeconds, CameraEffects.State);
+            var systems = Systems.Systems;
+            for (int i = 0; i < systems.Count; i++)
             {
-                system.Update(EntityManager, deltaSeconds);
+                try
+                {
+                    systems[i].Update(EntityManager, deltaSeconds);
+                }
+                catch (Exception exception)
+                {
+                    Fail("system update", systems[i].GetType().Name, exception);
+                    return;
+                }
             }
 
-            currentScene?.Update(EntityManager, Systems, deltaSeconds);
+            try
+            {
+                currentScene?.Update(EntityManager, Systems, deltaSeconds);
+            }
+            catch (Exception exception)
+            {
+                Fail("scene update", null, exception);
+                return;
+            }
+
             EntityManager.Update();
 
             // Snapshot all renderable state. The UI thread reads only from this snapshot,
             // avoiding cross-thread mutation.
-            PublishRenderSnapshot();
+            if (!_presenting) PublishRenderSnapshot();
         }
 
         // Queue the scene change; it will be applied on the engine thread
@@ -364,19 +565,35 @@ namespace GameEngine.Core
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
                 Interlocked.Exchange(ref _pendingScene, scene);
+                RequestFrame();
             }
         }
 
         // Called from engine thread
         private void ApplySceneChange(Scene scene)
         {
+            Volatile.Write(ref _fault, null);
+            UpdateHostServices();
             currentScene = scene;
             scene.Engine = this;
 
-            // Rebuild systems and scene
-            Systems.Dispose();
+            // Assets are not touched here — they belong to whoever created them, and a snapshot
+            // the host is still painting may hold textures from the scene being left.
             InitializeSystems();
-            currentScene.Initialize(EntityManager, InputManager, Systems.TryGet<AudioSystem>(), ResetScene);
+
+            try
+            {
+                currentScene.Initialize(EntityManager, InputManager, Systems.TryGet<AudioSystem>(), ResetScene);
+            }
+            catch (Exception exception)
+            {
+                Fail("scene initialization", null, exception);
+                EntityManager.Clear();
+                EntityManager.Update();
+                PublishRenderSnapshot();
+                InvalidateAction?.Invoke();
+                return;
+            }
 
             var renderSystem = Systems.Get<RenderSystem>();
             InputManager.VirtualResolution = new Vec2(currentScene.VirtualWidth, currentScene.VirtualHeight);
@@ -412,10 +629,9 @@ namespace GameEngine.Core
             double deltaSeconds = currentTime - lastUpdateTime;
             lastUpdateTime = currentTime;
 
-            if (deltaSeconds < 0) deltaSeconds = 0;
-            if (deltaSeconds > MaxDeltaSeconds) deltaSeconds = MaxDeltaSeconds;
-
-            return deltaSeconds;
+            // The accumulator's catch-up budget is the one place a long frame is bounded, so
+            // there is no second clamp here to disagree with it.
+            return deltaSeconds < 0 ? 0 : deltaSeconds;
         }
 
         public void SizeChanged(int width, int height)
@@ -424,16 +640,19 @@ namespace GameEngine.Core
             // Platform layout events can arrive during that rebuild, so recording the
             // dimensions must not depend on a transient InputSystem lookup.
             InputManager.RealResolution = new Vec2(width, height);
+            RequestFrame();
         }
 
         // Runners should call this after finishing a frame to resume post-scene-change
         public void NotifyFirstPresent()
         {
-            if (_pauseUntilFirstPresent)
+            lock (_frameLock)
             {
-                // Reset delta baseline to avoid a large dt spike on resume
-                lastUpdateTime = stopwatch.Elapsed.TotalSeconds;
+                if (!_pauseUntilFirstPresent) return;
+                ResetFrameClock();
                 _pauseUntilFirstPresent = false;
+                _suspendedPresentation = true;
+                RequestFrame();
             }
         }
     }

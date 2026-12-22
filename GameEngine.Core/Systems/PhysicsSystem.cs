@@ -32,10 +32,39 @@ namespace GameEngine.Core.Systems
         private readonly List<(Entity entity, CBoundingBox bbox, CTransform transform)> _validEntities = new(1000);
         private readonly List<(Entity entity, CGravity gravity, CTransform transform)> _entitiesWithGravity = new(100);
 
-        private readonly Dictionary<long, List<int>> _grid = new(1024);
+        // A cell is stamped with the frame that last put anything in it, so a still world
+        // re-uses its cells without touching the dictionary and a moving one clears only what
+        // it actually occupies. Cells nothing occupied this frame are dropped once the map has
+        // drifted well past current demand, which is what keeps a world that travels a long
+        // way from accumulating a bucket for every cell it has ever crossed. Dropped cells go
+        // back to a free list, so the retained storage is a bounded high-water pool rather
+        // than a per-frame allocation.
+        private sealed class Cell
+        {
+            public readonly List<int> Items = new(8);
+            public int Frame = -1;
+        }
+
+        private const int PruneSlack = 64;
+        private const int MaxSweptCells = 64;
+
+        private readonly Dictionary<long, Cell> _cells = new(1024);
+        private readonly List<Cell> _occupied = new(1024);
+        private readonly Stack<Cell> _freeCells = new();
+        private readonly List<long> _pruneScratch = new(1024);
+        private int _frame;
+
         private readonly List<int> _candidates = new(64);
+        private readonly List<(int Index, double Entry, bool OnXAxis)> _sweptContacts = new(16);
+        private readonly List<int> _overlapCandidates = new(64);
         private int[] _lastPairedWith = [];
         private double _cellSize = MinimumCellSize;
+
+        /// <summary>Cells the broad phase keeps mapped: bounded by demand plus a fixed slack.</summary>
+        public int RetainedBroadPhaseCells => _cells.Count;
+
+        /// <summary>Cells occupied by the colliders of the frame just built.</summary>
+        public int OccupiedBroadPhaseCells => _occupied.Count;
 
         public void Update(EntityManager entityManager, double deltaSeconds)
         {
@@ -43,6 +72,7 @@ namespace GameEngine.Core.Systems
             PopulateEntityLists(entityManager);
             ProcessGravity(deltaSeconds);
             ProcessCollisions();
+            DropCellsNothingOccupies();
         }
 
         private void ProcessCollisions()
@@ -61,17 +91,17 @@ namespace GameEngine.Core.Systems
             {
                 (Entity entity, CBoundingBox bbox, CTransform transform) entityA = _validEntities[i];
 
-                CollectCandidates(i, entityA.transform.Position, entityA.bbox.Size);
+                CollectCandidates(i, entityA.transform, entityA.bbox.Size);
                 _candidates.Sort();
 
-                foreach (int j in _candidates)
+                SortCandidatesByKind(entityA);
+                ResolveEarliestSweptContacts(entityA);
+
+                // Positions have moved since the pre-filter above, so the overlap is measured
+                // again rather than taken on trust.
+                foreach (int j in _overlapCandidates)
                 {
                     (Entity entity, CBoundingBox bbox, CTransform transform) entityB = _validEntities[j];
-
-                    if (!QuickAABBTest(
-                        entityA.transform.Position, entityA.bbox.Size,
-                        entityB.transform.Position, entityB.bbox.Size))
-                        continue;
 
                     Vec2 overlap = Physics.GetOverlap(
                         entityA.transform, entityB.transform,
@@ -91,32 +121,212 @@ namespace GameEngine.Core.Systems
             }
         }
 
+        // One pass over the candidates, splitting them into the pairs that met somewhere along
+        // this step and the pairs that are simply overlapping now.
+        private void SortCandidatesByKind((Entity entity, CBoundingBox bbox, CTransform transform) a)
+        {
+            _sweptContacts.Clear();
+            _overlapCandidates.Clear();
+
+            foreach (int j in _candidates)
+            {
+                var b = _validEntities[j];
+
+                if (TrySweptContact(
+                        a.transform, a.bbox.Size, b.transform, b.bbox.Size,
+                        out double entryTime, out bool onXAxis))
+                {
+                    _sweptContacts.Add((j, entryTime, onXAxis));
+                    continue;
+                }
+
+                if (QuickAABBTest(
+                        a.transform.Position, a.bbox.Size, b.transform.Position, b.bbox.Size))
+                    _overlapCandidates.Add(j);
+            }
+        }
+
+        // A body fast enough to clear a wall inside one step never overlaps it at the end of
+        // the step, so an overlap test alone cannot see the contact. Sweeping the two boxes
+        // along the paths they took finds the moment they met, and backing the moving body up
+        // to it resolves the contact. Only solid pairs are separated; a pass-through still
+        // reports the contact, so a trigger or a pickup is not missed either.
+        // Every candidate is swept before anything is resolved, because resolving the first
+        // contact found would move the body and hide the walls it met at the same instant.
+        // Only the earliest contacts are kept: anything later did not happen, since the body
+        // stopped before it got there.
+        private void ResolveEarliestSweptContacts((Entity entity, CBoundingBox bbox, CTransform transform) a)
+        {
+            double earliest = double.PositiveInfinity;
+            foreach (var contact in _sweptContacts)
+            {
+                if (contact.Entry < earliest)
+                    earliest = contact.Entry;
+            }
+
+            foreach (var contact in _sweptContacts)
+            {
+                if (contact.Entry <= earliest + epsilon)
+                    ReportSweptContact(a, _validEntities[contact.Index], contact.Entry, contact.OnXAxis);
+            }
+        }
+
+        private void ReportSweptContact(
+            (Entity entity, CBoundingBox bbox, CTransform transform) a,
+            (Entity entity, CBoundingBox bbox, CTransform transform) b,
+            double entryTime, bool onXAxis)
+        {
+            var velocityA = a.transform.Velocity;
+            var velocityB = b.transform.Velocity;
+
+            if (a.bbox.BlockMovement || b.bbox.BlockMovement)
+                ResolveSweptContact(a.bbox, a.transform, b.bbox, b.transform, entryTime, onXAxis);
+
+            CollisionEvents.Add(new CollisionEvent(
+                a.entity, b.entity,
+                Physics.GetOverlap(a.transform, b.transform, a.bbox, b.bbox),
+                velocityA, velocityB));
+        }
+
+        // Slab sweep in the frame where B is still: the entry time is the latest axis to start
+        // overlapping and the exit time the earliest to stop, so a contact needs entry <= exit
+        // within this step.
+        private static bool TrySweptContact(
+            CTransform a, Vec2 sizeA, CTransform b, Vec2 sizeB,
+            out double entryTime, out bool onXAxis)
+        {
+            entryTime = 0;
+            onXAxis = false;
+
+            double relativeX = (a.Position.X - a.PreviousPosition.X) - (b.Position.X - b.PreviousPosition.X);
+            double relativeY = (a.Position.Y - a.PreviousPosition.Y) - (b.Position.Y - b.PreviousPosition.Y);
+
+            if (Math.Abs(relativeX) <= epsilon && Math.Abs(relativeY) <= epsilon)
+                return false;
+
+            if (!AxisSweep(a.PreviousPosition.X, sizeA.X, b.PreviousPosition.X, sizeB.X, relativeX,
+                    out double entryX, out double exitX))
+                return false;
+
+            if (!AxisSweep(a.PreviousPosition.Y, sizeA.Y, b.PreviousPosition.Y, sizeB.Y, relativeY,
+                    out double entryY, out double exitY))
+                return false;
+
+            entryTime = Math.Max(entryX, entryY);
+            double exit = Math.Min(exitX, exitY);
+
+            if (entryTime > exit || entryTime < 0 || entryTime >= 1)
+                return false;
+
+            onXAxis = entryX > entryY;
+            return true;
+        }
+
+        private static bool AxisSweep(
+            double startA, double sizeA, double startB, double sizeB, double relativeDelta,
+            out double entry, out double exit)
+        {
+            if (Math.Abs(relativeDelta) <= epsilon)
+            {
+                entry = double.NegativeInfinity;
+                exit = double.PositiveInfinity;
+                return startA + sizeA > startB && startB + sizeB > startA;
+            }
+
+            double towardPositive = (startB - (startA + sizeA)) / relativeDelta;
+            double towardNegative = (startB + sizeB - startA) / relativeDelta;
+
+            entry = Math.Min(towardPositive, towardNegative);
+            exit = Math.Max(towardPositive, towardNegative);
+            return true;
+        }
+
+        private static void ResolveSweptContact(
+            CBoundingBox boxA, CTransform a, CBoundingBox boxB, CTransform b,
+            double entryTime, bool onXAxis)
+        {
+            double deltaA = onXAxis ? a.Position.X - a.PreviousPosition.X : a.Position.Y - a.PreviousPosition.Y;
+            double deltaB = onXAxis ? b.Position.X - b.PreviousPosition.X : b.Position.Y - b.PreviousPosition.Y;
+
+            GetSeparationShares(boxA.BlockMovement, boxB.BlockMovement, deltaA, deltaB,
+                out double shareA, out double shareB);
+
+            if (shareA > 0)
+            {
+                a.Position = AtContact(a, entryTime);
+                a.Velocity = onXAxis ? new Vec2(0, a.Velocity.Y) : new Vec2(a.Velocity.X, 0);
+            }
+
+            if (shareB > 0)
+            {
+                b.Position = AtContact(b, entryTime);
+                b.Velocity = onXAxis ? new Vec2(0, b.Velocity.Y) : new Vec2(b.Velocity.X, 0);
+            }
+        }
+
+        private static Vec2 AtContact(CTransform transform, double entryTime) =>
+            new(transform.PreviousPosition.X + (transform.Position.X - transform.PreviousPosition.X) * entryTime,
+                transform.PreviousPosition.Y + (transform.Position.Y - transform.PreviousPosition.Y) * entryTime);
+
         private void BuildSpatialGrid()
         {
-            foreach (var bucket in _grid.Values)
-                bucket.Clear();
-
             _cellSize = ChooseCellSize();
 
             for (int i = 0; i < _validEntities.Count; i++)
             {
                 var (_, bbox, transform) = _validEntities[i];
-                CellRange(transform.Position, bbox.Size, out int minX, out int minY, out int maxX, out int maxY);
+                SweptCellRange(transform, bbox.Size, out int minX, out int minY, out int maxX, out int maxY);
 
                 for (int cellY = minY; cellY <= maxY; cellY++)
                 {
                     for (int cellX = minX; cellX <= maxX; cellX++)
-                    {
-                        long key = CellKey(cellX, cellY);
-                        if (!_grid.TryGetValue(key, out var bucket))
-                        {
-                            bucket = new List<int>(8);
-                            _grid[key] = bucket;
-                        }
-                        bucket.Add(i);
-                    }
+                        BucketFor(CellKey(cellX, cellY)).Add(i);
                 }
             }
+        }
+
+        private void ReleaseOccupiedCells()
+        {
+            _occupied.Clear();
+            _frame++;
+        }
+
+        private List<int> BucketFor(long key)
+        {
+            if (!_cells.TryGetValue(key, out var cell))
+            {
+                cell = _freeCells.Count > 0 ? _freeCells.Pop() : new Cell();
+                _cells[key] = cell;
+            }
+
+            if (cell.Frame != _frame)
+            {
+                cell.Items.Clear();
+                cell.Frame = _frame;
+                _occupied.Add(cell);
+            }
+
+            return cell.Items;
+        }
+
+        private void DropCellsNothingOccupies()
+        {
+            if (_cells.Count <= 2 * _occupied.Count + PruneSlack)
+                return;
+
+            foreach (var pair in _cells)
+            {
+                if (pair.Value.Frame != _frame)
+                    _pruneScratch.Add(pair.Key);
+            }
+
+            foreach (var key in _pruneScratch)
+            {
+                if (_cells.Remove(key, out var cell))
+                    _freeCells.Push(cell);
+            }
+
+            _pruneScratch.Clear();
         }
 
         private double ChooseCellSize()
@@ -132,19 +342,19 @@ namespace GameEngine.Core.Systems
             return largestExtent;
         }
 
-        private void CollectCandidates(int index, Vec2 position, Vec2 size)
+        private void CollectCandidates(int index, CTransform transform, Vec2 size)
         {
             _candidates.Clear();
-            CellRange(position, size, out int minX, out int minY, out int maxX, out int maxY);
+            SweptCellRange(transform, size, out int minX, out int minY, out int maxX, out int maxY);
 
             for (int cellY = minY; cellY <= maxY; cellY++)
             {
                 for (int cellX = minX; cellX <= maxX; cellX++)
                 {
-                    if (!_grid.TryGetValue(CellKey(cellX, cellY), out var bucket))
+                    if (!_cells.TryGetValue(CellKey(cellX, cellY), out var cell) || cell.Frame != _frame)
                         continue;
 
-                    foreach (int other in bucket)
+                    foreach (int other in cell.Items)
                     {
                         if (other <= index || _lastPairedWith[other] == index)
                             continue;
@@ -154,6 +364,30 @@ namespace GameEngine.Core.Systems
                     }
                 }
             }
+        }
+
+        // The cells a body touched anywhere along this step, so a fast mover and the wall it
+        // crossed land in a shared cell and become a candidate pair. A body that was teleported
+        // would otherwise claim every cell between where it was and where it is, so a sweep
+        // covering more cells than the budget falls back to its current footprint — a jump that
+        // long is a teleport rather than motion, and a teleport cannot tunnel through anything.
+        private void SweptCellRange(CTransform transform, Vec2 size, out int minX, out int minY, out int maxX, out int maxY)
+        {
+            var from = transform.PreviousPosition;
+            var to = transform.Position;
+
+            double width = Math.Max(size.X, 0);
+            double height = Math.Max(size.Y, 0);
+
+            minX = (int)Math.Floor(Math.Min(from.X, to.X) / _cellSize);
+            minY = (int)Math.Floor(Math.Min(from.Y, to.Y) / _cellSize);
+            maxX = (int)Math.Floor((Math.Max(from.X, to.X) + width) / _cellSize);
+            maxY = (int)Math.Floor((Math.Max(from.Y, to.Y) + height) / _cellSize);
+
+            if (((long)maxX - minX + 1) * ((long)maxY - minY + 1) <= MaxSweptCells)
+                return;
+
+            CellRange(to, size, out minX, out minY, out maxX, out maxY);
         }
 
         private void CellRange(Vec2 position, Vec2 size, out int minX, out int minY, out int maxX, out int maxY)
@@ -191,6 +425,7 @@ namespace GameEngine.Core.Systems
 
         private void ResetEntityLists()
         {
+            ReleaseOccupiedCells();
             CollisionEvents.Clear();
             _validEntities.Clear();
             _entitiesWithGravity.Clear();

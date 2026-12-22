@@ -4,6 +4,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!--<PublishAot>true</PublishAot>
 	<BuiltInComInteropSupport>false</BuiltInComInteropSupport>
 	<TrimMode>link</TrimMode>-->
@@ -23,6 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia.csproj" />
+    <ProjectReference Include="..\..\GameEngine.Audio.Sdl\GameEngine.Audio.Sdl.csproj" />
     <ProjectReference Include="..\..\GameEngine.Demo\GameEngine.Demo.csproj" />
   </ItemGroup>
 </Project>

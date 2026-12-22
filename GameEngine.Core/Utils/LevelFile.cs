@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using GameEngine.Core.Components;
 using GameEngine.Core.Systems;
 using System.Text;
@@ -32,6 +32,29 @@ namespace GameEngine.Core.Utils
         public LevelMetadata Metadata { get; set; } = new();
         public List<EntityData> Entities { get; set; } = new();
 
+        // Preserved verbatim so an editor round-trip does not strip the schema an author
+        // (or their tooling) pointed the file at.
+        public string? Schema { get; set; }
+
+        private static readonly string[] RootKeys = ["$schema", "metadata", "entities"];
+        private static readonly string[] EntityKeys = ["tag", "components"];
+        private static readonly string[] MetadataKeys = ["name", "version", "description", "properties"];
+
+        private static void RejectUnknownKeys(JsonElement element, string[] known, string what)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+                return;
+
+            foreach (var property in element.EnumerateObject())
+            {
+                if (known.Contains(property.Name, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                throw new InvalidDataException(
+                    $"Unknown {what} key '{property.Name}'. Known keys: {string.Join(", ", known)}.");
+            }
+        }
+
         // Static factory methods for loading
         public static LevelFile LoadFromFile(string filePath, IAssetSource source)
         {
@@ -47,20 +70,23 @@ namespace GameEngine.Core.Utils
 
         public static LevelFile LoadFromJson(string json)
         {
-            var options = new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-                ReadCommentHandling = JsonCommentHandling.Skip
-            };
-
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
 
             var levelFile = new LevelFile();
 
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                RejectUnknownKeys(root, RootKeys, "level file");
+
+                if (root.TryGetProperty("$schema", out var schemaElement))
+                    levelFile.Schema = schemaElement.GetString();
+            }
+
             if (root.TryGetProperty("metadata", out var metadataElement))
             {
-                levelFile.Metadata = JsonSerializer.Deserialize<LevelMetadata>(metadataElement, options) ?? new LevelMetadata();
+                RejectUnknownKeys(metadataElement, MetadataKeys, "level metadata");
+                levelFile.Metadata = JsonSerializer.Deserialize(metadataElement, LevelMetadataJson.Default.LevelMetadata) ?? new LevelMetadata();
             }
 
             JsonElement entitiesElement;
@@ -79,6 +105,8 @@ namespace GameEngine.Core.Utils
 
             foreach (var entityElement in entitiesElement.EnumerateArray())
             {
+                RejectUnknownKeys(entityElement, EntityKeys, "entity");
+
                 var entityData = new EntityData
                 {
                     Tag = entityElement.GetProperty("tag").GetString() ?? throw new InvalidDataException("Entity tag is required")
@@ -105,10 +133,33 @@ namespace GameEngine.Core.Utils
             return levelFile;
         }
 
+        // Serialising and validating before the destination is touched, then swapping a fully
+        // written sibling into place, is what keeps a rejected document from costing an author
+        // the file they already had.
         public void SaveToFile(string filePath)
         {
+            Validate();
             var json = ToJson();
-            File.WriteAllText(filePath, json);
+
+            var fullPath = Path.GetFullPath(filePath);
+            var directory = Path.GetDirectoryName(fullPath)
+                ?? throw new InvalidDataException($"'{filePath}' has no containing directory.");
+            Directory.CreateDirectory(directory);
+
+            var temporaryPath = Path.Combine(
+                directory,
+                $"{Path.GetFileName(fullPath)}.{Guid.NewGuid():n}.tmp");
+
+            try
+            {
+                File.WriteAllText(temporaryPath, json);
+                File.Move(temporaryPath, fullPath, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
+            }
         }
 
         public string ToJson()
@@ -120,9 +171,12 @@ namespace GameEngine.Core.Utils
             {
                 writer.WriteStartObject();
 
+                if (Schema != null)
+                    writer.WriteString("$schema", Schema);
+
                 // metadata
                 writer.WritePropertyName("metadata");
-                JsonSerializer.Serialize(writer, Metadata, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+                JsonSerializer.Serialize(writer, Metadata, LevelMetadataJson.Default.LevelMetadata);
 
                 // entities
                 writer.WritePropertyName("entities");
@@ -162,21 +216,38 @@ namespace GameEngine.Core.Utils
             return Encoding.UTF8.GetString(ms.ToArray());
         }
 
-        // Validation methods
+        // The same vocabulary the loader enforces, applied to every component in the document.
+        // Nothing is skipped: a component this rejects would have failed to load.
         public void Validate()
         {
-            foreach (var entity in Entities)
+            for (var entityIndex = 0; entityIndex < Entities.Count; entityIndex++)
             {
+                var entity = Entities[entityIndex];
                 if (string.IsNullOrEmpty(entity.Tag))
-                    throw new InvalidDataException("All entities must have a tag");
+                    throw new InvalidDataException($"Entity #{entityIndex + 1} has no tag. All entities must have a tag.");
 
-                foreach (var component in entity.Components)
+                for (var componentIndex = 0; componentIndex < entity.Components.Count; componentIndex++)
                 {
+                    var component = entity.Components[componentIndex];
+                    var location = Where(entity.Tag, entityIndex, componentIndex);
+
                     if (string.IsNullOrEmpty(component.Type))
-                        throw new InvalidDataException($"All components in entity '{entity.Tag}' must have a type");
+                        throw new InvalidDataException($"{location} has no type.");
+
+                    try
+                    {
+                        ComponentValidator.Validate(component.Type, component.Data);
+                    }
+                    catch (LevelSchemaException ex)
+                    {
+                        throw new LevelSchemaException($"{location}: {ex.Message}", ex);
+                    }
                 }
             }
         }
+
+        public static string Where(string entityTag, int entityIndex, int componentIndex) =>
+            $"Entity '{entityTag}' (#{entityIndex + 1}), component #{componentIndex + 1}";
     }
 
     // Handles the instantiation of entities from level data
@@ -191,13 +262,23 @@ namespace GameEngine.Core.Utils
             specialEntityHandlers = new Dictionary<string, Action<Entity, InputManager, AudioSystem?>>();
         }
 
-        public void LoadLevel(LevelFile levelFile, EntityManager entityManager, InputManager? inputManager = null, AudioSystem? audioSystem = null)
+        // onEntityCreated receives each entity with the index of the document entry it came
+        // from, which is how an editor keeps its own identities attached to what it previews.
+        public void LoadLevel(
+            LevelFile levelFile,
+            EntityManager entityManager,
+            InputManager? inputManager = null,
+            AudioSystem? audioSystem = null,
+            Action<int, Entity>? onEntityCreated = null)
         {
             levelFile.Validate();
 
-            foreach (var entityData in levelFile.Entities)
+            for (var index = 0; index < levelFile.Entities.Count; index++)
             {
+                var entityData = levelFile.Entities[index];
                 var entity = CreateEntity(entityData, entityManager);
+
+                onEntityCreated?.Invoke(index, entity);
 
                 if (specialEntityHandlers.TryGetValue(entityData.Tag, out var handler))
                 {

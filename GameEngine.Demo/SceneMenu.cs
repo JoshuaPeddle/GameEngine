@@ -1,4 +1,4 @@
-﻿using GameEngine.Core;
+using GameEngine.Core;
 using GameEngine.Core.Components;
 using GameEngine.Core.Systems;
 using System;
@@ -22,9 +22,15 @@ namespace GameEngine.Demo
 
         private readonly List<(string, Lazy<Scene>)> scenes =
         [
+            ("Emberbrook RPG", new Lazy<Scene>(() => new SceneEmberbrook())),
+            ("Batched rendering", new Lazy<Scene>(() => new SceneBatchedRendering())),
+            ("Void Bastion", new Lazy<Scene>(() => new SceneVoidBastion())),
+            ("Void Siege", new Lazy<Scene>(() => new SceneVoidSiege())),
+            ("Void Salvage", new Lazy<Scene>(() => new SceneVoidSalvage())),
             ("Astral Relay", new Lazy<Scene>(() => new SceneAstralRelay())),
             ("Basic", new Lazy<Scene>(() => new SceneBasic())),
             ("Snake", new Lazy<Scene>(() => new SceneSnake())),
+            ("Tetris", new Lazy<Scene>(() => new SceneTetris())),
             ("Side Scroll", new Lazy<Scene>(() => new SceneSideScroll())),
             ("Side Scroll 2", new Lazy<Scene>(() => new SceneSideScroll2())),
             ("Json", new Lazy<Scene>(() => new SceneJson())),
@@ -40,6 +46,7 @@ namespace GameEngine.Demo
 
         public override void Initialize(EntityManager entityManager, InputManager inputManager, AudioSystem? audioPlayer, Action<Scene> ResetScene)
         {
+            inputManager.ReleaseGesturesEnabled = true;
             inputManager.AddAction(GeKeys.W, "Up");
             inputManager.AddAction(GeKeys.S, "Down");
             inputManager.AddAction(GeKeys.Space, "Go");

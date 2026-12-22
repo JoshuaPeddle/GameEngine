@@ -1,0 +1,74 @@
+# Third-Party Notices
+
+GameEngine is distributed under the MIT License (see [`LICENSE`](LICENSE)). It
+depends on, and in one case redistributes, the following third-party software.
+
+## Embedded UI fonts
+
+`GameEngine.UI.Avalonia` embeds two unmodified typefaces, both under the SIL
+Open Font License 1.1. The complete copyright and licence texts ship in the
+NuGet package's `licenses/` directory and beside the fonts in this repository.
+
+| Face | Use | Copyright | Source and licence |
+|---|---|---|---|
+| Oxanium Medium and SemiBold | Display titles, buttons and tabular counters | 2019 The Oxanium Project Authors | [Upstream static fonts](https://github.com/sevmeyer/oxanium/tree/master/fonts/ttf), [OFL](GameEngine.UI.Avalonia/Fonts/Oxanium-OFL.txt) |
+| Atkinson Hyperlegible | Body text, labels and descriptions | 2020 Braille Institute of America, Inc. | [Google Fonts source](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegible), [OFL](GameEngine.UI.Avalonia/Fonts/AtkinsonHyperlegible-OFL.txt) |
+
+The fonts may be bundled with commercial games under those terms. No font
+installation, external font service or runtime download is needed.
+
+## Redistributed binaries
+
+### SDL2_mixer
+
+`GameEngine.Audio.Sdl/SDL2_mixer.dll` is a prebuilt Windows x64 binary of
+SDL2_mixer, redistributed under the zlib license. It ships in the
+`GameEngine.Audio.Sdl` package only; `GameEngine.Core` redistributes no native
+audio binary and references no audio library.
+
+> Copyright (C) 1997-2024 Sam Lantinga and contributors
+>
+> This software is provided 'as-is', without any express or implied warranty. In
+> no event will the authors be held liable for any damages arising from the use
+> of this software.
+>
+> Permission is granted to anyone to use this software for any purpose,
+> including commercial applications, and to alter it and redistribute it freely,
+> subject to the following restrictions:
+>
+> 1. The origin of this software must not be misrepresented; you must not claim
+>    that you wrote the original software. If you use this software in a product,
+>    an acknowledgment in the product documentation would be appreciated but is
+>    not required.
+> 2. Altered source versions must be plainly marked as such, and must not be
+>    misrepresented as being the original software.
+> 3. This notice may not be removed or altered from any source distribution.
+
+SDL2 itself is licensed under the same terms and reaches this project through
+`ppy.SDL2-CS`, which ships the native SDL2 binaries as NuGet content.
+
+## Package dependencies
+
+| Package | License |
+|---|---|
+| Avalonia, Avalonia.Android, Avalonia.Browser, Avalonia.Desktop, Avalonia.iOS, Avalonia.Skia, Avalonia.Themes.Fluent | MIT |
+| Avalonia.AvaloniaEdit, AvaloniaEdit.TextMate | MIT |
+| BenchmarkDotNet | MIT |
+| CommunityToolkit.Mvvm | MIT |
+| coverlet.collector | MIT |
+| Microsoft.Build.\*, Microsoft.CodeAnalysis.\*, Microsoft.Extensions.\*, Microsoft.NET.\* | MIT |
+| NUnit, NUnit.Analyzers, NUnit3TestAdapter | MIT |
+| ppy.SDL2-CS | MIT (wrapping SDL2, zlib) |
+| ReactiveUI.Avalonia, System.Reactive | MIT |
+| SkiaSharp and its native asset packages | MIT (wrapping Skia, BSD-3-Clause) |
+| System.CodeDom, System.Text.Json | MIT |
+| TextMateSharp.Grammars | MIT (grammars carry their own upstream licenses) |
+| Tmds.DBus.Protocol | MIT |
+| Xamarin.AndroidX.Core.SplashScreen | MIT |
+
+All of the above are compatible with redistributing GameEngine under MIT.
+
+## Assets
+
+Demo art and audio under `GameEngine.Demo/assets/` are covered by
+[`GameEngine.Demo/assets/LICENSE`](GameEngine.Demo/assets/LICENSE).

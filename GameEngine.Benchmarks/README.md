@@ -79,3 +79,34 @@ the end-to-end run mattered: the microbenchmark alone would have argued for keep
 session and its absolute numbers are not comparable with these — the same
 `BuildRenderSnapshot` benchmark measures 300 us there and 160 us here on unchanged rendering
 code. Always measure both sides of a comparison in one sitting.
+
+## Full batched frame allocation regression
+
+Run `dotnet run -c Release --project GameEngine.Benchmarks -- --stress-allocations`
+to compare one-shot emitter churn with direct particle births at 750, 3000 and
+8000 particles. Each workload includes 1000 moving batch sprites, live expiration
+and respawning, real engine ticks, pooled snapshot publication and raster drawing.
+It warms 1000 frames and measures 600 frames with
+`GC.GetAllocatedBytesForCurrentThread`, reporting update, snapshot and draw bytes
+separately. See [GE-105](../docs/08-batched-rendering.md) for results and the
+GameStress migration patch. The Core allocation tests compile this same workload
+and exercise two ticks per paint to reuse all three snapshot buffers.
+
+## Rendering effects
+
+`--effects` measures raster rendering at 1440 by 3040 with a 720 by 1000 virtual
+scene, a procedural animated shader and 300 bright points. It reports baseline,
+shader, Low/High bloom and combined mean/p95 times and managed allocations after
+warmup. `--effects --metal` uses a synchronized macOS Metal surface when a device
+is available. These modes use the actual RenderSystem and RenderEffects path.
+See [render effects](../docs/12-render-effects.md) for quality, ownership and phone
+verification limits. Shader compilation and surface warmup are excluded.
+
+## Frame pacing
+
+`dotnet run -c Release --project GameEngine.Benchmarks -- --frame-pacing` measures actual live
+idle, ambient and busy loops, reporting process CPU milliseconds per wall second, frames and
+simulation ticks. It also measures snapshot, draw and complete-frame time and managed allocation.
+`python3 tools/benchmark-frame-pacing-baseline.py --ref 833cddd` runs the same workload against
+the original implementation in a temporary archive. Run each separately on the same quiet machine.
+See [the measurement protocol and retained results](../docs/14-frame-pacing.md).
