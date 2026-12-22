@@ -67,6 +67,7 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   post-processing are sized from those bounds and the canvas transform; the canvas clip (a
   compositor's damage rectangle) only limits which pixels are written. Without bounds the scene
   fills the whole canvas.
+- **Render statistics are opt-in.** `RenderOptions.DrawStats` reports CPU stage timings with a per-layer span borrowed for the callback.
 - **Components are data; logic lives in systems.** Rendering stays inside `RenderSystem`.
 - **`CTransform.Position` is the top-left of the bounding box, or the sprite centre when
   there is no box.** A sprite is drawn centred on that point; rotation and scale are applied
