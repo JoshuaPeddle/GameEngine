@@ -11,6 +11,7 @@ updates:
       interval: "weekly"
     # These packages must move to the same version together, or restore fails (NU1605, NU1608).
     # templates/game/Directory.Packages.props pins Avalonia too: update it by hand in the same PR.
+    # Also check that Avalonia.Android and Avalonia.iOS moved: Dependabot missed them in #94 and Android crashed at startup.
     groups:
       avalonia:
         patterns:
