@@ -97,6 +97,11 @@ the lowest and highest run in brackets. Other work was running on the machine at
 The two restarts use `LoadAssets()` in the "after" build; an unconverted scene still decodes its
 manifest. The other demo frames run unchanged game code on the new engine.
 
+The builds were compared again after review fixes, against `master` in the same sitting. The
+machine was then running about twice as fast, so the times were about half those above, and the
+ratios held: a 1,000 body frame took 89 us against 373 us, a Void Siege frame 22 us against 29 us,
+and restarting Void Salvage 0.015 ms against 22.8 ms. Listing a tag nobody has costs 5 ns, as before.
+
 What changed, in order of effect:
 
 1. **Broad phase keys (GE-202).** The collision grid packed a cell's coordinates into a
@@ -105,7 +110,8 @@ What changed, in order of effect:
 2. **Component storage (GE-200).** An entity holds a few components, so scanning a small array
    beats hashing a type, and costs 200 bytes less per entity.
 3. **Query invalidation (GE-201).** Any spawn, removal or component change used to discard every
-   cached query. Each query now depends only on the types it names, or on its tag. Movement,
+   cached query. Each query now depends only on the types it names, or on its tag, and the engine
+   keeps an entry only for tags a live entity has. Movement,
    physics and animation refill lists of their own instead of allocating.
 
 A list returned to game code is still never modified afterwards, so removing components while
@@ -149,25 +155,53 @@ if (contact.TryMatch("player", "coin", out _, out var coin)) { /* collect it */ 
 ```
 
 **Same behaviour.** Ten demo scenes were played for 6,000 frames each with three seeds of
-scripted keys and pointer input, on the old and new builds, hashing every entity's transform,
-sprite, text, box and camera and every contact each frame. All match, both converted scenes
-included. The one difference is intended: `ChangeScene` keeps the old world on screen until the
-next is ready, where the `ResetScene` callback leaves one empty frame. A further run of 160,000
-random spawns, removals, renames and component changes returned the same query results in the
-same order.
+scripted keys and pointer input, four of them again with frequent restarts, on the old and new
+builds, hashing every entity's transform, sprite, text, box and camera and every contact each
+frame. Every frame matches except the one in which a scene asks to restart, where the old world
+now stays on screen instead of an empty one. `SimulationFuzzTests` keeps checking queries and
+contacts against models that cache nothing and test every pair.
 
 ## Compatibility
 
-Everything is additive; no signature changed and existing scenes compile untouched.
-Before updating, know that:
+No signature changed. An existing scene compiles untouched unless one of its names meets one of
+the new ones, below.
+
+Names to check:
 
 - `Scene` gained the protected members `Entities`, `Input`, `Audio`, `LoadAssets` and
   `ChangeScene`, and the virtual method `Unload`. A scene that already declares one of those
   names gets warning CS0108 or CS0114, which is an error in a project that treats warnings as
   errors. Rename the member, or mark it `new`.
-- `LoadAssets()` returns assets the engine keeps. Do not dispose them. They are shared for as
-  long as the game changes its own scenes, and reloaded when a host calls
-  `Engine.ChangeScene`, so an editor still picks up edited files.
+- **A game's own type or namespace called `Input`, `Audio` or `Entities` is hidden inside a
+  scene.** There, `Input.Poll()` or `Audio.Mixer` now means the property of `Scene`, so it stops
+  compiling, or in the worst case calls a member of the same name on the engine's object. Write
+  the full name, such as `MyGame.Input.Poll()` or `global::Audio.Mixer`, or add
+  `using GameInput = MyGame.Input;`. Code outside scenes is not affected.
+
+Behaviour that changed:
+
+- **The callback given to `Initialize`, and `Engine.ResetScene`, no longer empty the world on the
+  spot.** The scene finishes its frame with its entities in place, then `Unload` runs, then the
+  world is replaced. Before, the rest of that frame ran on an empty world, which was also
+  painted. Code after a reset in the same `Update` can now find entities it used to miss.
+- **Two calls to a query may return the same list.** A list used to be replaced after any change
+  in the world; it is now kept until something it depends on changes. Its contents are as
+  correct as before and it is still never modified, but do not compare lists to detect change.
+  `GetEntitiesWithTag` returns one shared empty list whenever nothing matches.
+- **A disposed engine has no snapshot to paint.** `GetRenderSnapshot` returns an empty one.
+
+Using the new members:
+
+- The engine owns what `LoadAssets()` returns. Scenes the game moves between share it. When a
+  host calls `Engine.ChangeScene` or disposes the engine, it is released as soon as no snapshot
+  can draw it. Do not dispose it, and call `LoadAssets()` in every `Initialize`: a result kept
+  in a field by a scene that is started again throws `ObjectDisposedException`.
+- A host that paints should call `Engine.ReleaseRenderSnapshot()` after each paint. `GameView`
+  does. Without it nothing breaks, but the textures of a disposed engine wait for the garbage
+  collector.
+- `ChangeScene` does nothing when called by a scene that has already been replaced.
+- If `Unload` throws, the fault goes to `Engine.FaultAction` and the next scene starts anyway.
+  `Engine.Fault` is clear again by then, so tests should use `SceneHarness`, which fails.
 - A missing asset throws `AssetNotFoundException`, which is a `KeyNotFoundException` as before.
 - The updated test harness fails tests that were passing over a faulted scene. That is the point.
 
