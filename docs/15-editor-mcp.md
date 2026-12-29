@@ -168,15 +168,28 @@ Names, arguments and descriptions come from the code; this is the map.
 
 | Platform | Package | Checked on this machine |
 |---|---|---|
-| Desktop | A Mac app in a `.zip`, a Windows `.zip`, a Linux `.tar.gz`; .NET included | The Mac app starts, and its signature survives packing. The Windows one was built and not run. CI unpacks the Linux one. |
+| Desktop | A Mac app in a `.zip`, a Windows `.zip`, a Linux `.tar.gz`; .NET included | The Mac app starts, and its signature survives any unpacker. The Windows one was built and not run. CI unpacks the Linux one. |
 | Browser | A `.zip` for any web host or itch.io | Played in a browser, served from a subfolder |
-| Android | `.apk`, or `.aab` for Google Play | Built, with the right name, version and icon. Not installed on a device. |
+| Android | `.apk`, or `.aab` for Google Play | Built and signed with a throwaway key, with the right name, version and icon. Not installed on a device. |
 | iOS | `.ipa` when signed, a simulator app otherwise | Not built: the iOS workload here needs Xcode 26.6 and this Mac has 27.2, which `doctor` reports |
 
 Without a signing key an Android package gets a debug key, which installs on a phone and which
-Google Play refuses. To sign, start the server with the keystore's path and passwords in
-environment variables and give `release_build` the *names* of the variables. Signing with a real
-key, on either platform, has not been tried.
+Google Play refuses. To sign, put the keystore's path and passwords in environment variables where
+the client starts the server, declare each with `--signing-variable NAME`, and give `release_build`
+the *names*. No other variable can be named.
+
+- The key is looked up before the build, so a wrong password or alias is reported in a second, in
+  plain words.
+- Signing is a separate step after the build, done by the tools of Java and Android. The project's
+  own build never sees a password: its targets can run anything, and hiding a value in what they
+  print would not stop one that encodes it first.
+- `signing` in the answer is read back from the finished file. A package that does not carry the
+  key that was asked for is not kept.
+- Should a declared value turn up in an answer, an error, the activity log or a stored job result
+  all the same, it is replaced by its variable's name.
+
+A release build deletes its temporary files and the `Release` folders under `bin` and `obj` that it
+made, which come to hundreds of megabytes. The next release build takes as long as the first.
 
 ### What the editor can do, and with what
 

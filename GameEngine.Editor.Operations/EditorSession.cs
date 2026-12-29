@@ -8,6 +8,9 @@ public sealed record EditorSessionOptions
     /// <summary>The folder that holds the user's games. Nothing outside it is read or written on request.</summary>
     public required string ProjectsFolder { get; init; }
 
+    /// <summary>The only environment variables that a caller may name as holding a signing key or password.</summary>
+    public string[] SigningVariables { get; init; } = [];
+
     /// <summary>Environment variables to share with builds, tests and running games, which otherwise see only the usual ones.</summary>
     public string[] PassEnvironment { get; init; } = [];
 
@@ -33,6 +36,11 @@ public sealed class EditorSession : IAsyncDisposable
             throw new OperationException(
                 $"'{options.ProjectsFolder}' is too broad to be the projects folder. Choose a folder that holds only games.");
 
+        if (options.SigningVariables.Intersect(options.PassEnvironment).FirstOrDefault() is { } both)
+            throw new OperationException($"{both} is declared for signing and also shared with builds, which must not see it. Choose one.");
+
+        Secrets = new Secrets(options.SigningVariables);
+        Jobs = new JobBoard(Secrets);
         Packages = EnginePackages.Find(options.EnginePackages);
         _ = Task.Run(() => SessionFolders.DeleteAbandoned(options.StateFolder));
     }
@@ -45,7 +53,9 @@ public sealed class EditorSession : IAsyncDisposable
 
     public EnginePackages? Packages { get; }
 
-    public JobBoard Jobs { get; } = new();
+    public Secrets Secrets { get; }
+
+    public JobBoard Jobs { get; }
 
     public OpenProject? Current => _current;
 

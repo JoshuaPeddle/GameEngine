@@ -15,6 +15,17 @@ internal static class SessionFolders
         if (!Directory.Exists(projects))
             return;
 
+        foreach (var project in Directory.EnumerateDirectories(projects))
+        {
+            try
+            {
+                ProjectState.DeleteOldResults(project);
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
         foreach (var session in Directory.EnumerateDirectories(projects)
             .Select(project => Path.Combine(project, "sessions")).Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories))
         {

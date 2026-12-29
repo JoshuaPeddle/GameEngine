@@ -16,6 +16,15 @@ public sealed class ProjectState
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(projectRoot)))[..12];
         Folder = Path.Combine(stateFolder, "projects", $"{Path.GetFileName(projectRoot)}-{hash}");
         Directory.CreateDirectory(Folder);
+        DeleteOldResults(Folder);
+    }
+
+    // Results once kept what a build printed as it was, passwords included.
+    internal static void DeleteOldResults(string folder)
+    {
+        var old = Path.Combine(folder, "jobs");
+        if (Directory.Exists(old))
+            Directory.Delete(old, recursive: true);
     }
 
     public string Folder { get; }
@@ -27,7 +36,7 @@ public sealed class ProjectState
     /// <summary>The latest screenshot of a game an agent played, for whoever is watching.</summary>
     public string LastPicture => Path.Combine(Folder, "last-play.png");
 
-    public string Jobs => Path.Combine(Folder, "jobs");
+    public string Jobs => Path.Combine(Folder, "job-results");
 
     public string Sessions => Path.Combine(Folder, "sessions");
 

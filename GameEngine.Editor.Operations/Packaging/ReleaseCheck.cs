@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Projects;
 
@@ -17,8 +18,11 @@ public enum FindingKind
 
 public sealed record ReleaseFinding(FindingKind Kind, string Problem, string Fix, GamePlatform? Platform = null);
 
-public static class ReleaseCheck
+public static partial class ReleaseCheck
 {
+    [GeneratedRegex(@"^[^/\n]*\bDrawFps\s*=\s*false\b", RegexOptions.Multiline)]
+    private static partial Regex HidesFps();
+
     public static async Task<IReadOnlyList<ReleaseFinding>> RunAsync(
         OpenProject project, IReadOnlyList<GamePlatform> platforms, CancellationToken cancellation)
     {
@@ -43,7 +47,7 @@ public static class ReleaseCheck
             findings.Add(new ReleaseFinding(mobile ? FindingKind.Blocker : FindingKind.Warning, "The game still has the template's icon.",
                 "Give project_configure an icon: a square picture in the project, 1024 pixels if possible."));
 
-        if (!project.Files.Files(project.Game.Folder).Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && File.ReadAllText(file).Contains("DrawFps")))
+        if (!project.Files.Files(project.Game.Folder).Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && HidesFps().IsMatch(File.ReadAllText(file))))
             findings.Add(new ReleaseFinding(FindingKind.Warning, "The game shows an FPS counter.",
                 "Set Engine!.RenderOptions.DrawFps = false in the first scene's Initialize."));
 

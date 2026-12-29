@@ -17,6 +17,9 @@ internal static class CommandLine
           --pass-environment <name>   Share this environment variable with builds, tests and running
                                       games. They otherwise see only the usual ones, such as PATH and
                                       HOME. May be repeated.
+          --signing-variable <name>   Let release_build use this environment variable as a keystore path
+                                      or password. No other variable can be named, and builds never
+                                      see it. May be repeated.
           --engine-packages <folder>  Engine packages for new projects. Defaults to the ones
                                       installed beside the server, or ${EnginePackages.FolderVariable}.
           --state <folder>            Where undo history and build output go. Defaults to your
@@ -28,6 +31,7 @@ internal static class CommandLine
     {
         string? projects = null, project = null, packages = null, state = null;
         var shared = new List<string>();
+        var signing = new List<string>();
 
         for (var index = 0; index < arguments.Length; index += 2)
         {
@@ -39,6 +43,7 @@ internal static class CommandLine
                 case "--project": project = value; break;
                 case "--engine-packages": packages = value; break;
                 case "--state": state = value; break;
+                case "--signing-variable": signing.Add(value); break;
                 case "--pass-environment": shared.Add(value); break;
                 default: throw new OperationException($"Unknown option '{name}'. Run with --help for the options.");
             }
@@ -53,6 +58,7 @@ internal static class CommandLine
         {
             ProjectsFolder = folder,
             PassEnvironment = [.. shared],
+            SigningVariables = [.. signing],
             EnginePackages = packages == null ? null : Expand(packages),
             StateFolder = state == null ? ProjectState.DefaultFolder() : Expand(state)
         }, project);
