@@ -129,7 +129,8 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   what an agent reads to choose and call it, and its annotations are what a client uses to allow
   or deny it, so keep them accurate. Operations have no approval steps; that is the client's job.
   Write project files only through `ChangeJournal`, which is what makes everything undoable, and
-  take every path from a caller through `ConfinedFolder`.
+  take every path from a caller, or from a file in a project, through `ConfinedFolder`. Start
+  programs through `ProcessRunner`, which ends them with the server and hides the environment.
 - **Write scenes with the short forms.** `CreateEntity(..).With(..)`, `Input.OnPressed`,
   `MapKeys` and `MapDirections`, `contact.TryMatch`, `LoadAssets()` and `ChangeScene(..)`.
   They throw on the mistakes the longer forms ignore. `Destroy()` is permanent and applies at

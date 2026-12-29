@@ -47,6 +47,16 @@
       </Grid>
     </Border>
 
+    <Border DockPanel.Dock="Top" Background="#5A3E16" Padding="8,6" Margin="8,8,8,0" CornerRadius="3" IsVisible="{Binding AssetsChangedOutside}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="Textures, animations or sounds were changed outside the editor while you have unsaved ones." VerticalAlignment="Center"/>
+        <Button Content="Take that version" Command="{Binding TakeTheirAssetsCommand}"/>
+        <Button Content="Keep mine too" Command="{Binding KeepMyAssetsCommand}"/>
+      </StackPanel>
+    </Border>
+    <TextBlock DockPanel.Dock="Top" Text="{Binding AssetsProblem}" IsVisible="{Binding AssetsProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
+               Foreground="#E08070" Margin="12,8,12,0" TextWrapping="Wrap"/>
+
     <TabControl SelectedIndex="{Binding SelectedTab, Mode=TwoWay}">
       <TabItem Header="Project">
         <uc:ProjectEditor DataContext="{Binding ProjectEditor}" />

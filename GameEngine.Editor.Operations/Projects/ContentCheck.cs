@@ -15,6 +15,13 @@ public static class ContentCheck
     public static IReadOnlyList<ContentProblem> Run(OpenProject project)
     {
         var problems = new List<ContentProblem>();
+        foreach (var folder in new[] { project.Game.LevelsFolder, project.Game.AssetsFolder })
+        {
+            problems.AddRange(project.Files.Links(folder).Select(link => new ContentProblem(link.Path, link.LeadsOutside
+                ? "This is a link that leads outside the project, so it is not used."
+                : "This is a link, which is not followed here. Use the file itself.")));
+        }
+
         var manifest = CheckManifest(project, problems);
 
         foreach (var level in project.Game.Levels())
@@ -87,7 +94,12 @@ public static class ContentCheck
     {
         try
         {
-            return AssetManifest.ParseJson(text);
+            var manifest = AssetManifest.ParseJson(text);
+            foreach (var texture in manifest.Textures)
+                RequireBelowAssets($"textures.{texture.Name}", texture.Path);
+            foreach (var sound in manifest.Sounds)
+                RequireBelowAssets($"sounds.{sound.Name}", sound.Path);
+            return manifest;
         }
         catch (Exception problem) when (problem is InvalidDataException or JsonException or InvalidOperationException)
         {
@@ -95,8 +107,16 @@ public static class ContentCheck
         }
     }
 
-    public static AssetManifest? ReadManifest(OpenProject project) =>
-        File.Exists(project.Game.Manifest) ? ParseManifest(File.ReadAllText(project.Game.Manifest)) : null;
+    private static void RequireBelowAssets(string entry, string path)
+    {
+        if (path.Trim().Length == 0 || Path.IsPathRooted(path) || path.StartsWith('/') || path.Contains(':')
+            || path.Split('/', '\\').Contains(".."))
+            throw new InvalidDataException($"{entry} is '{path}'. A path is below the assets folder, like 'images/player.png'.");
+    }
+
+    public static AssetManifest? ReadManifest(OpenProject project) => File.Exists(project.Game.Manifest)
+        ? ParseManifest(File.ReadAllText(project.Files.ResolveForReading(project.Files.Relative(project.Game.Manifest))))
+        : null;
 
     public static IEnumerable<string> UnknownAnimations(LevelFile level, AssetManifest manifest)
     {

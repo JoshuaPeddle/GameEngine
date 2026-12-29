@@ -68,7 +68,7 @@ public sealed partial class ProjectSettings(OpenProject project)
         return [.. texts.Select(text => new FileChange(project.Files.Relative(text.Key), Encoding.UTF8.GetBytes(text.Value)))];
     }
 
-    private static void Validate(Values wanted)
+    public static void Validate(Values wanted)
     {
         if (wanted.DisplayName is { } name && (name.Trim().Length == 0 || name.Length > 60 || name.Any(char.IsControl)))
             throw new OperationException("displayName must be 1 to 60 characters on one line.");

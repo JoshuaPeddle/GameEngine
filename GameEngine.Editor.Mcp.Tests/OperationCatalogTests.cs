@@ -46,7 +46,7 @@ public class OperationCatalogTests
         });
     }
 
-    [TestCase("files_read", """{ "pth": "x" }""", "files_read (arguments) has no 'pth'. Known: path, fromLine, lines. Did you mean 'path'?")]
+    [TestCase("files_read", """{ "pth": "x" }""", "files_read (arguments) has no 'pth'. Known: path, fromLine, lines, fromCharacter. Did you mean 'path'?")]
     [TestCase("files_read", "{}", "files_read (arguments) needs 'path'. Path relative to the project")]
     [TestCase("files_read", """{ "path": 5 }""", "path must be a string, but was 5.")]
     [TestCase("level_edit", """{ "level": "a", "changes": [{ "action": "explode" }] }""", "changes[0].action must be one of add, remove, set")]
@@ -98,6 +98,15 @@ public class OperationCatalogTests
         finish.SetResult();
         await _session.Jobs.WaitAsync(job.Data["job"]!.GetValue<string>(), null, 10, default);
         Assert.That(async () => await Call("project_open", """{ "name": "Two" }"""), Throws.Nothing);
+    }
+
+    [TestCase("applicationId", "nodots", "applicationId 'nodots' is not allowed")]
+    [TestCase("displayName", "   ", "displayName must be")]
+    public void AProjectWithABadSettingIsNotMade(string setting, string value, string expected)
+    {
+        Assert.That(async () => await Call("project_create", $$"""{ "name": "Fresh", "{{setting}}": "{{value}}" }"""),
+            Throws.TypeOf<OperationException>().With.Message.Contains(expected));
+        Assert.That(Directory.Exists(Path.Combine(_temporary.Path, "Fresh")), Is.False);
     }
 
     [Test]

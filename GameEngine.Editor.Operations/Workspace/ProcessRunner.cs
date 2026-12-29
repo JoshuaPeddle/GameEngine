@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameEngine.Editor.PlayWorker;
 
 namespace GameEngine.Editor.Operations.Workspace;
 
@@ -12,24 +13,41 @@ public static class ProcessRunner
     private const int MaxLines = 4000;
     private const int MaxLineLength = 2000;
 
-    // Game code, tests and build scripts run with this environment, and none of them has any
-    // business with the credentials the client that started us may be holding.
-    private static readonly string[] SecretWords =
-        ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "APIKEY", "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "STOREPASS", "KEYPASS"];
+    // What a build or a game may know about its surroundings: where things are, which language
+    // and which proxy. Everything else stays here, because a list of names that look secret is
+    // never complete, and the client that started us may hold any credential there is.
+    private static readonly string[] Allowed =
+    [
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "TZ",
+        "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+        "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "OS", "USERNAME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+        "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles",
+        "CommonProgramFiles(x86)", "CommonProgramW6432", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+        "DOTNET_ROOT", "DOTNET_ROOT_X64", "DOTNET_ROOT_ARM64", "DOTNET_CLI_HOME", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT",
+        "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "NUGET_SCRATCH",
+        "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "DEVELOPER_DIR",
+        "SSL_CERT_FILE", "SSL_CERT_DIR", "LD_LIBRARY_PATH", "FONTCONFIG_FILE", "FONTCONFIG_PATH"
+    ];
 
-    // MSBuild reads every environment variable as a property. These would redirect a restore
-    // away from the project's own nuget.config, or point at the SDK of whatever launched us.
-    private static readonly string[] BuildOverrides =
-        ["RestoreConfigFile", "RestoreSources", "RestoreAdditionalProjectSources", "MSBuildSDKsPath", "MSBuildExtensionsPath",
-            "MSBUILD_EXE_PATH", "MSBuildLoadMicrosoftTargetsReadOnly", "DOTNET_HOST_PATH", "Configuration", "Platform", "OutputPath",
-            "TargetFramework", "RuntimeIdentifier"];
+    // An address may carry a name and password; one that does is not passed on.
+    private static readonly string[] Proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
 
     public static string DotNet { get; } = FindDotNet();
 
-    public static bool IsSecretName(string name) =>
-        SecretWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
+    private static bool MayPass(string name, string? value) =>
+        Allowed.Contains(name, StringComparer.OrdinalIgnoreCase)
+        || name.StartsWith("LC_", StringComparison.Ordinal)
+        || (Proxies.Contains(name, StringComparer.OrdinalIgnoreCase) && value?.Contains('@') != true);
 
-    public static ProcessStartInfo Prepare(string program, IEnumerable<string> arguments, string folder)
+    /// <summary>
+    /// A program that ends when this process does, however that happens. Keep its standard input
+    /// open for as long as it should live.
+    /// </summary>
+    public static ProcessStartInfo Prepare(string program, IEnumerable<string> arguments, string folder) =>
+        PrepareUnsupervised(DotNet, [typeof(Supervisor).Assembly.Location, Supervisor.Argument, program, .. arguments], folder);
+
+    /// <summary>For a program that watches its own standard input, as the play worker does.</summary>
+    public static ProcessStartInfo PrepareUnsupervised(string program, IEnumerable<string> arguments, string folder)
     {
         var start = new ProcessStartInfo(program)
         {
@@ -46,7 +64,7 @@ public static class ProcessRunner
 
         foreach (var name in start.Environment.Keys.ToArray())
         {
-            if (IsSecretName(name) || BuildOverrides.Contains(name, StringComparer.OrdinalIgnoreCase))
+            if (!MayPass(name, start.Environment[name]))
                 start.Environment.Remove(name);
         }
 
@@ -76,7 +94,7 @@ public static class ProcessRunner
             if (line == null)
                 return;
 
-            var kept = line.Length <= MaxLineLength ? line : line[..MaxLineLength] + "...";
+            var kept = Shortened.To(line, MaxLineLength);
             lock (output)
             {
                 output.Enqueue(kept);
@@ -92,18 +110,10 @@ public static class ProcessRunner
         process.OutputDataReceived += (_, line) => Collect(line.Data);
         process.ErrorDataReceived += (_, line) => Collect(line.Data);
 
-        try
-        {
-            process.Start();
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            throw new OperationException($"'{program}' could not be started. Is it installed and on the PATH? The doctor operation reports what is missing.");
-        }
+        process.Start();
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        process.StandardInput.Close();
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(timeout);
@@ -116,21 +126,41 @@ public static class ProcessRunner
             Kill(process);
             cancellation.ThrowIfCancellationRequested();
             throw new OperationException(
-                $"'{Path.GetFileNameWithoutExtension(program)} {start.ArgumentList.FirstOrDefault()}' was stopped after {timeout.TotalSeconds:0} seconds.");
+                $"'{Path.GetFileNameWithoutExtension(program)} {arguments.FirstOrDefault()}' was stopped after {timeout.TotalSeconds:0} seconds.");
         }
 
         lock (output)
+        {
+            if (process.ExitCode == Supervisor.CannotStartCode && output.Contains(Supervisor.CannotStart))
+                throw new OperationException($"'{program}' could not be started. Is it installed and on the PATH? The doctor operation reports what is missing.");
+
             return new ProcessOutcome(process.ExitCode, [.. output], clock.Elapsed);
+        }
     }
 
+    /// <summary>
+    /// Ends a program started here. Closing its input is the request that takes everything it
+    /// started with it; what does not answer that is stopped the hard way.
+    /// </summary>
     public static void Kill(Process process)
     {
         try
         {
+            process.StandardInput.Close();
+        }
+        catch (Exception problem) when (problem is InvalidOperationException or IOException)
+        {
+        }
+
+        try
+        {
+            if (process.WaitForExit(3000))
+                return;
+
             process.Kill(entireProcessTree: true);
             process.WaitForExit(5000);
         }
-        catch (InvalidOperationException)
+        catch (Exception problem) when (problem is InvalidOperationException or AggregateException)
         {
         }
     }

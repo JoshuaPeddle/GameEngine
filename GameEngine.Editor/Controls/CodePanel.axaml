@@ -35,6 +35,8 @@
           <Button Content="Keep mine" Click="KeepMine"/>
         </StackPanel>
       </Border>
+      <TextBlock DockPanel.Dock="Top" Text="{Binding Document.SaveProblem, FallbackValue={x:Null}}" Foreground="#E08070" Margin="0,0,0,6"
+                 IsVisible="{Binding Document.SaveProblem, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"/>
       <Border DockPanel.Dock="Bottom" Padding="6" Background="#2A2A2A">
         <TextBlock x:Name="CaretStatus" Text="Ln 1, Col 1" AutomationProperties.Name="Caret position"/>
       </Border>

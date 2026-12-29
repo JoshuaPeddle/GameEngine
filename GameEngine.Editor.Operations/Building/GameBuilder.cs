@@ -27,7 +27,7 @@ public sealed class GameBuilder(OpenProject project)
 
         var outcome = await ProcessRunner.RunAsync(ProcessRunner.DotNet,
             ["build", project.Game.ProjectFile, "-c", "Debug", "-o", output, "-nologo", "-v", "quiet", "-clp:NoSummary"],
-            project.Files.Root, Patience, cancellation, line => progress.Latest = line);
+            project.Files.Root, Patience, cancellation, line => progress.Latest = line, project.PassedEnvironment);
 
         var diagnostics = BuildDiagnostic.Parse(outcome.Output, project.Files);
         var assembly = Path.Combine(output, project.Game.AssemblyName + ".dll");

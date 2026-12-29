@@ -14,7 +14,9 @@ internal static class CommandLine
           --projects <folder>         The folder that holds your games. Made if it does not exist.
                                       Files outside it are never read or written on request.
           --project <name>            Open this project straight away.
-          --import-from <folder>      Also allow importing files from here. May be repeated.
+          --pass-environment <name>   Share this environment variable with builds, tests and running
+                                      games. They otherwise see only the usual ones, such as PATH and
+                                      HOME. May be repeated.
           --engine-packages <folder>  Engine packages for new projects. Defaults to the ones
                                       installed beside the server, or ${EnginePackages.FolderVariable}.
           --state <folder>            Where undo history and build output go. Defaults to your
@@ -25,7 +27,7 @@ internal static class CommandLine
     public static (EditorSessionOptions Options, string? Project) Parse(string[] arguments)
     {
         string? projects = null, project = null, packages = null, state = null;
-        var imports = new List<string>();
+        var shared = new List<string>();
 
         for (var index = 0; index < arguments.Length; index += 2)
         {
@@ -35,9 +37,9 @@ internal static class CommandLine
             {
                 case "--projects": projects = value; break;
                 case "--project": project = value; break;
-                case "--import-from": imports.Add(value); break;
                 case "--engine-packages": packages = value; break;
                 case "--state": state = value; break;
+                case "--pass-environment": shared.Add(value); break;
                 default: throw new OperationException($"Unknown option '{name}'. Run with --help for the options.");
             }
         }
@@ -50,7 +52,7 @@ internal static class CommandLine
         return (new EditorSessionOptions
         {
             ProjectsFolder = folder,
-            ImportFolders = [.. imports.Select(Expand)],
+            PassEnvironment = [.. shared],
             EnginePackages = packages == null ? null : Expand(packages),
             StateFolder = state == null ? ProjectState.DefaultFolder() : Expand(state)
         }, project);

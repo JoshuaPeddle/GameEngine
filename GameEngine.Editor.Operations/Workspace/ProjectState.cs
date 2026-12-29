@@ -12,6 +12,7 @@ public sealed class ProjectState
 
     public ProjectState(string stateFolder, string projectRoot)
     {
+        MakePrivate(stateFolder);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(projectRoot)))[..12];
         Folder = Path.Combine(stateFolder, "projects", $"{Path.GetFileName(projectRoot)}-{hash}");
         Directory.CreateDirectory(Folder);
@@ -22,6 +23,9 @@ public sealed class ProjectState
     public string History => Path.Combine(Folder, "history");
 
     public string Activity => Path.Combine(Folder, "activity.jsonl");
+
+    /// <summary>The latest screenshot of a game an agent played, for whoever is watching.</summary>
+    public string LastPicture => Path.Combine(Folder, "last-play.png");
 
     public string Jobs => Path.Combine(Folder, "jobs");
 
@@ -35,7 +39,26 @@ public sealed class ProjectState
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return local.Length > 0
             ? Path.Combine(local, "GameEngine", "Editor")
-            : Path.Combine(Path.GetTempPath(), "GameEngine-Editor");
+            : Path.Combine(Path.GetTempPath(), $"GameEngine-Editor-{Environment.UserName}");
+    }
+
+    // Copies of a project's files are kept here, and builds run from here. On a shared machine
+    // the temporary folder is everyone's, so somebody else may have made this one first.
+    private static void MakePrivate(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(folder);
+            return;
+        }
+
+        if (!Directory.Exists(folder))
+            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        if ((File.GetUnixFileMode(folder) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+            throw new OperationException(
+                $"Other users of this machine can write to '{folder}', where undo history and builds are kept. "
+                + $"Choose a private folder with {FolderVariable} or --state, or take those rights away.");
     }
 
     public Task<FileStream> LockAsync(string name, TimeSpan patience, CancellationToken cancellation) =>
