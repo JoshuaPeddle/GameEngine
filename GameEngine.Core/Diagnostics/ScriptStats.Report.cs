@@ -8,12 +8,17 @@ public sealed partial class ScriptStats
 {
     private const int MaxCulprits = 5;
     private const double SmallestShare = 0.1;
+    private const long ManyCalls = 1_000;
+    private const long ManyLookups = 10_000;
 
-    // The least each of these can cost on a fast machine. A fix is offered only when even that
-    // much accounts for a good part of the time, so a guess is never presented as a cause.
+    // Above this a loop does real work for each entity, and the work is what costs, not the walk.
+    private const double MostSecondsPerVisit = 60e-9;
+
+    // The least each of these can cost on a fast machine. One is named as the cause only when even
+    // that much accounts for a good part of the time, so a guess is never presented as one.
     private const double SecondsPerLookup = 2e-9;
     private const double SecondsPerCreation = 150e-9;
-    private const double ShareThatExplains = 0.15;
+    private const double ShareThatExplains = 0.2;
 
     private ScriptReport BuildReport() => new()
     {
@@ -55,6 +60,7 @@ public sealed partial class ScriptStats
             {
                 Name = PathOf(i),
                 Kind = scopes[i].Kind,
+                Calls = largest.Scope(i)[(int)Metric.Calls],
                 Seconds = Seconds(ticks, frameCount),
                 SelfSeconds = Seconds(Math.Max(0, values[(int)Metric.SelfTicks]), frameCount),
                 WorstSeconds = Seconds(largest.Scope(i)[(int)Metric.Ticks]),
@@ -152,7 +158,7 @@ public sealed partial class ScriptStats
                 Seconds = Seconds(ticks, frameCount),
                 Share = Share(ticks),
                 Message = message + OnlyOnce(),
-                Fix = FixFor(operation.Kind, count)
+                Fix = used[(int)Cost.Repeats] * 2 > used[(int)Cost.Count] ? FixForRepeating(operation.Kind) : null
             };
         }
 
@@ -167,7 +173,8 @@ public sealed partial class ScriptStats
 
             string message = $"{path} spent {cost} in {(ownedByEngine ? "the engine" : "its own code")}.";
             string? fix = null;
-            Operation? walk = null;
+            Operation? loop = null;
+            bool walkExplains = false;
 
             if (scope.Kind == ScriptScopeKind.EngineWork)
                 message = $"Adding and removing entities took {cost}. Game code created "
@@ -175,15 +182,15 @@ public sealed partial class ScriptStats
             else if (values[(int)Metric.CollisionPairs] > 0)
                 (message, fix) = DescribeCollisions(path, cost, values);
             else if (!ownedByEngine)
-                (message, fix, walk) = ExplainGameCode(index, message, values, seconds);
+                (message, fix, loop, walkExplains) = ExplainGameCode(index, message, values, seconds);
 
             return new ScriptCulprit
             {
                 Kind = ownedByEngine ? ScriptCulpritKind.EngineSystem : ScriptCulpritKind.GameCode,
                 Scope = path,
-                Method = walk?.Method,
-                Line = walk?.Line,
-                Operation = walk?.Kind,
+                Method = loop?.Method,
+                Line = loop?.Line,
+                Operation = walkExplains ? ScriptOperation.EntityWalk : null,
                 Seconds = Seconds(ticks, frameCount),
                 Share = Share(ticks),
                 Message = message + OnlyOnce(),
@@ -191,7 +198,9 @@ public sealed partial class ScriptStats
             };
         }
 
-        (string, string?, Operation?) ExplainGameCode(int index, string message, ReadOnlySpan<long> values, double seconds)
+        // Says where the time went, and a cause only when the counts alone account for it. A walk
+        // is never given a fix: whether the loop needs every entity is the game's business.
+        (string, string?, Operation?, bool) ExplainGameCode(int index, string message, ReadOnlySpan<long> values, double seconds)
         {
             int widest = -1;
             for (int i = 0; i < operations.Count; i++)
@@ -200,30 +209,38 @@ public sealed partial class ScriptStats
                 if (widest < 0 || recorded.Operation(i)[(int)Cost.Visited] > recorded.Operation(widest)[(int)Cost.Visited]) widest = i;
             }
 
-            if (widest >= 0 && PerFrame(recorded.Operation(widest)[(int)Cost.Count]) > 1
-                && Explains(recorded.Operation(widest)[(int)Cost.LoopTicks] * SecondsPerTick))
+            Operation? loop = null;
+            if (widest >= 0 && Explains(recorded.Operation(widest)[(int)Cost.LoopTicks] * SecondsPerTick))
             {
                 var used = recorded.Operation(widest);
-                return ($"{message} In it, {WhereIs(operations[widest])} walked every entity "
+                loop = operations[widest];
+                message += $" Of that, {Milliseconds(Seconds(used[(int)Cost.LoopTicks], frameCount))} was in a loop over GetEntities() in "
+                    + $"{WhereIs(loop)}, counting what the loop does for each entity. It walked every entity "
                     + $"{Count(PerFrame(used[(int)Cost.Count]), "time")} a frame, visiting "
-                    + $"{Count(PerFrame(used[(int)Cost.Visited]), "entity", "entities")}. Those loops, with what they did for each entity, took "
-                    + $"{Milliseconds(Seconds(used[(int)Cost.LoopTicks], frameCount))}.",
-                    "Walk the entities once, outside the loop, or ask only for the ones you need with "
-                    + "GetEntitiesWithComponents<T1, T2>() or GetEntitiesWithTag(tag), which are cached.",
-                    operations[widest]);
+                    + $"{Count(PerFrame(used[(int)Cost.Visited]), "entity", "entities")}.";
+                if (PerFrame(used[(int)Cost.Count]) > 1
+                    && used[(int)Cost.LoopTicks] * SecondsPerTick <= used[(int)Cost.Visited] * MostSecondsPerVisit)
+                    return (message + " If the loop needs only some of them, GetEntitiesWithTag(tag) and "
+                        + "GetEntitiesWithComponents<T1, T2>() return just those from a cache.", null, loop, true);
             }
 
+            long lookups = PerFrame(values[(int)Metric.Lookups]);
+            if (lookups >= ManyLookups) message += $" It looked up a component {Number(lookups)} times a frame.";
             if (Explains(values[(int)Metric.Lookups] * SecondsPerLookup))
-                return ($"{message} It looked up a component {Number(PerFrame(values[(int)Metric.Lookups]))} times a frame.",
-                    "Look each component up once and keep it in a local before the inner loop, or read it from the "
-                    + "tuples GetEntitiesWithComponents<T1, T2>() returns.", null);
+                return (message,
+                    "Read components from the tuples GetEntitiesWithComponents<T1, T2>() returns, or look each one up once and "
+                    + "keep it in a local while a loop uses it.", loop, false);
 
             if (Explains(values[(int)Metric.Created] * SecondsPerCreation))
-                return ($"{message} It created {Count(PerFrame(values[(int)Metric.Created]), "entity", "entities")} a frame.",
-                    "Use ParticleSystem or a SpriteBatch for large numbers of short-lived sprites.", null);
+                return ($"{message} It created {Count(PerFrame(values[(int)Metric.Created]), "entity", "entities")} a frame. If they are "
+                    + "short-lived sprites, ParticleSystem and SpriteBatch draw them without entities.", null, loop, false);
 
-            return ($"{message} Nothing it asked of the engine accounts for that. "
-                + "Put 'using var _ = Measure();' at the top of the methods it calls to see which one it is.", null, null);
+            long calls = PerFrame(values[(int)Metric.Calls]);
+            string advice = loop != null ? "Put 'using var _ = Measure();' at the top of the methods the loop calls to see which one it is."
+                : scopes[index].Kind != ScriptScopeKind.Measured || calls < ManyCalls
+                    ? "Nothing it asked of the engine accounts for that. Put 'using var _ = Measure();' at the top of the methods it calls to see which one it is."
+                    : $"It ran {Number(calls)} times a frame, so a little of this is the cost of measuring it. Measure the method that calls it instead.";
+            return ($"{message} {advice}", null, loop, false);
 
             bool Explains(double leastSeconds) => leastSeconds >= seconds * ShareThatExplains;
         }
@@ -234,7 +251,8 @@ public sealed partial class ScriptStats
             long contacts = PerFrame(values[(int)Metric.Contacts]);
             string message = $"{path} took {cost}, testing {Count(pairs, "pair")} of {Number(crowd.Colliders)} boxes "
                 + $"and finding {Count(contacts, "contact")}.";
-            bool oneBoxSetsTheGrid = pairs > crowd.Colliders * 8L && contacts * 4 < pairs && crowd.Largest > crowd.Average * 8;
+            bool oneBoxSetsTheGrid = pairs > crowd.Colliders * 8L && contacts * 4 < pairs && crowd.Largest > crowd.Average * 8
+                && crowd.NextLargest * 2 < crowd.Largest;
             return (message, oneBoxSetsTheGrid
                 ? $"Split the box tagged '{crowd.LargestTag}' into smaller ones. It is {Number((long)crowd.Largest)} across where the average is "
                     + $"{Number((long)crowd.Average)}, and the largest box sets the distance within which every pair is tested."
@@ -263,16 +281,20 @@ public sealed partial class ScriptStats
             ? " Only one frame was slow, so this may be the machine and not the game." : string.Empty;
     }
 
-    private static string? FixFor(ScriptOperation operation, long perFrame) => operation switch
+    // Offered only for asking again for what was already asked for, which is waste whatever the game is.
+    private static string? FixForRepeating(ScriptOperation operation) => operation switch
     {
-        ScriptOperation.TagSearch when perFrame > 1 =>
-            "Search once, before the loop, and keep the result in a local. A cached result is dropped whenever an entity "
-            + "takes or loses that tag, so give the entities a component instead of renaming them.",
-        ScriptOperation.QueryRebuild when perFrame > 1 =>
-            "Query once, before the loop that adds or removes components. To mark an entity, set a field on a component it already has.",
+        ScriptOperation.TagSearch =>
+            "Mark entities with a field on a component instead of changing their tags between these searches. Every change "
+            + "of a tag throws away the cached answer for it.",
+        ScriptOperation.QueryRebuild =>
+            "Mark entities with a field on a component instead of adding or removing one between these queries. Every such "
+            + "change throws away the cached answer.",
         ScriptOperation.AssetDecode =>
-            "Get images in Initialize, through LoadAssets(), and keep the Animation in a field.",
-        ScriptOperation.FileRead => "Read files in Initialize and keep what you need in a field.",
+            "The same images are decoded again and again. Get them once in Initialize, through LoadAssets(), and keep the "
+            + "Animation in a field.",
+        ScriptOperation.FileRead =>
+            "The same files are read again and again. Read them once in Initialize and keep what you need in a field.",
         _ => null
     };
 

@@ -2,8 +2,8 @@
 
 2026-12-29. Findings `GE-220` to `GE-222`.
 
-A script report says what game logic spent its time on, who asked for it, and what to change when
-the counts prove it. It is written for people and for agents: plain data, JSON and a short text.
+A script report says what game logic spent its time on, who asked for it, and, in the few cases the
+counts prove, what to change. It is written for people and for agents: plain data, JSON and a short text.
 It only observes. The engine never skips, delays or reorders game code because of it.
 
 ## Get one
@@ -48,11 +48,14 @@ harness.Run(5);
 
 var report = harness.Watch(120);
 
-new ScriptLimits { EntityScans = 0, QueryRebuilds = 0, AssetDecodes = 0, FileReads = 0 }.Check(report);
+new ScriptLimits { AssetDecodes = 0, FileReads = 0 }.Check(report);
 ```
 
-`SceneHarness.Watch` is in the template. Run a few frames first: a scene's first lookup of a tag or
-component searches once and is then cached. A broken limit names the code:
+`SceneHarness.Watch` is in the template, and this is the limit its test sets. **Zero is right for
+loading and wrong for the rest.** A game that creates or removes one tagged entity in a frame causes
+one scan and one rebuild the next time it asks for that tag or component, and nothing is wrong with
+it. For the other counts, set a limit a little above what the game does today, so that a test fails
+when a change multiplies it. A broken limit names the code:
 
 ```
 BadScene asked for too much in one frame.
@@ -70,16 +73,27 @@ BadScene asked for too much in one frame.
 
 - **There is no profiler here.** .NET gives a program no cheap way to time methods it did not mark,
   so a slow method that asks nothing of the engine shows up as time in its scope, and the message
-  says to add `Measure()`. Doing that to each method `Update` calls finds it in one more run.
+  says to add `Measure()`. Doing that to each method `Update` calls finds it in one more run. Leave
+  it out of methods that run once per entity.
   `Measure()` only tests for null while stats are off, so it can stay.
 - **The method is the direct caller.** The compiler passes its name and line to the query. A helper
   that wraps the query is named instead of the method that called the helper, and code in a lambda
   is named after the method it was written in, with the lambda's line.
-- **A walk's time includes its body**, which is the game's own code. It is given as evidence, not
-  subtracted.
+- **A walk's time includes its body**, which is the game's own code. The report says where the loop
+  is, how often it ran and how long it took with its body, and offers no fix, because only the game
+  knows whether it needs every entity. `operation` is `EntityWalk` only when there were several
+  walks and each visit took under 60 ns, so the number of visits is what cost the time.
 - **Walks are counted for `GetEntities()` only.** Loops over the lists other queries return are the
   game's own; a loop inside a loop over one shows up as component lookups.
-- **`fix` is absent when nothing counted proves the cause.**
+- **`fix` appears in six cases, and is absent in every other:** the same tag searched for again in
+  one frame, or the same component query rebuilt in one, because the answer was thrown away
+  between; the same image decoded or the same file read again; so many component lookups that even
+  the least they can cost is a fifth of the time; and one collision box at least twice the size of
+  any other that spreads the grid.
+- **Measuring has a cost, and nearly all of it is left out.** Each `Measure()` costs about 0.1 us
+  while stats are on. The time it takes is taken off what is reported, except for reading the clock.
+  In a method that runs thousands of times a frame that remainder shows, so the report gives the
+  number of `calls` and says to measure the caller instead.
 - Compilation by .NET is left out of a frame's time, and garbage collection is reported as its own
   culprit with the scope that allocated the most.
 - Loading a scene is not a frame. Neither are the render snapshot and drawing, which
@@ -91,7 +105,8 @@ BadScene asked for too much in one frame.
 
 `ScriptReport.ToJson()` uses generated serialisation, so it works trimmed and under NativeAOT with
 reflection off. A host that writes a report inside something larger can use
-`ScriptReportJson.Default.ScriptReport`. `ScriptReport.FromJson` reads one back.
+`ScriptReportJson.Default.ScriptReport`. `ScriptReport.FromJson` reads one back, and refuses one of
+another version.
 
 Names are camelCase, enums are their C# names, and all times are in seconds. **A null field and a
 count of zero are left out.** `version` is 1. New fields may be added without changing it; it
@@ -123,9 +138,9 @@ changes if one is removed or given another meaning.
 | `message`, `fix` | Sentences to act on. `fix` is absent when the cause is not proven. |
 
 **Scope**: `name`, `kind` (`Scene`, `System`, `Input`, `PostedWork`, `Measured`, `EngineSystem`,
-`EngineWork`), `seconds`, `selfSeconds` (without scopes inside it), `worstSeconds`, and `counts` for
-what it asked for itself. In a report the seconds are averages and the counts are the most in any
-one frame. In a frame they are that frame's.
+`EngineWork`), `calls`, `seconds`, `selfSeconds` (without scopes inside it), `worstSeconds`, and `counts` for
+what it asked for itself. In a report the seconds are averages, and the calls and counts are the
+most in any one frame. In a frame they are that frame's.
 
 **Operation**: `operation`, `scope`, `method`, `line`, `detail` (the last tag, component, asset or
 file), `count`, `mostInOneFrame`, `entitiesVisited`, `misses` (times a tag was asked for
@@ -196,7 +211,7 @@ pairs and 9,600 contacts a frame. It is a stress scene and was left alone.
 Before `GE-201` was finished, the report also caught `SceneVoidSiege` searching the whole world each
 frame for an enemy tag nobody had yet.
 
-`ScriptCostTests` holds every demo to no decodes, no file reads and no scans.
+`ScriptCostTests` holds every demo to no decodes, no file reads and at most ten scans a frame.
 
 ## Compatibility
 

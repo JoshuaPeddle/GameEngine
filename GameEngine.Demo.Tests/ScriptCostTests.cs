@@ -13,6 +13,6 @@ public class ScriptCostTests
 
         var report = harness.Watch(120);
 
-        new ScriptLimits { EntityScans = 0, AssetDecodes = 0, FileReads = 0 }.Check(report);
+        new ScriptLimits { EntityScans = 10, AssetDecodes = 0, FileReads = 0 }.Check(report);
     }
 }

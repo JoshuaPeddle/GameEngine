@@ -17,7 +17,7 @@ public sealed record ScriptStatsOptions
 
     /// <summary>
     /// Told about a slow frame as it ends, at most once per simulated second. It runs on the
-    /// engine thread, so keep it short and do not throw.
+    /// engine thread, so keep it short. If it throws, the engine faults as it does for a scene.
     /// </summary>
     public Action<ScriptFrame>? OnSlowFrame { get; init; }
 }
@@ -27,10 +27,12 @@ public readonly struct ScriptMeasurement : IDisposable
 {
     private readonly ScriptStats? stats;
     private readonly int depth;
+    private readonly long serial;
 
-    internal ScriptMeasurement(ScriptStats stats, int depth) => (this.stats, this.depth) = (stats, depth);
+    internal ScriptMeasurement(ScriptStats stats, int depth, long serial) =>
+        (this.stats, this.depth, this.serial) = (stats, depth, serial);
 
-    public void Dispose() => stats?.ExitTo(depth);
+    public void Dispose() => stats?.EndMeasurement(depth, serial);
 }
 
 /// <summary>
@@ -66,6 +68,8 @@ public sealed partial class ScriptStats
     private int operationDepth;
     private long lookupsCharged;
     private long ownBytes;
+    private long ownTicks;
+    private long serial;
 
     private Recording frame = new();
     private Recording total = new();
@@ -130,9 +134,14 @@ public sealed partial class ScriptStats
     public ScriptMeasurement Measure([CallerMemberName] string name = "")
     {
         if (attached != this) return default;
-        int before = depth;
-        Enter(name, ScriptScopeKind.Measured);
-        return new ScriptMeasurement(this, before);
+        return new ScriptMeasurement(this, Enter(name, ScriptScopeKind.Measured), serial);
+    }
+
+    // One kept past the end of its scope, as an iterator can, is already closed. What is open at
+    // that depth by then belongs to someone else.
+    internal void EndMeasurement(int target, long opened)
+    {
+        if (attached == this && depth > target && open[target].Serial == opened) ExitTo(target);
     }
 
     internal void Attach()
@@ -146,13 +155,19 @@ public sealed partial class ScriptStats
 
     internal void DiscardFrame() => frame.Clear();
 
-    internal void Enter(object key, ScriptScopeKind kind)
+    /// <summary>Opens a scope and returns how deep the stack was, which is what closes it again.</summary>
+    internal int Enter(object key, ScriptScopeKind kind)
     {
+        long entered = Stopwatch.GetTimestamp();
         int parent = CurrentScope;
         int scope = FindScope(parent, key, kind);
         ChargeLookups(parent);
         if (depth == open.Length) Array.Resize(ref open, depth * 2);
-        open[depth++] = new OpenScope(scope, Bytes(), PauseTicks(), CompileTicks(), Stopwatch.GetTimestamp());
+        long bytes = Bytes(), pause = PauseTicks(), compile = CompileTicks();
+        long now = Stopwatch.GetTimestamp();
+        ownTicks += now - entered;
+        open[depth] = new OpenScope(scope, ++serial, bytes, pause, compile, now - ownTicks);
+        return depth++;
     }
 
     internal void EnterSystem(ISystem system)
@@ -161,11 +176,15 @@ public sealed partial class ScriptStats
         Enter(type, type.Assembly == typeof(ScriptStats).Assembly ? ScriptScopeKind.EngineSystem : ScriptScopeKind.System);
     }
 
-    internal void Exit()
+    private void Exit()
     {
-        if (depth == 0) return;
         long now = Stopwatch.GetTimestamp();
-        var ended = open[--depth];
+        Close(open[--depth], now - ownTicks);
+        ownTicks += Stopwatch.GetTimestamp() - now;
+    }
+
+    private void Close(OpenScope ended, long now)
+    {
         operationDepth = 0;
         ChargeLookups(ended.Scope);
         if (ended.Scope < 0 || ended.Scope == CurrentScope) return;
@@ -190,28 +209,29 @@ public sealed partial class ScriptStats
     }
 
     internal OperationStart Begin() =>
-        ++operationDepth == 1 ? new(Stopwatch.GetTimestamp(), Bytes()) : default;
+        new(operationDepth++, Bytes(), Stopwatch.GetTimestamp() - ownTicks);
 
     // Only the outermost operation is timed, so reading a file inside a decode is not paid for twice.
     internal void End(OperationStart start, ScriptOperation kind, string? detail, string caller = "", int line = 0,
         int count = 1, long visited = 0)
     {
-        long now = Stopwatch.GetTimestamp();
-        bool outermost = operationDepth == 1;
-        operationDepth = Math.Max(0, operationDepth - 1);
+        long ended = Stopwatch.GetTimestamp();
+        long bytes = Bytes();
+        operationDepth = start.Depth;
         if (CurrentScope < 0) return;
 
-        long bytes = Bytes();
         int index = FindOperation(CurrentScope, kind, caller, line);
         if (index < 0) return;
 
-        if (detail != null) operations[index].Detail = detail;
         var values = frame.Operation(index);
+        if (detail != null && operations[index].HasSeen(detail, frames)) values[(int)Cost.Repeats]++;
+        ownBytes += GC.GetAllocatedBytesForCurrentThread() - ownBytes - bytes;
         values[(int)Cost.Count] += count;
         values[(int)Cost.Visited] += visited;
-        if (!outermost || start.Ticks == 0) return;
-        values[(int)Cost.Ticks] += now - start.Ticks;
+        if (start.Depth > 0) return;
+        values[(int)Cost.Ticks] += ended - ownTicks - start.Ticks;
         values[(int)Cost.Bytes] += bytes - start.Bytes;
+        ownTicks += Stopwatch.GetTimestamp() - ended;
     }
 
     // Asking for a tag nobody has costs nothing, but it is how a misspelled one shows itself.
@@ -220,7 +240,7 @@ public sealed partial class ScriptStats
         if (CurrentScope < 0) return;
         int index = FindOperation(CurrentScope, ScriptOperation.TagSearch, caller, line);
         if (index < 0) return;
-        operations[index].Detail = tag;
+        operations[index].HasSeen(tag, frames);
         frame.Operation(index)[(int)Cost.Misses]++;
     }
 
@@ -229,9 +249,8 @@ public sealed partial class ScriptStats
     {
         if (Current is not { } stats) return open(path);
         var began = stats.Begin();
-        var stream = open(path);
-        stats.End(began, ScriptOperation.FileRead, path);
-        return stream;
+        try { return open(path); }
+        finally { stats.End(began, ScriptOperation.FileRead, path); }
     }
 
     internal static FileReading Reading() => Current is { } stats ? new FileReading(stats, stats.Begin()) : default;
@@ -262,14 +281,16 @@ public sealed partial class ScriptStats
         double sum = 0;
         double largest = -1;
         string tag = string.Empty;
+        double nextLargest = -1;
         foreach (var (entity, box, _) in colliders)
         {
             double extent = Math.Max(box.Size.X, box.Size.Y);
             sum += extent;
-            if (extent > largest) (largest, tag) = (extent, entity.Tag);
+            if (extent > largest) (nextLargest, largest, tag) = (largest, extent, entity.Tag);
+            else if (extent > nextLargest) nextLargest = extent;
         }
 
-        crowd = new Crowd(pairs, colliders.Length, largest, colliders.Length == 0 ? 0 : sum / colliders.Length, tag);
+        crowd = new Crowd(pairs, colliders.Length, largest, nextLargest, colliders.Length == 0 ? 0 : sum / colliders.Length, tag);
     }
 
     internal IReadOnlyList<Entity> Watch(List<Entity> entities, string caller, int line)
@@ -296,6 +317,12 @@ public sealed partial class ScriptStats
         frame.Number = ++frames;
         frame.SimulatedSeconds = simulatedSeconds;
 
+        try { Keep(); }
+        finally { frame.Clear(); }
+    }
+
+    private void Keep()
+    {
         total.Add(frame);
         peak.TakeLargest(frame);
         worstTicks = Math.Max(worstTicks, frame.WorkTicks);
@@ -303,15 +330,12 @@ public sealed partial class ScriptStats
         {
             slowFrames++;
             slow.Add(frame);
-            if (options.OnSlowFrame is { } notify && simulatedSeconds >= nextNotice)
-            {
-                nextNotice = simulatedSeconds + SecondsBetweenNotices;
-                notify(BuildFrame(frame));
-            }
+            var notice = options.OnSlowFrame != null && simulatedSeconds >= nextNotice ? BuildFrame(frame) : null;
             KeepIfWorst();
+            if (notice == null) return;
+            nextNotice = simulatedSeconds + SecondsBetweenNotices;
+            options.OnSlowFrame!(notice);
         }
-
-        frame.Clear();
     }
 
     private void KeepIfWorst()
@@ -374,5 +398,5 @@ public sealed partial class ScriptStats
 
     private static long CompileTicks() => ToStopwatchTicks(System.Runtime.JitInfo.GetCompilationTime(currentThread: true));
 
-    private static long ToStopwatchTicks(TimeSpan span) => span.Ticks * (Stopwatch.Frequency / TimeSpan.TicksPerSecond);
+    private static long ToStopwatchTicks(TimeSpan span) => (long)(span.TotalSeconds * Stopwatch.Frequency);
 }

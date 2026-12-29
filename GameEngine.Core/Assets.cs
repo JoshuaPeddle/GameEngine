@@ -71,8 +71,8 @@ namespace GameEngine.Core
             {
                 var stats = ScriptStats.Current;
                 var began = stats?.Begin() ?? default;
-                scaled = source.AsScaledAnimation(scaleSize);
-                stats?.End(began, ScriptOperation.AssetDecode, name, count: 0);
+                try { scaled = source.AsScaledAnimation(scaleSize); }
+                finally { stats?.End(began, ScriptOperation.AssetDecode, key, count: 0); }
                 scaledAnimations[key] = scaled;
             }
 
@@ -99,11 +99,14 @@ namespace GameEngine.Core
         {
             var stats = ScriptStats.Current;
             var began = stats?.Begin() ?? default;
-            using var stream = source.Open(path);
-            var bitmap = SKBitmap.Decode(stream)
-                ?? throw new FailedToLoadTextureException($"Failed to load texture {name} from {path}");
-            stats?.End(began, ScriptOperation.AssetDecode, name);
-            textures.Add(name, bitmap);
+            try
+            {
+                using var stream = source.Open(path);
+                var bitmap = SKBitmap.Decode(stream)
+                    ?? throw new FailedToLoadTextureException($"Failed to load texture {name} from {path}");
+                textures.Add(name, bitmap);
+            }
+            finally { stats?.End(began, ScriptOperation.AssetDecode, name); }
         }
 
         private void LoadAnimation(AnimationEntry entry)
