@@ -455,6 +455,10 @@ public class TruthTests
     }
 
     [TestCase("score = (int)Math.Floor(speed);", "Score = speed rounded down")]
+    [TestCase("score = lives = wave++;", "Wave +1\nScore, lives = wave before its +1")]
+    [TestCase("score += armed ? paused ? 1 : 2 : 3;", "Score: add (1 if paused, otherwise 2) if armed, otherwise 3")]
+    [TestCase("score = -(lives + wave);", "Score = -(lives + wave)")]
+    [TestCase("score = lives % 5 + 1;", "Score = (the remainder of lives ÷ 5) + 1")]
     [TestCase("speed = Math.Pow(0.8, wave);", "Speed = 0.8 to the power of wave")]
     [TestCase("score = wave % 5;", "Score = the remainder of wave ÷ 5")]
     [TestCase("score = (int)speed;", "Score = the whole part of speed")]
@@ -470,7 +474,7 @@ public class TruthTests
     [TestCase("if (paused && (debug || armed)) return;", "only if not paused or (not debug and not armed)")]
     [TestCase("if (wave is 1 or 2) return;", "only if wave is neither 1 nor 2")]
     [TestCase("if (wave is > 3 and < 9) return;", "only if wave is not (> 3 and < 9)")]
-    [TestCase("if (!queue.Contains(3)) return;", "only if queue contains (3)")]
+    [TestCase("if (!queue.Contains(3)) return;", "only if queue contains 3")]
     public void TurningAConditionRoundKeepsItsMeaning(string code, string expected) =>
         Says(code + " score++;", expected + "\nScore +1", "private static bool IsLow(int x) => x < 3; private bool IsBusy => paused;");
 

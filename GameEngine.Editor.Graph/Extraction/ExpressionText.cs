@@ -214,6 +214,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         {
             if (method.Name is "TryGetComponent" or "HasComponent" && method.TypeArguments.Length == 1 && Receiver(call) is { } owner)
                 return $"{Describe(owner, scope)} {(negated ? "has no" : "has")} {Words.ComponentName(method.TypeArguments[0].Name)}";
+            if (method.Name is "Contains" or "ContainsKey" or "TryGetValue" && call.ArgumentList.Arguments.Count > 0 && Receiver(call) is { } holder)
+                return $"{Describe(holder, scope)} {(negated ? "does not contain" : "contains")} {Describe(call.ArgumentList.Arguments[0].Expression, scope)}";
             if (method.Name is "StartsWith" && call.ArgumentList.Arguments.Count > 0 && Receiver(call) is { } text)
                 return $"{Describe(text, scope)} {(negated ? "does not start" : "starts")} with {Describe(call.ArgumentList.Arguments[0].Expression, scope)}";
         }
@@ -320,7 +322,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case CastExpressionSyntax cast:
                 string whole = Describe(cast.Expression, scope);
                 bool cuts = code.Type(cast)?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 && code.Type(cast.Expression)?.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal;
-                return !cuts || whole.Contains(" rounded ", StringComparison.Ordinal) ? whole : "the whole part of " + whole;
+                return !cuts || whole.EndsWith(" rounded down", StringComparison.Ordinal) || whole.EndsWith(" rounded up", StringComparison.Ordinal) || whole.EndsWith(" rounded", StringComparison.Ordinal) ? whole : "the whole part of " + Part(cast.Expression, scope);
             case ThisExpressionSyntax: return "this scene";
             case IdentifierNameSyntax or QualifiedNameSyntax: return Name(e, scope);
             case MemberAccessExpressionSyntax member: return Member(member, scope);
@@ -329,7 +331,10 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } or IsPatternExpressionSyntax:
                 return Condition(e, scope);
             case PrefixUnaryExpressionSyntax prefix:
-                return prefix.OperatorToken.Text is "++" or "--" ? Describe(prefix.Operand, scope) : prefix.OperatorToken.Text + Describe(prefix.Operand, scope);
+                return prefix.OperatorToken.Text is "++" or "--" ? Describe(prefix.Operand, scope) : prefix.OperatorToken.Text + Part(prefix.Operand, scope);
+            // `x++` hands over the value from before the change, which is listed as its own step.
+            case PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } postfix when code.Symbol(CodeModel.Strip(postfix.Operand)) is not ILocalSymbol:
+                return $"{Describe(postfix.Operand, scope)} before its {(postfix.OperatorToken.Text == "++" ? "+1" : "-1")}";
             case PostfixUnaryExpressionSyntax postfix: return Describe(postfix.Operand, scope);
             case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [var size] }] }: return "an empty list of " + Describe(size, scope);
             case ArrayCreationExpressionSyntax { Initializer: { } listed }: return $"{listed.Expressions.Count} listed values";
@@ -350,15 +355,19 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
                         or SyntaxKind.LessThanOrEqualExpression or SyntaxKind.GreaterThanExpression or SyntaxKind.GreaterThanOrEqualExpression or SyntaxKind.IsExpression => Condition(e, scope),
                     _ => Raw(e)
                 };
-                string Math(string symbol) => Operand(binary.Left) + symbol + Operand(binary.Right);
-                string Operand(ExpressionSyntax side) => side is ParenthesizedExpressionSyntax && CodeModel.Strip(side) is BinaryExpressionSyntax or ConditionalExpressionSyntax
-                    ? $"({Describe(side, scope)})" : Describe(side, scope);
+                string Math(string symbol) => Side(binary.Left, false) + symbol + Side(binary.Right, true);
+                // Sums run left to right on the page as in the code, so only that much needs no brackets.
+                string Side(ExpressionSyntax side, bool right) => side is BinaryExpressionSyntax inner && !right && !binary.IsKind(SyntaxKind.ModuloExpression) && !inner.IsKind(SyntaxKind.ModuloExpression)
+                    || side is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.MultiplyExpression } && binary.Kind() is SyntaxKind.AddExpression or SyntaxKind.SubtractExpression
+                    ? Describe(side, scope) : Part(side, scope);
             case ConditionalExpressionSyntax choice:
-                return $"{Describe(choice.WhenTrue, scope)} if {Condition(choice.Condition, scope)}, otherwise {Describe(choice.WhenFalse, scope)}";
+                if (Known(choice.Condition, scope) is { } settled) return Describe(settled ? choice.WhenTrue : choice.WhenFalse, scope);
+                string yes = Describe(choice.WhenTrue, scope);
+                return $"{(yes.Contains(" if ", StringComparison.Ordinal) && !Words.IsBracketed(yes, " if ") ? $"({yes})" : yes)} if {Condition(choice.Condition, scope)}, otherwise {Describe(choice.WhenFalse, scope)}";
             case SwitchExpressionSyntax choice: return $"depends on {Describe(choice.GoverningExpression, scope)}";
             case BaseObjectCreationExpressionSyntax created:
                 var type = code.Type(created)?.Name ?? "";
-                var arguments = created.ArgumentList?.Arguments.Select(a => Describe(a.Expression, scope)).ToList() ?? [];
+                var arguments = created.ArgumentList?.Arguments.Select(a => Item(a.Expression, scope)).ToList() ?? [];
                 return type == "Vec2" ? $"({string.Join(", ", arguments)})" : "new " + Words.ComponentName(type);
             case InterpolatedStringExpressionSyntax text:
                 return "\"" + string.Concat(text.Contents.Select(part => part is InterpolationSyntax hole
@@ -379,6 +388,26 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         InterpolatedStringExpressionSyntax => Describe(part, scope).Trim('"'),
         _ => "{" + Words.Clip(Describe(part, scope), 24) + "}"
     })) + "\"";
+
+    // One amount inside a larger one. Anything of more than one part gets brackets, because "the
+    // remainder of a ÷ 5 + 1" could be read two ways.
+    private string Part(ExpressionSyntax e, Binding scope)
+    {
+        string words = Describe(e, scope);
+        var core = CodeModel.Strip(e);
+        while (core is CastExpressionSyntax cast) core = CodeModel.Strip(cast.Expression);
+        bool several = core is BinaryExpressionSyntax or ConditionalExpressionSyntax or SwitchExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.UnaryMinusExpression }
+            || core is InvocationExpressionSyntax call && code.Symbol(call)?.ContainingType?.Name is "Math" or "MathF" && words.Contains(' ') && !words.StartsWith('|')
+            || words.StartsWith("the whole part of ", StringComparison.Ordinal);
+        return several && !(words.StartsWith('(') && Words.IsWhole(words)) ? $"({words})" : words;
+    }
+
+    // One entry in a list. A plain sum is clear there; words with their own "and" or comma are not.
+    private string Item(ExpressionSyntax e, Binding scope)
+    {
+        string words = Describe(e, scope);
+        return CodeModel.Strip(e) is BinaryExpressionSyntax { RawKind: not (int)SyntaxKind.ModuloExpression and not (int)SyntaxKind.CoalesceExpression } && !words.Contains(" and ", StringComparison.Ordinal) ? words : Part(e, scope);
+    }
 
     private string Name(ExpressionSyntax e, Binding scope)
     {
@@ -498,19 +527,19 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             return name switch
             {
                 "Abs" => $"|{First()}|",
-                "Max" when arguments.Count == 2 => $"the larger of {First()} and {Describe(arguments[1], scope)}",
-                "Min" when arguments.Count == 2 => $"the smaller of {First()} and {Describe(arguments[1], scope)}",
-                "Clamp" when arguments.Count == 3 => $"{First()} kept within {Describe(arguments[1], scope)} to {Describe(arguments[2], scope)}",
-                "Floor" or "Ceiling" or "Round" when arguments.Count == 1 => First() + (name == "Floor" ? " rounded down" : name == "Ceiling" ? " rounded up" : " rounded"),
-                "Pow" when arguments.Count == 2 => $"{First()} to the power of {Describe(arguments[1], scope)}",
-                _ => $"{Words.Lower(name)}({string.Join(", ", arguments.Select(a => Describe(a, scope)))})"
+                "Max" when arguments.Count == 2 => $"the larger of {Item(arguments[0], scope)} and {Item(arguments[1], scope)}",
+                "Min" when arguments.Count == 2 => $"the smaller of {Item(arguments[0], scope)} and {Item(arguments[1], scope)}",
+                "Clamp" when arguments.Count == 3 => $"{Part(arguments[0], scope)} kept within {Part(arguments[1], scope)} to {Part(arguments[2], scope)}",
+                "Floor" or "Ceiling" or "Round" when arguments.Count == 1 => Part(arguments[0], scope) + (name == "Floor" ? " rounded down" : name == "Ceiling" ? " rounded up" : " rounded"),
+                "Pow" when arguments.Count == 2 => $"{Part(arguments[0], scope)} to the power of {Part(arguments[1], scope)}",
+                _ => $"{Words.Lower(name)}({string.Join(", ", arguments.Select(a => Item(a, scope)))})"
             };
         var receiver = Receiver(call);
         string on = receiver == null || method is { IsStatic: true, IsExtensionMethod: false } || IsRulebook(receiver) ? ""
             : receiver is ParenthesizedExpressionSyntax && CodeModel.Strip(receiver) is BinaryExpressionSyntax ? $"({Describe(receiver, scope)})" : Describe(receiver, scope);
         switch (code.IsOwn(method) && name is not ("DistanceTo" or "Distance") ? "" : name)
         {
-            case "DistanceTo" or "Distance" when arguments.Count == 1: return $"distance from {on} to {First()}";
+            case "DistanceTo" or "Distance" when arguments.Count == 1: return $"distance from {on} to {Part(arguments[0], scope)}";
             case "Normalize": return "direction of " + on;
             case "Length" or "LengthSquared" or "Count" when arguments.Count == 0: return (name == "Count" ? "number of " : name == "Length" ? "length of " : "squared length of ") + on;
             case "Any" or "All" or "Count" when arguments is [LambdaExpressionSyntax { ExpressionBody: { } test } each] && Only(each) is { } item:
@@ -532,7 +561,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         string phrase = Words.Lower(name);
         string prefix = on.Length > 0 && on != "this scene" ? on + " " : "";
         if (arguments.Count == 0) return prefix + phrase;
-        var shown = arguments.Select(a => Describe(a, scope)).ToList();
+        var shown = arguments.Select(a => Item(a, scope)).ToList();
         if (shown.Count == 1 && method is { ReturnsVoid: false } && method.ReturnType.SpecialType != SpecialType.System_Boolean)
             return prefix + phrase + (EndsWithPreposition(phrase) ? " " : " of ") + shown[0];
         if (shown.Count == 1 && phrase.StartsWith("is ", StringComparison.Ordinal)) return $"{prefix}{shown[0]} {phrase}";

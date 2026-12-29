@@ -60,14 +60,28 @@ internal static class Words
     }
 
     // "not (a and b)" and "x is not (> 3 and < 9)" already say where their brackets are.
-    public static bool IsBracketed(string text)
+    public static bool IsBracketed(string text) => IsBracketed(text, " or ") && IsBracketed(text, " and ");
+
+    // True when the text is one pair of brackets and nothing outside them.
+    public static bool IsWhole(string text)
+    {
+        int level = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '(') level++;
+            else if (text[i] == ')' && --level == 0) return i == text.Length - 1;
+        }
+        return false;
+    }
+
+    public static bool IsBracketed(string text, string word)
     {
         int level = 0;
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] == '(') level++;
             else if (text[i] == ')') level--;
-            else if (level == 0 && (string.CompareOrdinal(text, i, " or ", 0, 4) == 0 || string.CompareOrdinal(text, i, " and ", 0, 5) == 0)) return false;
+            else if (level == 0 && string.CompareOrdinal(text, i, word, 0, word.Length) == 0) return false;
         }
         return true;
     }

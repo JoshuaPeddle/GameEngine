@@ -109,8 +109,9 @@ so it reads "A pressed", "A let go" or both, depending on what the handler tests
 ### How it is checked
 
 - **Truth tests.** One per C# construct, comparing everything the graph says with the expected outline.
-- **Conditions read back.** Random conditions are written in C#, put into English, and the English is
-  read back as logic. Both must agree for every value, straight and turned round.
+- **Read back.** Random conditions and sums are written in C#, put into English, and the English is
+  worked out again. Both must agree for every value tried. This caught five wordings that lost
+  their brackets or said the opposite.
 - **A second count.** Every demo scene is played twice with the same input. One run is counted by the
   tracer and the other by an unrelated text edit of the source. Every step's count must match.
   Emberbrook alone compares about 1,400 steps.
