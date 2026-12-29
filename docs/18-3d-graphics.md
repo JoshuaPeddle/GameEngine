@@ -11,8 +11,8 @@ decide on tier 2 after it runs on a real phone. Do not build tier 3 here.** `Gam
 
 Why:
 
-- The riskiest part works. C# renders a lit outdoor scene through WebGPU, and the frame reaches Skia
-  on the GPU with no CPU copy and with a 2D GameEngine scene on top.
+- The riskiest part works. C# renders a lit outdoor scene through WebGPU inside an Avalonia window at
+  a steady 60 fps, with no CPU copy and with a 2D GameEngine scene on top.
 - WebGPU is the only route examined that has one shader language and one API design for desktop,
   phones and browsers. It is thin: the spike is about 2,500 lines, including shaders.
 - Tier 3 is mostly content, streaming and tools. Owning that for one reviewer is a poor use of time
@@ -73,25 +73,32 @@ mapping. It loads in about 0.4 s once shaders are cached; the slowest uncached s
 
 ### Measured
 
-GPU time comes from timestamp queries over 200 frames per row, one frame in flight. **The Mac was on
-battery in Low Power Mode**, so these should be conservative.
+**In a live Avalonia window** at 2560x1600, on AC power, the scene and a 2D `GameView` on top held
+the display's 60 Hz for 766 frames: median time between compositor updates 16.67 ms, 95th percentile 17.59 ms, 99th 17.68 ms,
+worst 17.83 ms, no skipped frames. UI thread work was 1.3 ms a frame at the median. This was one
+14 second run with a chase camera, and the first second was left out.
 
-| Resolution, 4x MSAA | Camera | Median | 95th | 99th |
-|---|---|---|---|---|
-| 1920x1080 | Chase | 10.7 ms | 12.3 ms | 13.3 ms |
-| 1920x1080 | Aerial | 13.4 ms | 14.2 ms | 14.5 ms |
-| 2560x1664 | Chase | 14.2 ms | 15.3 ms | 15.6 ms |
-| 2560x1664 | Aerial | 19.1 ms | 22.7 ms | 26.5 ms |
-| 3840x2160 | Chase | 21.2 ms | 24.0 ms | 26.4 ms |
+![The live window](graphics-3d/window.jpg)
 
-- 60 fps allows 16.7 ms. The scene fits at 1080p, fits from the road at 2560x1664, and does not fit
-  from the air at that size or at 4K.
+**GPU time offscreen**, from timestamp queries over 200 frames per row, one frame in flight, 4x MSAA.
+Median, then 99th percentile, in milliseconds:
+
+| Resolution | Camera | AC power | Battery, Low Power Mode |
+|---|---|---|---|
+| 1920x1080 | Chase | 7.8 / 7.9 | 10.7 / 13.3 |
+| 1920x1080 | Aerial | 9.6 / 9.7 | 13.4 / 14.5 |
+| 2560x1664 | Chase | 9.6 / 9.8 | 14.2 / 15.6 |
+| 2560x1664 | Aerial | 12.2 / 12.5 | 19.1 / 26.5 |
+| 3840x2160 | Chase | 13.0 / 13.5 | 21.2 / 26.4 |
+| 3840x2160 | Aerial | 17.0 / 17.4 | 28.5 / 32.1 |
+
+- 60 fps allows 16.7 ms. On AC everything fits except 4K from the air. In Low Power Mode it fits at
+  1080p, and from the road only at 2560x1664, so a real view needs a render-scale setting.
 - CPU time to record a frame: median under 1 ms, 99th percentile under 1.4 ms, for 385 to 506 draws
   and 3.2 to 3.5 million triangles submitted.
-- Without MSAA, the 1080p chase view takes 8.1 ms.
-- Sharing the frame with Skia and drawing the 2D scene on top: 17.89 ms a frame in total at 2560x1664
-  (median of three-frame averages, 95th percentile 19.92 ms). That misses 60 fps at this size in Low
-  Power Mode, so a real view needs a render-scale setting.
+- Without MSAA, the 1080p chase view takes 6.7 ms on AC and 8.1 ms in Low Power Mode.
+- Sharing the frame with Skia and drawing the 2D scene on top, without waiting for a display, takes
+  9.4 ms a frame at 2560x1664 on AC and 17.9 ms in Low Power Mode (medians of three-frame averages).
 - A NativeAOT build runs and its image is byte-identical to the normal build. iOS requires
   ahead-of-time compilation, so this matters, but it was tested on macOS only.
 
@@ -113,12 +120,10 @@ are on the right.
 
 ### Not proven
 
-- **The live Avalonia window has not run.** The Mac's lid was closed, and Avalonia cannot start its
-  render timer without an active display. `Scene3DView` is written and compiles. What was tested is
-  the same IOSurface and MTLSharedEvent sequence Avalonia uses, on a separate Metal device and queue.
-  Display-synchronised pacing is therefore unmeasured. Run `window` mode with the lid open.
 - No phone, browser, Windows or Linux run.
-- No sustained-heat test.
+- No sustained-heat test: every run here lasted under a minute.
+- Avalonia on macOS cannot start at all while the display is asleep, so automated tests of the window
+  need the offscreen path (`compose` mode).
 
 ## Options
 
@@ -129,7 +134,7 @@ are on the right.
 | Browser | Yes, separate binding | No | WebGL 2 | Not listed | Not for C# |
 | .NET 10, AOT | Yes, tested on macOS | Yes | No .NET binding found | Yes, "NativeAOT and trimming-friendly" | .NET 10 required |
 | Licence | MIT and BSD | MIT and Apache 2.0 | Apache 2.0 | MIT | MIT |
-| Sharing with Avalonia | Proven to Skia on macOS | Avalonia has samples | Would need a C shim | Not examined | Through 2dog |
+| Sharing with Avalonia | Proven on macOS | Avalonia has samples | Would need a C shim | Not examined | Through 2dog |
 | Upkeep for us | Renderer, bindings | Renderer, more per platform | C shim, native builds | Engine upgrades | Engine upgrades |
 | Quality ceiling | What we build | What we build | High for models, no terrain or water | High | High |
 
