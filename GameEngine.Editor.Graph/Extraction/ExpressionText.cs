@@ -437,6 +437,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
     private string Item(ExpressionSyntax e, Binding scope)
     {
         string words = Describe(e, scope);
+        if (CodeModel.Strip(e) is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.UnaryMinusExpression }) return words;
         return CodeModel.Strip(e) is BinaryExpressionSyntax { RawKind: not (int)SyntaxKind.ModuloExpression and not (int)SyntaxKind.CoalesceExpression } && !words.Contains(" and ", StringComparison.Ordinal) ? words : Part(e, scope);
     }
 

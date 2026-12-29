@@ -161,14 +161,16 @@ This is one agent's reading of the images. The real test is a person who has not
   loops, pointer code and any call the reader does not know.
 - Not shown at all: logic in data files such as JSON levels, user-defined operators and
   conversions that change something, and effects inside other projects or packages the game uses.
-- Conditions on an overview card show the last two, with an ellipsis when there are more. The step
-  view has them all.
+- Conditions on an overview card show the last two, and always who touched whom, with an ellipsis
+  for the rest. The step view has them all.
 - "?" counts: calls behind a second `?.`, calls that return a reference or span, and code in one
   helper that several keys share.
 - Two stage moves that share one line of code cannot be told apart while tracing, so neither lights.
 - Some stages stay numbers ("Stage 2"), because the code uses integers for quests.
-- Phrases are English and tuned to this engine's API. The helpers proposed in pull request 106 are
-  on the known list but cannot be tested until they are merged.
+- Phrases are English and tuned to this engine's API. The scene
+  helpers in [`16-scripting.md`](16-scripting.md) are understood: a contact found with `TryMatch` or
+  `TryGetOther` says "with neither gone yet", because both refuse a contact with something already
+  destroyed. Keys mapped by `MapDirections` show "?", because the engine runs them, not the scene.
 
 ## Graph libraries checked (December 2026)
 

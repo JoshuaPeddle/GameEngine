@@ -258,7 +258,10 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         }
     }
 
-    private sealed record When(string Text, bool IsEach, bool IsSafety);
+    private sealed record When(string Text, bool IsEach, bool IsSafety)
+    {
+        public bool IsContact => !IsEach && Text.Contains(" hits ", StringComparison.Ordinal);
+    }
 
     // Flattens a flow into rows, each under every condition it needs. The last two conditions are
     // written out and an ellipsis stands for more, so a row never looks freer than it is.
@@ -297,8 +300,18 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         {
             var told = when.Where(w => !w.IsSafety).ToList();
             if (told.Count == 0) return when.Count == 0 ? null : "if " + Words.Clip(when[^1].Text, 110);
-            var last = told.TakeLast(2).Select(w => (w.IsEach ? "" : "if ") + Words.Clip(w.Text, 110));
-            return (told.Count > 2 ? "… then " : "") + string.Join(", then ", last);
+            // Who touched whom is what the reader looks for first, so it is never the part left out.
+            var text = new System.Text.StringBuilder();
+            int next = 0;
+            for (int at = 0; at < told.Count; at++)
+            {
+                if (at < told.Count - 2 && !told[at].IsContact) continue;
+                if (at > next) text.Append(next == 0 ? "…" : ", …");
+                if (at > 0) text.Append(at > next ? " then " : ", then ");
+                text.Append(told[at].IsEach ? "" : "if ").Append(Words.Clip(told[at].Text, 110));
+                next = at + 1;
+            }
+            return text.ToString();
         }
 
         void Add(ActionStep action, string? lead)

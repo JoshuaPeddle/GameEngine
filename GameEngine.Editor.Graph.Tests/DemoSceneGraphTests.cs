@@ -145,4 +145,15 @@ public class DemoSceneGraphTests
 
         Assert.That(bitmap.Pixels.Distinct().Count(), Is.GreaterThan(20));
     }
+
+    [Test]
+    public void AnOverviewAlwaysSaysWhoTouchedWhom()
+    {
+        var card = OverviewBuilder.Build(Sources.Demo.Extract("SceneVoidSalvage").Logic, new ViewOptions()).Nodes.Single(n => n.Title == "When things touch");
+        var leads = card.Rows.Select(r => r.Lead).OfType<string>().ToList();
+
+        Assert.That(leads, Is.Not.Empty);
+        Assert.That(leads, Has.All.StartsWith("if player hits raider, with neither gone yet"));
+        Assert.That(leads[^1], Does.Contain("yet, … then if").And.EndWith("then if hull ≤ 0"));
+    }
 }

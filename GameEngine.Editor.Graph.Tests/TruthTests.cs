@@ -532,6 +532,33 @@ public class TruthTests
         """);
 
     [Test]
+    public void AVariableThatNowHoldsSomethingElseIsNotTheSpawn() => Says("""
+        var foe = entities.CreateEntity("foe");
+        foe = boss!;
+        foe.With(new CMovement(1, 2)).With<CInput>();
+        """, """
+        Spawn foe
+        Give foe movement
+        Give foe input
+        """);
+
+    [Test]
+    public void AComponentGoesToTheRightOneOfTwoAlike()
+    {
+        var spawns = Sources.Update("""
+            var left = entities.CreateEntity("wall");
+            var right = entities.CreateEntity("wall");
+            left.With(new CMovement(1, 2)).With<CInput>();
+            """).Frame().OfType<ActionStep>().ToList();
+
+        Assert.That(spawns.Select(s => s.Extra), Is.EqualTo(new[] { "with movement, input", null }));
+    }
+
+    [TestCase("foe = entities.CreateEntity(\"foe\"); foe.With(new CMovement(1, 2));", "Spawn foe")]
+    [TestCase("foe = entities.CreateEntity(\"foe\"); this.foe = boss!; foe.With(new CMovement(1, 2));", "Spawn foe\nFoe = boss\nGive foe movement")]
+    public void AFieldIsTheSpawnOnlyWhileItCanHoldNothingElse(string code, string expected) => Says(code, expected, "private Entity foe = null!;");
+
+    [Test]
     public void AComponentAddedOnlySometimesIsNotFoldedIntoTheSpawn() => Says("""
         var foe = entities.CreateEntity("foe").With(new CTransform(Vec2.Zero));
         if (armed) foe.With(new CMovement(1, 2));

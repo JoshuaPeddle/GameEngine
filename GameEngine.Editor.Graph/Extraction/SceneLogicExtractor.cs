@@ -19,7 +19,8 @@ public sealed partial class SceneLogicExtractor
     private readonly EffectIndex effects;
     private readonly SiteMap sites = new();
     private readonly Dictionary<string, LogicMethod> methods = [];
-    private readonly Dictionary<ISymbol, string> spawnNames = new(SymbolEqualityComparer.Default);
+    // Which spawn a variable holds, by the place in the code that made it: two can share a tag.
+    private readonly Dictionary<ISymbol, SourceSpan> spawnedAt = new(SymbolEqualityComparer.Default);
 
     private SceneLogicExtractor(Compilation compilation, INamedTypeSymbol scene, CancellationToken cancel)
     {

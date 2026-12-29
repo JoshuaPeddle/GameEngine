@@ -72,9 +72,18 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
         return settled[symbol] = !changed;
     }
 
+    // True when a variable never comes to hold anything but the one thing the code puts in it.
+    public bool HoldsOneValue(ISymbol symbol)
+    {
+        if (symbol is ILocalSymbol or IParameterSymbol) return IsSettled(symbol);
+        if (symbol is not (IFieldSymbol or IPropertySymbol) || symbol.DeclaredAccessibility != Accessibility.Private) return false;
+        return symbol.ContainingType.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax().DescendantNodes()).OfType<IdentifierNameSyntax>()
+            .Count(id => id.Identifier.Text == symbol.Name && IsWritten(id) && SymbolEqualityComparer.Default.Equals(Symbol(id), symbol)) == 1;
+    }
+
     private static bool IsWritten(IdentifierNameSyntax id)
     {
-        SyntaxNode node = id;
+        SyntaxNode node = id.Parent is MemberAccessExpressionSyntax through && through.Name == id ? through : id;
         while (node.Parent is ParenthesizedExpressionSyntax or TupleExpressionSyntax || node.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax }) node = node.Parent!;
         return node.Parent switch
         {

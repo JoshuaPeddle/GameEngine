@@ -379,25 +379,24 @@ public sealed partial class SceneLogicExtractor
     private void AddComponent(InvocationExpressionSyntax call, IMethodSymbol method, SyntaxNode node, int site, Binding scope, StepList steps)
     {
         var owner = CodeModel.Receiver(call);
+        // `player.With(...).With(...)` hands the same player along.
+        while (owner != null && CodeModel.Strip(owner) is InvocationExpressionSyntax passed && code.Symbol(passed) is IMethodSymbol { Name: "With" } with && KnownCalls.Kind(with) == KnownCall.AddComponent) owner = CodeModel.Receiver(passed);
         string component = ComponentGiven(call, method);
-        string? tag = owner != null && code.Symbol(CodeModel.Strip(owner)) is { } handle ? spawnNames.GetValueOrDefault(handle)
-            : owner != null && steps.FindLast(s => s is ActionStep { Kind: StepKind.Spawn }) is >= 0 and var latest && Chained(owner) ? ((ActionStep)steps[latest]).Subject : null;
-        int index = steps.FindLast(s => s is ActionStep { Kind: StepKind.Spawn } spawn && spawn.Subject == tag);
-        if (tag != null && index >= 0 && steps.IsCertainSince(index))
+        var made = owner != null && code.Symbol(CodeModel.Strip(owner)) is { } handle && code.HoldsOneValue(handle) ? spawnedAt.GetValueOrDefault(handle) : null;
+        int index = made == null ? -1 : steps.FindLast(s => s is ActionStep { Kind: StepKind.Spawn } spawn && spawn.Source == made);
+        if (index >= 0 && steps.IsCertainSince(index))
         {
             var spawn = (ActionStep)steps[index];
             steps[index] = spawn with { Extra = spawn.Extra == null ? "with " + component : spawn.Extra + ", " + component };
             return;
         }
         steps.Add(new ActionStep(StepKind.State, Words.Sentence($"Give {(owner == null ? "it" : text.Describe(owner, scope))} {component}"), Span(node), site));
-
-        bool Chained(ExpressionSyntax receiver) => CodeModel.Strip(receiver) is InvocationExpressionSyntax inner && (Spawn(inner, scope) != null || CodeModel.Receiver(inner) is { } further && Chained(further));
     }
 
     private void AddSpawn(InvocationExpressionSyntax call, SpawnedEntity spawned, SyntaxNode node, Place place, ISymbol? handle, Binding scope, StepList steps)
     {
         foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
-        if (handle != null) spawnNames[handle] = spawned.Tag;
+        if (handle != null) spawnedAt[handle] = Span(node);
         steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn, (spawned.IsLabel ? "Put up text: " : "Spawn ") + spawned.Tag, Span(node), sites.Get(node, place, scope),
             code.Symbol(call) is IMethodSymbol helper && code.IsOwn(helper) && effects.KeepsWhatItSpawns(helper) ? MethodNode(helper, scope.Self) : null, spawned.Tag));
     }
