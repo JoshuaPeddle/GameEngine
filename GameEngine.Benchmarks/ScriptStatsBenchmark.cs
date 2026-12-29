@@ -38,6 +38,13 @@ public static class ScriptStatsBenchmark
         using var watched = Load(create());
         var off = new double[Rounds];
         var on = new double[Rounds];
+        watched.StartScriptStats();
+        for (var warm = Stopwatch.StartNew(); warm.Elapsed.TotalSeconds < 1;)
+        {
+            Time(plain, 50);
+            Time(watched, 50);
+        }
+
         int frames = Math.Max(20, (int)(RoundSeconds * 1e9 / Time(plain, 400)));
         for (int round = -4; round < Rounds; round++)
         {

@@ -426,3 +426,15 @@ IDs start at GE-200 to avoid clashes with work on other branches. See
 | GE-210 | S1 | `SceneProjectCompiler.UpdateSceneAsync` always fails with CS8055, so the editor reopens the project to reload | `SceneProjectCompiler.cs` | `tools/SceneReloadBenchmark` | open |
 | GE-211 | S1 | The scene compiler cannot load a project that references another project, including the demo | `SceneProjectCompiler.cs` | `tools/SceneReloadBenchmark` without its extra reference | open |
 | GE-212 | S3 | Actions pressed in one frame run in hash table order | `InputManager.DoActions` | code inspection | open |
+
+---
+
+## 2026-12-29: script reports
+
+See [19-script-reports.md](19-script-reports.md) for the report, its limits and measurements.
+
+| ID | Sev | Finding | Location | Evidence | Status |
+|---|---|---|---|---|---|
+| GE-220 | S2 | Nothing times game logic, so a slow frame cannot be traced to the code that caused it | `Engine.Update` | ScriptStatsTests, `--script-stats` benchmark | fixed: `StartScriptStats`, `ScriptReport`, `Measure` |
+| GE-221 | S3 | A test cannot assert that a frame avoids scans, decodes and file reads | `SceneHarness.cs` | ScriptCostTests, template test | fixed: `ScriptLimits`, `SceneHarness.Watch` |
+| GE-222 | S3 | One very large box sets the collision grid for every body, so all neighbours within its length are tested | `PhysicsSystem.ChooseCellSize` | ScriptStatsTests | open; the report names the box |
