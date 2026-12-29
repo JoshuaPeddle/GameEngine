@@ -38,6 +38,7 @@ public static class EngineReference
             return new StreamReader(guide).ReadToEnd();
 
         var found = Engine.GetExportedTypes().Where(type => Name(type).Equals(topic, StringComparison.OrdinalIgnoreCase)
+            || type.Name.Equals(topic, StringComparison.OrdinalIgnoreCase)
             || type.FullName!.Equals(topic, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (found.Length > 0)
             return string.Join("\n", found.Select(Describe));
@@ -97,7 +98,7 @@ public static class EngineReference
         }
 
         foreach (var nested in type.GetNestedTypes())
-            text.Append($"  nested {Kind(nested)} {type.Name}.{Name(nested)}{(nested.IsEnum ? $": {string.Join(", ", Enum.GetNames(nested))}" : string.Empty)}\n");
+            text.Append($"  nested {Kind(nested)} {Name(nested)}{(nested.IsEnum ? $": {string.Join(", ", Enum.GetNames(nested))}" : string.Empty)}\n");
 
         return text.ToString();
     }
@@ -130,6 +131,8 @@ public static class EngineReference
             return Name(underlying) + "?";
         if (Keywords.TryGetValue(type, out var keyword))
             return keyword;
+        if (type is { IsNested: true, IsGenericParameter: false, DeclaringType: { } outer })
+            return $"{Name(outer)}.{type.Name}";
         if (!type.IsGenericType)
             return type.Name;
 
