@@ -211,6 +211,13 @@ the preview hid it. It no longer does, and `release_check` warns about it.
 What a client still cannot do, and says so: hear the sounds, run the finished package, or change
 the title and icon of the desktop window.
 
+## Next: spots where nothing happens
+
+A script that played the finished Moth Light scored well by staying at the top of the screen, where
+little could reach it. An agent that plays its own game tends to miss that. Play results could
+report cheaply how long the player has been in one place without being touched, as a hint that a
+spot is safe.
+
 ## Next: slow scripts
 
 The engine is gaining reports that name slow or allocating scene code. They belong in the state

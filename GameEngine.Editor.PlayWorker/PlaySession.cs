@@ -24,6 +24,9 @@ internal sealed class PlaySession
     private double _drawMilliseconds;
     private string? _problem;
 
+    // Looked up, because the engine here is the game's own and an older one has no such method.
+    private readonly Action? _releaseSnapshot;
+
     private PlaySession(Engine engine, Scene scene, PlayLog log, SoundRecorder sounds, int tickRate)
     {
         _engine = engine;
@@ -31,6 +34,7 @@ internal sealed class PlaySession
         _log = log;
         _sounds = sounds;
         _tickSeconds = 1.0 / tickRate;
+        _releaseSnapshot = typeof(Engine).GetMethod("ReleaseRenderSnapshot", Type.EmptyTypes)?.CreateDelegate<Action>(engine);
     }
 
     public static PlaySession Start(string gameAssembly, PlayRequest request, PlayLog log)
@@ -185,6 +189,7 @@ internal sealed class PlaySession
         _engine.Systems.Get<RenderSystem>()
             .DrawEntitiesToCanvas(surface.Canvas, _engine.GetRenderSnapshot(), new SKRect(0, 0, width, height));
         _drawMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        _releaseSnapshot?.Invoke();
 
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);

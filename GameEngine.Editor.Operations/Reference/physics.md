@@ -1,4 +1,9 @@
-Entities with a CTransform and a CBoundingBox collide. Every contact is a CollisionEvent in systems.Get<PhysicsSystem>().CollisionEvents during Update, with A, B, Overlap, VelocityA and VelocityB (velocities at the moment of impact). A and B come in either order.
+Entities with a CTransform and a CBoundingBox collide. Every contact is a CollisionEvent in systems.Get<PhysicsSystem>().CollisionEvents during Update, with A, B, Overlap, VelocityA and VelocityB (velocities at the moment of impact). A and B come in either order, so match them by tag:
+
+  if (contact.TryMatch("player", "coin", out var player, out var coin)) coin.Destroy();
+  if (contact.TryGetOther(player, out var other)) ...
+
+Both skip an entity that was already destroyed this frame, so nothing is collected twice.
 
 blockMovement means solid:
 - a solid pushes a non-solid out of itself,

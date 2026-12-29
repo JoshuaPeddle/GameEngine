@@ -213,7 +213,8 @@ made with it.
 
 ## Proposals
 
-Ranked by value for effort. None of these is implemented.
+Ranked by value for effort. The compiler part of 1, and all of 2, were done with the editor work in
+[`15-editor-mcp.md`](15-editor-mcp.md); reloading still reopens the project.
 
 | # | Proposal | Effort | Compatibility |
 |---|---|---|---|
