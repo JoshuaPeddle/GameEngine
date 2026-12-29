@@ -12,4 +12,14 @@
     <ProjectReference Include="../../GameEngine.Core/GameEngine.Core.csproj" />
     <ProjectReference Include="../../GameEngine.Demo/GameEngine.Demo.csproj" />
   </ItemGroup>
+  <!-- SDKs before 10.0.403 bring a compiler with a vulnerable Brotli decoder, GHSA-p3jp-9v83-76w9. -->
+  <PropertyGroup>
+    <SafeILCompilerVersion>10.0.16</SafeILCompilerVersion>
+  </PropertyGroup>
+  <Target Name="UseSafeILCompiler" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownILCompilerPack Condition="'%(TargetFramework)' == 'net10.0' and $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '$(SafeILCompilerVersion)'))"
+                           ILCompilerPackVersion="$(SafeILCompilerVersion)" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -16,6 +16,8 @@ else if (args.Contains("--effects"))
     EffectsBenchmark.Run(args.Contains("--metal"));
 else if (args.Contains("--scripting"))
     ScriptingBenchmark.Run();
+else if (args.Contains("--script-stats"))
+    ScriptStatsBenchmark.Run(describe: args.Contains("--describe"));
 else if (args.Contains("--stress-allocations"))
     StressAllocations.Run();
 else

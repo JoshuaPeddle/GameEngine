@@ -68,6 +68,10 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   compositor's damage rectangle) only limits which pixels are written. Without bounds the scene
   fills the whole canvas.
 - **Render statistics are opt-in.** `RenderOptions.DrawStats` reports CPU stage timings with a per-layer span borrowed for the callback.
+- **Script statistics are opt-in too.** `Engine.StartScriptStats()` times game logic, counts scans,
+  lookups and decodes, and reports the culprits; `ScriptLimits` holds a test to counts. Anything
+  costly added to the engine should report itself through `ScriptStats.Current`. The report's shape
+  is a contract: see `docs/19-script-reports.md`.
 - **Components are data; logic lives in systems.** Rendering stays inside `RenderSystem`.
 - **`CTransform.Position` is the top-left of the bounding box, or the sprite centre when
   there is no box.** A sprite is drawn centred on that point; rotation and scale are applied

@@ -63,6 +63,8 @@ vocabulary. Property names are case-insensitive.
 | Find an entity that must exist | `entities.RequireEntityWithTag("player")` |
 | Go to another scene | `ChangeScene(new GameOverScene())` |
 | Clean up on leaving | override `Unload()` |
+| See why a frame is slow | `engine.StartScriptStats()`, play, `engine.StopScriptStats()!.ToText()` |
+| Time a method of your own | `using var _ = Measure();` as its first line |
 
 - A new entity is invisible to queries until the frame ends. Keep the reference `CreateEntity`
   returns.
@@ -82,3 +84,6 @@ vocabulary. Property names are case-insensitive.
 - **`blockMovement` means solid.** A solid entity pushes a non-solid one out.
 - **Scene `Update` runs after the systems**, so collisions are already resolved.
 - Add a test to `tests/GameTemplate.Tests` for anything you change in a scene or a level.
+- `NothingIsLoadedDuringPlay` fails when a scene decodes an image or opens a file while it is being
+  played, and names which. Move the load to `Initialize`. A scene that is meant to load as it runs,
+  such as a loading screen, should not have this test.

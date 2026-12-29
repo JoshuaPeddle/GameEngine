@@ -90,6 +90,7 @@ namespace GameEngine.Core.Systems
         private readonly Stack<Cell> _freeCells = new();
         private readonly List<long> _pruneScratch = new(1024);
         private int _frame;
+        private long _candidatePairs;
 
         private readonly List<int> _candidates = new(64);
         private readonly List<(int Index, double Entry, bool OnXAxis)> _sweptContacts = new(16);
@@ -107,11 +108,13 @@ namespace GameEngine.Core.Systems
         {
             ReleaseOccupiedCells();
             CollisionEvents.Clear();
+            _candidatePairs = 0;
             _colliders.Refresh(entityManager);
             _fallers.Refresh(entityManager);
             ProcessGravity(deltaSeconds);
             ProcessCollisions();
             DropCellsNothingOccupies();
+            ScriptStats.Current?.Collided(_colliders.Items, _candidatePairs, CollisionEvents.Count);
         }
 
         private void ProcessCollisions()
@@ -132,6 +135,7 @@ namespace GameEngine.Core.Systems
 
                 CollectCandidates(i, entityA.transform, entityA.bbox.Size);
                 _candidates.Sort();
+                _candidatePairs += _candidates.Count;
 
                 SortCandidatesByKind(entityA);
                 ResolveEarliestSweptContacts(entityA);

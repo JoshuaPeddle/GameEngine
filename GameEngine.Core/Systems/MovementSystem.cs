@@ -28,7 +28,7 @@ namespace GameEngine.Core.Systems
         {
             double moveSpeed = movement.Speed;
             
-            if (entity.TryGetComponent<CInput>(out var input))
+            if (entity.TryPeek<CInput>(out var input))
             {
                 ProcessInputBasedMovement(input, transform, moveSpeed, deltaSeconds);
             }
