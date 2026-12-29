@@ -74,7 +74,8 @@ public class IndependentCountTests
             .Select(e => $"{e.Step.Source} \"{e.Says}\": the graph says {traced[e.Site]}, the code ran {seen[e.Id]}").ToList();
         Assert.That(wrong, Is.Empty);
         var shown = scene.Logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source).ToLookup(s => s.FilePath);
-        var silent = bodies.Where(b => seen[b.Id] > 0 && !shown[b.Body.SyntaxTree.FilePath].Any(s => s.Start >= b.Body.SpanStart && s.Start < b.Body.Span.End))
+        // Once a menu has handed over, another scene is running and this graph is not about it.
+        var silent = !trace.IsOnTracedScene ? [] : bodies.Where(b => seen[b.Id] > 0 && !shown[b.Body.SyntaxTree.FilePath].Any(s => s.Start >= b.Body.SpanStart && s.Start < b.Body.Span.End))
             .Select(b => $"{Path.GetFileName(b.Body.SyntaxTree.FilePath)}:{b.Body.GetLocation().GetLineSpan().StartLinePosition.Line + 1} ran {seen[b.Id]} times: {b.Body.ToString().ReplaceLineEndings(" ")}").ToList();
         Assert.That(silent, Is.Empty, "code ran and changed something, and the graph does not mention it");
         int ran = expected.Count(e => seen[e.Id] > 0);
@@ -93,7 +94,15 @@ public class IndependentCountTests
             });
 
             bool Kept(ExpressionSyntax target) => model.GetSymbolInfo(target).Symbol is IFieldSymbol or IPropertySymbol
-                && !(target is MemberAccessExpressionSyntax { Expression: var owner } && model.GetSymbolInfo(owner).Symbol is ILocalSymbol && model.GetTypeInfo(owner).Type is { IsValueType: true });
+                && !IsNew(target);
+
+            // Something this very method has just made is not part of the game yet.
+            bool IsNew(ExpressionSyntax target)
+            {
+                while (target is MemberAccessExpressionSyntax or ElementAccessExpressionSyntax) target = target is MemberAccessExpressionSyntax m ? m.Expression : ((ElementAccessExpressionSyntax)target).Expression;
+                return model.GetSymbolInfo(target).Symbol is ILocalSymbol local && (local.Type.IsValueType
+                    || local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax or CollectionExpressionSyntax or ArrayCreationExpressionSyntax });
+            }
         }
 
         static bool Fills(ConstructorDeclarationSyntax made, SyntaxNode change) => change is AssignmentExpressionSyntax { Left: IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } };

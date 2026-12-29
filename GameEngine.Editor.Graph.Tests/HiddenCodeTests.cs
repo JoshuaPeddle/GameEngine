@@ -49,6 +49,10 @@ public class HiddenCodeTests
 
     // The words a reader must meet somewhere under the line, following every link.
     [TestCase("Health = 0;", "Dead = yes")]
+    [TestCase("var all = new Dictionary<int, Action> { [1] = () => score = 100 }; all[1]();", "Score = 100")]
+    [TestCase("var all = new[] { () => score = 100 }; all[0]();", "Score = 100")]
+    [TestCase("Action go = () => score = 100; System.Threading.Tasks.Task.Run(go);", "Score = 100")]
+    [TestCase("thing = (Action)(() => score = 100);", "Score = 100")]
     [TestCase("Coins = 5;", "Coins = the new value × 2")]
     [TestCase("Coins += 5;", "Coins = the new value × 2")]
     [TestCase("Coins++;", "Coins = the new value × 2")]

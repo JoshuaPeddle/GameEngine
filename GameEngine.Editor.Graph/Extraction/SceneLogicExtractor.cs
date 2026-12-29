@@ -331,6 +331,8 @@ public sealed partial class SceneLogicExtractor
             var value = CodeModel.Strip(variable.Initializer.Value);
             if (value is InvocationExpressionSyntax call && SpawnChain(call, scope) is { } chain) Whole(value, scope, steps, () => AddSpawnChain(chain, call, Place.Value, code.Declared(variable), scope, steps));
             else if (value is AnonymousFunctionExpressionSyntax held && !(code.Declared(variable) is ILocalSymbol symbol && code.IsSettled(symbol)) && effects.HasEffects(held.Body)) Later(held, "code kept in " + Words.Lower(variable.Identifier.Text), scope, steps);
+            // A callback with a name is read where the name is used.
+            else if (value is AnonymousFunctionExpressionSyntax) continue;
             else Evaluate(variable.Initializer.Value, null, Place.Value, scope, steps);
         }
         if (steps.Count == before) Detail(local, sites.Get(local, Place.Before, scope), steps);

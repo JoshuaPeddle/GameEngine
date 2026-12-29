@@ -23,6 +23,11 @@ public sealed partial class SceneLogicExtractor
             foreach (var node in expression.DescendantNodesAndSelf(n => n is not AnonymousFunctionExpressionSyntax))
             {
                 Unseen(node, scope, steps);
+                if (node is AnonymousFunctionExpressionSyntax kept)
+                {
+                    if (said.Add(kept) && !handled.Contains(kept) && !onButtons.Contains(kept) && effects.HasEffects(kept.Body)) Later(kept, "code kept for later, to run when something calls it", scope, steps);
+                    continue;
+                }
                 if (node is IdentifierNameSyntax { Parent: MemberAccessExpressionSyntax whole } && whole.Name == node) continue;
                 if (said.Add(node) && effects.DoesItself(node)) steps.Add(new ActionStep(StepKind.Call, "This also runs code that is not shown in its place: " + Words.Clip(Flat(node), 100), Span(node), -1));
             }
@@ -240,6 +245,7 @@ public sealed partial class SceneLogicExtractor
         if (target is IEventSymbol signal)
         {
             string who = left is MemberAccessExpressionSyntax m ? text.Describe(m.Expression, scope) + " " : "";
+            Skip(a.Right);
             if (adds) Listen(a.Right, scope, $"When {who}{Words.Lower(signal.Name)}", a);
             if (adds) Detail(node, Site(), steps); else AsCode(node, Site(), steps);
             return;
@@ -263,6 +269,7 @@ public sealed partial class SceneLogicExtractor
             AddSpawnChain(chain, node, whole == null ? Place.Value : place, target, scope, steps);
             return;
         }
+        said.Add(value);
         if (value is AnonymousFunctionExpressionSyntax kept && effects.Setters(left, scope.Self).Count == 0)
         {
             if (effects.HasEffects(kept.Body)) Later(kept, $"code kept in {text.Describe(left, scope)}, to run when that is called", scope, steps);
@@ -420,7 +427,13 @@ public sealed partial class SceneLogicExtractor
         if (method.MethodKind == MethodKind.DelegateInvoke) { InvokeDelegate(call, node, Site, scope, steps); return; }
         var kind = KnownCalls.Kind(method);
         if (kind == KnownCall.Wiring || kind == null && code.IsOwn(method))
-            if (Bind(call, method, scope)) { Detail(node, Site(), steps); return; }
+            if (Bind(call, method, scope))
+            {
+                // Each callback is a trigger of its own.
+                foreach (var callback in call.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>()) said.Add(callback);
+                Detail(node, Site(), steps);
+                return;
+            }
 
         Evaluate(CodeModel.Receiver(call) is { } on && call.Expression is MemberAccessExpressionSyntax ? on : null, null, Place.Value, scope, steps);
         foreach (var argument in call.ArgumentList.Arguments)
@@ -673,7 +686,10 @@ public sealed partial class SceneLogicExtractor
         foreach (var argument in arguments?.Arguments ?? [])
         {
             var value = CodeModel.Strip(argument.Expression);
+            // A callback given a name first is still the same callback.
+            if (value is IdentifierNameSyntax && code.Symbol(value) is ILocalSymbol && CodeModel.Strip(code.Resolve(value, scope).Argument.Expression) is AnonymousFunctionExpressionSyntax named2) value = named2;
             if (onButtons.Contains(value)) continue;
+            said.Add(value);
             if (value is AnonymousFunctionExpressionSyntax lambda)
             {
                 if (!effects.HasEffects(lambda.Body)) continue;
