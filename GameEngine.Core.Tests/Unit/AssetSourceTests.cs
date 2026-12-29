@@ -226,3 +226,68 @@ public class AssetSourceTests
         });
     }
 }
+
+// A host that opens games it did not write needs a source that stays inside the game, while
+// every game that already opens files elsewhere keeps working.
+public class ConfinedAssetSourceTests
+{
+    private string _folder = null!;
+    private string _outside = null!;
+
+    [SetUp]
+    public void MakeAGameBesideAPrivateFile()
+    {
+        _folder = Path.Combine(Path.GetTempPath(), $"ge_confined_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(_folder, "game", "assets"));
+        File.WriteAllText(Path.Combine(_folder, "game", "assets", "a.txt"), "inside");
+        File.WriteAllText(Path.Combine(_folder, "game", "beside.txt"), "beside");
+        _outside = Path.Combine(_folder, "private.txt");
+        File.WriteAllText(_outside, "private");
+    }
+
+    [TearDown]
+    public void Clean() => Directory.Delete(_folder, recursive: true);
+
+    private FileAssetSource Source(bool confined) => new(Path.Combine(_folder, "game")) { ConfinedToBase = confined };
+
+    private static string Read(IAssetSource source, string path)
+    {
+        using var reader = new StreamReader(source.Open(path));
+        return reader.ReadToEnd();
+    }
+
+    [Test]
+    public void WhatBelongsToTheGameOpens()
+    {
+        var source = Source(confined: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Read(source, "a.txt"), Is.EqualTo("inside"));
+            Assert.That(Read(source, "beside.txt"), Is.EqualTo("beside"));
+            Assert.That(Read(source, Path.Combine(_folder, "game", "beside.txt")), Is.EqualTo("beside"));
+        });
+    }
+
+    [Test]
+    public void NothingOutsideTheGameOpens()
+    {
+        var source = Source(confined: true);
+        if (!OperatingSystem.IsWindows())
+            File.CreateSymbolicLink(Path.Combine(_folder, "game", "assets", "link.txt"), _outside);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => source.Open(_outside), Throws.TypeOf<UnauthorizedAccessException>());
+            Assert.That(() => source.Open("../private.txt"), Throws.TypeOf<UnauthorizedAccessException>());
+            if (!OperatingSystem.IsWindows())
+                Assert.That(() => source.Open("link.txt"), Throws.TypeOf<UnauthorizedAccessException>());
+        });
+    }
+
+    [Test]
+    public void BeingConfinedIsAChoiceSoExistingGamesAreUnaffected()
+    {
+        Assert.That(Read(Source(confined: false), _outside), Is.EqualTo("private"));
+    }
+}
