@@ -74,8 +74,13 @@ namespace GameEngine.Core
             return Find(sounds, name, "sound");
         }
 
-        private static T Find<T>(Dictionary<string, T> assets, string name, string kind) =>
-            assets.TryGetValue(name, out var asset)
+        private T Find<T>(Dictionary<string, T> assets, string name, string kind) =>
+            disposed
+                ? throw new ObjectDisposedException(nameof(Assets),
+                    $"Cannot find the {kind} '{name}': these assets have been released. An engine releases what "
+                    + "LoadAssets returned when a host replaces the scene or disposes the engine, so call "
+                    + "LoadAssets in every Initialize instead of keeping an earlier result.")
+                : assets.TryGetValue(name, out var asset)
                 ? asset
                 : throw new AssetNotFoundException(
                     $"The manifest declares no {kind} named '{name}'.{Suggest.Hint(name, assets.Keys)}");

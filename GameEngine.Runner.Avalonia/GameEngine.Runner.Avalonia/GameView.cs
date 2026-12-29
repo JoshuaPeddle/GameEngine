@@ -469,7 +469,11 @@ namespace GameEngine.Runner.Avalonia
             // The control's full bounds, not the canvas clip: a partial redraw must not refit the scene.
             var viewport = new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height);
             try { renderSystem.DrawEntitiesToCanvas(canvas, _engine.GetRenderSnapshot(), viewport); }
-            finally { _drawBoundary?.Invoke(canvas, false); }
+            finally
+            {
+                _engine.ReleaseRenderSnapshot();
+                _drawBoundary?.Invoke(canvas, false);
+            }
 
             // Resume updates and report that the first visible frame reached the platform surface.
             _reportFirstPresent();

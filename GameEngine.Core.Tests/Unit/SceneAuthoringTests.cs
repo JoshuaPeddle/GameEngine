@@ -316,6 +316,24 @@ public class SceneAuthoringTests
         Assert.That(engine.Fault, Is.Null);
     }
 
+    [Test]
+    public void AFailingUnloadIsReportedAndTheNextSceneStillStarts()
+    {
+        using var engine = Running(new ScriptedScene { FailToUnload = true });
+        var reported = new List<EngineFault>();
+        engine.FaultAction = reported.Add;
+        var next = new ScriptedScene(scene => scene.World.CreateEntity("next"));
+
+        engine.ChangeScene(next);
+        Settle(engine);
+
+        Assert.That(reported.Select(fault => (fault.Operation, fault.SceneName)),
+            Is.EqualTo(new[] { ("scene unload", nameof(ScriptedScene)) }));
+        Assert.That(engine.Fault, Is.Null);
+        Assert.That(engine.EntityManager.GetEntityWithTag("next"), Is.Not.Null);
+        Assert.That(engine.Tick(0.01), Is.True);
+    }
+
     [TestCase("reset")]
     [TestCase("reset to itself")]
     [TestCase("reset from the host")]
@@ -350,24 +368,6 @@ public class SceneAuthoringTests
     }
 
     [Test]
-    public void AFailingUnloadIsReportedAndTheNextSceneStillStarts()
-    {
-        using var engine = Running(new ScriptedScene { FailToUnload = true });
-        var reported = new List<EngineFault>();
-        engine.FaultAction = reported.Add;
-        var next = new ScriptedScene(scene => scene.World.CreateEntity("next"));
-
-        engine.ChangeScene(next);
-        Settle(engine);
-
-        Assert.That(reported.Select(fault => (fault.Operation, fault.SceneName)),
-            Is.EqualTo(new[] { ("scene unload", nameof(ScriptedScene)) }));
-        Assert.That(engine.Fault, Is.Null);
-        Assert.That(engine.EntityManager.GetEntityWithTag("next"), Is.Not.Null);
-        Assert.That(engine.Tick(0.01), Is.True);
-    }
-
-    [Test]
     public void AReplacedSceneCannotReplaceTheLiveOne()
     {
         var old = new ScriptedScene();
@@ -382,6 +382,57 @@ public class SceneAuthoringTests
 
         engine.Dispose();
         Assert.That(() => old.GoTo(new ScriptedScene()), Throws.Nothing);
+    }
+
+    private static readonly Vec2 Doubled = new(4, 4);
+
+    [Test]
+    public void DisposingTheEngineReleasesTheAssetsItShared()
+    {
+        Assets? shared = null;
+        var engine = Running(new ScriptedScene(scene => shared = scene.Manifest()), new OneTexture());
+        var texture = shared!.GetTexture("Tex");
+        var scaled = shared.GetAnimation("Player", Doubled).Texture;
+
+        engine.Dispose();
+
+        Assert.That((texture.Handle, scaled.Handle), Is.EqualTo((IntPtr.Zero, IntPtr.Zero)));
+        Assert.That(() => shared.GetAnimation("Player"),
+            Throws.InstanceOf<ObjectDisposedException>().With.Message.Contains("LoadAssets"));
+    }
+
+    private static ScriptedScene Drawing() => new(scene =>
+        scene.World.CreateEntity("player").With(new CTransform(Vec2.Zero))
+            .With(new CAnimation(scene.Manifest().GetAnimation("Player"))));
+
+    [Test]
+    public void ASnapshotBeingPaintedKeepsItsAssetsUntilItIsReleased()
+    {
+        var engine = Running(Drawing(), new OneTexture());
+        var texture = engine.GetRenderSnapshot().Entries[0].Animation!.Value.Texture;
+
+        engine.Dispose();
+        Assert.That(texture.Handle, Is.Not.EqualTo(IntPtr.Zero));
+
+        engine.ReleaseRenderSnapshot();
+        Assert.That(texture.Handle, Is.EqualTo(IntPtr.Zero));
+        Assert.That(engine.GetRenderSnapshot().Entries.Length, Is.Zero);
+    }
+
+    [Test]
+    public void AssetsAHostReplacedAreReleasedOnceNoSnapshotCanDrawThem()
+    {
+        using var engine = Running(Drawing(), new OneTexture());
+        var texture = engine.GetRenderSnapshot().Entries[0].Animation!.Value.Texture;
+
+        engine.ChangeScene(Drawing());
+        Settle(engine);
+        Settle(engine);
+        Assert.That(texture.Handle, Is.Not.EqualTo(IntPtr.Zero), "the reader still holds the old frame");
+
+        var current = engine.GetRenderSnapshot().Entries[0].Animation!.Value.Texture;
+        Assert.That(texture.Handle, Is.EqualTo(IntPtr.Zero));
+        Assert.That(current.Handle, Is.Not.EqualTo(IntPtr.Zero));
     }
 
     private sealed class OneTexture : IAssetSource
