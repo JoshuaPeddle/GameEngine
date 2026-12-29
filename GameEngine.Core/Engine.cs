@@ -628,7 +628,7 @@ namespace GameEngine.Core
                 {
                     stats?.EnterSystem(systems[i]);
                     systems[i].Update(EntityManager, deltaSeconds);
-                    stats?.Exit();
+                    stats?.ExitTo(0);
                 }
                 catch (Exception exception)
                 {
@@ -643,7 +643,7 @@ namespace GameEngine.Core
                 {
                     stats?.Enter(scene.GetType(), ScriptScopeKind.Scene);
                     scene.Update(EntityManager, Systems, deltaSeconds);
-                    stats?.Exit();
+                    stats?.ExitTo(0);
                 }
             }
             catch (Exception exception)
@@ -654,7 +654,12 @@ namespace GameEngine.Core
 
             stats?.Enter("Entity updates", ScriptScopeKind.EngineWork);
             EntityManager.Update();
-            stats?.EndFrame(realSeconds, currentScene?.GetType());
+            try { stats?.EndFrame(realSeconds, currentScene?.GetType()); }
+            catch (Exception exception)
+            {
+                Fail("slow frame notice", null, exception);
+                return;
+            }
 
             // Snapshot all renderable state. The UI thread reads only from this snapshot,
             // avoiding cross-thread mutation.

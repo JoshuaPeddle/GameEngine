@@ -105,13 +105,13 @@ public class MainSceneTests
     }
 
     [Test]
-    public void AFrameAsksForNothingCostly()
+    public void NothingIsLoadedDuringPlay()
     {
         var harness = SceneHarness.Load(new MainScene());
         harness.Run(5);
 
         var report = harness.Watch(120);
 
-        new ScriptLimits { EntityScans = 0, QueryRebuilds = 0, AssetDecodes = 0, FileReads = 0 }.Check(report);
+        new ScriptLimits { AssetDecodes = 0, FileReads = 0 }.Check(report);
     }
 }

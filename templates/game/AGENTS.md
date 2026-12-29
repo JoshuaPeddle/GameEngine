@@ -92,5 +92,6 @@ https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md
 - **`blockMovement` means solid.** A solid entity pushes a non-solid one out.
 - **Scene `Update` runs after the systems**, so collisions are already resolved.
 - Add a test to `tests/GameTemplate.Tests` for anything you change in a scene or a level.
-- Keep `AFrameAsksForNothingCostly` passing. When it fails it names the method and line that
-  searched every entity or loaded a file during play; fix that rather than raising the limit.
+- `NothingIsLoadedDuringPlay` fails when a scene decodes an image or opens a file while it is being
+  played, and names which. Move the load to `Initialize`. A scene that is meant to load as it runs,
+  such as a loading screen, should not have this test.

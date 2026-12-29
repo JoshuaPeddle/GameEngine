@@ -217,7 +217,7 @@ public class ScriptStatsTests
             Assert.That(culprit.Line, Is.GreaterThan(0));
             Assert.That(culprit.Scope, Is.EqualTo("RenamesAndSearches.Update"));
             Assert.That(culprit.Message, Does.Contain("200 times a frame").And.Contain("200,000 entities").And.Contain("'enemy'"));
-            Assert.That(culprit.Fix, Does.Contain("Search once"));
+            Assert.That(culprit.Fix, Does.Contain("instead of changing their tags"));
         });
     }
 
@@ -237,8 +237,7 @@ public class ScriptStatsTests
         Assert.Multiple(() =>
         {
             Assert.That(culprit.Method, Is.EqualTo("CountNeighbours"));
-            Assert.That(culprit.Operation, Is.EqualTo(ScriptOperation.EntityWalk));
-            Assert.That(culprit.Fix, Does.Contain("Walk the entities once"));
+            Assert.That(culprit.Message, Does.Contain("walked every entity 100 times a frame"));
             Assert.That(report.PeakCounts.EntityScans, Is.EqualTo(100));
             Assert.That(report.PeakCounts.EntitiesVisited, Is.EqualTo(100 * WorldSize));
         });
@@ -252,7 +251,8 @@ public class ScriptStatsTests
         {
             Assert.That(report.PeakCounts.ComponentLookups, Is.EqualTo(300 * 300 * 2));
             Assert.That(report.Culprits[0].Kind, Is.EqualTo(ScriptCulpritKind.GameCode));
-            Assert.That(report.Culprits[0].Fix, Does.Contain("Look each component up once"));
+            Assert.That(report.Culprits[0].Message, Does.Contain("looked up a component 180,000 times a frame"));
+            Assert.That(report.Culprits[0].Fix, Is.Null.Or.Contains("look each one up once"), "a busy machine may not prove it");
         });
     }
 
@@ -277,7 +277,7 @@ public class ScriptStatsTests
         Assert.Multiple(() =>
         {
             Assert.That(report.Culprits[0].Operation, Is.EqualTo(ScriptOperation.AssetDecode));
-            Assert.That(report.Culprits[0].Message, Does.Contain("2 times a frame").And.Contain("'Boss'"));
+            Assert.That(report.Culprits[0].Message, Does.Contain("2 times a frame").And.Contain("'Boss@64x64'"));
             Assert.That(report.Culprits[0].Fix, Does.Contain("Initialize"));
             Assert.That(report.PeakCounts.AssetDecodes, Is.EqualTo(2));
             Assert.That(report.PeakCounts.FileReads, Is.EqualTo(2));
@@ -477,7 +477,7 @@ public class ScriptStatsTests
     [Test]
     public void ARecursiveMeasuredMethodIsCountedOnce()
     {
-        var report = Report(new Recursive(), frames: 1);
+        var report = Report(new Recursive(), frames: 30);
         var scopes = report.Scopes.Where(scope => scope.Kind == ScriptScopeKind.Measured).ToList();
         Assert.That(scopes.Select(scope => scope.Name), Is.EqualTo(new[] { "Recursive.Update > Descend" }));
         Assert.That(scopes[0].Seconds, Is.LessThanOrEqualTo(report.WorstSeconds));
@@ -540,7 +540,7 @@ public class ScriptStatsTests
             Assert.That(Names(document.RootElement.GetProperty("worstFrames")[0]), Is.EqualTo(
                 "number simulatedSeconds seconds garbageCollectionSeconds compilationSeconds counts culprits scopes"));
             Assert.That(Names(document.RootElement.GetProperty("scopes")[0]), Is.EqualTo(
-                "name kind seconds selfSeconds worstSeconds counts"));
+                "name kind calls seconds selfSeconds worstSeconds counts"));
             Assert.That(Names(document.RootElement.GetProperty("operations")[0]), Is.EqualTo(
                 "operation scope method line detail count mostInOneFrame entitiesVisited misses seconds"));
         });

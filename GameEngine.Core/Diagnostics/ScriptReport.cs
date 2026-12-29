@@ -108,6 +108,9 @@ public sealed record ScriptScope
     public required string Name { get; init; }
     public required ScriptScopeKind Kind { get; init; }
 
+    /// <summary>In a report, the most times it ran in any one frame.</summary>
+    public required long Calls { get; init; }
+
     /// <summary>In a report, the average over every frame. In a frame, that frame's own time.</summary>
     public required double Seconds { get; init; }
 
@@ -193,9 +196,13 @@ public sealed record ScriptReport
     public string ToJson(bool indented = false) => JsonSerializer.Serialize(this,
         indented ? ScriptReportJson.Indented.ScriptReport : ScriptReportJson.Compact.ScriptReport);
 
-    public static ScriptReport FromJson(string json) =>
-        JsonSerializer.Deserialize(json, ScriptReportJson.Default.ScriptReport)
-        ?? throw new InvalidDataException("A script report must be a JSON object.");
+    public static ScriptReport FromJson(string json)
+    {
+        var report = JsonSerializer.Deserialize(json, ScriptReportJson.Default.ScriptReport)
+            ?? throw new InvalidDataException("A script report must be a JSON object.");
+        return report.Version == CurrentVersion ? report
+            : throw new InvalidDataException($"This is a version {report.Version} script report, and this engine reads version {CurrentVersion}.");
+    }
 }
 
 /// <summary>Generated serialisation for reports, for a host that writes them as part of something larger.</summary>

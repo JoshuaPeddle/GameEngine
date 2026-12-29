@@ -283,9 +283,9 @@ namespace GameEngine.Core
                 if (terminal) _contacts.Remove(source.ContactId);
                 if (!pointerActionBindings.TryGetValue(queued.Type, out var actions)) continue;
                 var stats = ScriptStats.Current;
-                stats?.Enter(PointerScopes[(int)queued.Type], ScriptScopeKind.Input);
+                int outer = stats?.Enter(PointerScopes[(int)queued.Type], ScriptScopeKind.Input) ?? 0;
                 for (int i = 0; i < actions.Count; i++) actions[i](remapped);
-                stats?.Exit();
+                stats?.ExitTo(outer);
             }
         }
 
@@ -300,10 +300,10 @@ namespace GameEngine.Core
                         if (actionMap.TryGetValue(pending.Key, out var name) && name == binding.Key && pendingPresses.TryRemove(pending.Key, out _)) isActive = true;
                 var actions = binding.Value;
 
-                stats?.Enter(binding.Key, ScriptScopeKind.Input);
+                int outer = stats?.Enter(binding.Key, ScriptScopeKind.Input) ?? 0;
                 for (int i = 0; i < actions.Count; i++)
                     actions[i](isActive);
-                stats?.Exit();
+                stats?.ExitTo(outer);
             }
         }
 

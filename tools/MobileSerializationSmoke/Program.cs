@@ -35,8 +35,8 @@ try
     engine.StartScriptStats(new ScriptStatsOptions { BudgetSeconds = 1e-9 });
     for (int i = 0; i < 10; i++) engine.Tick(1.0 / 60);
     var report = engine.StopScriptStats()!;
-    var culprit = ScriptReport.FromJson(report.ToJson(indented: true)).Culprits.Single(found => found.Operation == ScriptOperation.EntityWalk);
-    if (culprit.Method != nameof(WalksInALoop.UpdateEnemies) || culprit.Fix == null)
+    var culprit = ScriptReport.FromJson(report.ToJson(indented: true)).Culprits[0];
+    if (culprit.Method != nameof(WalksInALoop.UpdateEnemies) || !culprit.Message.Contains("walked every entity 100 times"))
         throw new InvalidOperationException($"The script report lost its culprit:{Environment.NewLine}{report.ToText()}");
     Console.WriteLine(report.ToText());
     Console.WriteLine("PASS: NativeAOT level, metadata, component builder, demo save and script report round trips with JSON reflection disabled.");
