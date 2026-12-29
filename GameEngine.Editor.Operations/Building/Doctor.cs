@@ -27,14 +27,23 @@ public static class Doctor
             await NuGetAsync(cancellation)
         };
 
-        var workloads = await WorkloadsAsync(cancellation);
-        checks.Add(Workload(workloads, "wasm-tools", "browser packages", required: false));
-        checks.Add(Workload(workloads, "android", "Android packages", required: true));
-        checks.Add(Java());
-        checks.Add(AndroidSdk());
-        checks.Add(Workload(workloads, "ios", "iOS packages", required: true));
-        checks.Add(await XcodeAsync(cancellation));
+        checks.AddRange(await ToolsAsync(cancellation));
         return checks;
+    }
+
+    /// <summary>Only what packaging for each platform needs.</summary>
+    public static async Task<IReadOnlyList<DoctorCheck>> ToolsAsync(CancellationToken cancellation)
+    {
+        var workloads = await WorkloadsAsync(cancellation);
+        return
+        [
+            Workload(workloads, "wasm-tools", "browser packages", required: false),
+            Workload(workloads, "android", "Android packages", required: true),
+            Java(),
+            AndroidSdk(),
+            Workload(workloads, "ios", "iOS packages", required: true),
+            await XcodeAsync(cancellation)
+        ];
     }
 
     private static async Task<DoctorCheck> SdkAsync(CancellationToken cancellation)

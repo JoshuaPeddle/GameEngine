@@ -130,6 +130,7 @@ public static class OperationCatalog
             new FileOperations(session),
             new LevelOperations(session),
             new RunOperations(session),
+            new ReleaseOperations(session),
             new HistoryOperations(session)
         ];
 
