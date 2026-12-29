@@ -6,23 +6,22 @@ namespace GameEngine.Core.Systems
     public class MovementSystem : ISystem
     {
         private const double DecelerationBase = 0.2;
+
+        private readonly ComponentQuery<CTransform> transforms = new();
+        private readonly ComponentQuery<CMovement, CTransform> movers = new();
         
         public void Update(EntityManager entityManager, double deltaSeconds)
         {
             // Every transform records where it started the step, not just the ones this system
             // moves: the physics sweep reads that to know the path a body took, and an entity
             // a scene repositions directly would otherwise carry a stale start point forever.
-            var transforms = entityManager.GetEntitiesWithComponents<CTransform>();
-            for (int i = 0; i < transforms.Count; i++)
-                transforms[i].Item2.PreviousPosition = transforms[i].Item2.Position;
+            transforms.Refresh(entityManager);
+            foreach (var (_, transform) in transforms.Items)
+                transform.PreviousPosition = transform.Position;
 
-            var entities = entityManager.GetEntitiesWithComponents<CMovement, CTransform>();
-
-            for (int i = 0; i < entities.Count; i++)
-            {
-                var (entity, movement, transform) = entities[i];
+            movers.Refresh(entityManager);
+            foreach (var (entity, movement, transform) in movers.Items)
                 ProcessEntityMovement(entity, movement, transform, deltaSeconds);
-            }
         }
 
         private static void ProcessEntityMovement(Entity entity, CMovement movement, CTransform transform, double deltaSeconds)

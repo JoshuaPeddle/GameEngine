@@ -77,7 +77,7 @@ public sealed class SceneVoidSiege : Scene
     {
         inputManager.ReleaseGesturesEnabled = true;
         entities = entityManager;
-        assets = new Assets("assets.json", AssetSource);
+        assets = LoadAssets();
         audio = audioPlayer;
         reset = ResetScene;
         Sprite("siegeArena", "arena", new Vec2(640, 400), new Vec2(1280, 800), -100);

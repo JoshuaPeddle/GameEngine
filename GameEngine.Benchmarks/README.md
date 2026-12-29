@@ -110,3 +110,10 @@ simulation ticks. It also measures snapshot, draw and complete-frame time and ma
 `python3 tools/benchmark-frame-pacing-baseline.py --ref 833cddd` runs the same workload against
 the original implementation in a temporary archive. Run each separately on the same quiet machine.
 See [the measurement protocol and retained results](../docs/14-frame-pacing.md).
+
+## Scripting
+
+`dotnet run -c Release --project GameEngine.Benchmarks -- --scripting` measures component access,
+queries, spawning, the engine systems, whole frames of the demo games and scene restarts. It
+prints the median, fastest and slowest of 15 samples and the bytes allocated. Compare two builds by
+alternating runs on a quiet machine. See [the scripting review](../docs/16-scripting.md).

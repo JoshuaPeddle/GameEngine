@@ -49,6 +49,28 @@ vocabulary. Property names are case-insensitive.
 `position`, `velocity`, `scale` and `size` are `{ "x": <number>, "y": <number> }`.
 `animationName` must name an entry in `assets.json`.
 
+## Writing a scene
+
+| To | Write |
+|---|---|
+| Build an entity | `entities.CreateEntity("coin").With(new CTransform(at)).With<CInput>()` |
+| Load assets | `LoadAssets().GetAnimation("Player")`. Shared between scenes. Do not dispose it, and call it in every `Initialize`. |
+| Steer with keys or swipes | `input.MapDirections(player)` on an entity with `CInput` |
+| Run something once per press | `input.OnPressed(GeKeys.Space, Jump)` |
+| Put several keys on one action | `input.MapKeys("Jump", GeKeys.W, GeKeys.Space)`, then `input.OnPressed("Jump", Jump)` |
+| React to a contact | `if (contact.TryMatch("player", "coin", out var player, out var coin))` |
+| Remove an entity | `coin.Destroy()`. Permanent, and applied at the end of the frame. |
+| Find an entity that must exist | `entities.RequireEntityWithTag("player")` |
+| Go to another scene | `ChangeScene(new GameOverScene())` |
+| Clean up on leaving | override `Unload()` |
+
+- A new entity is invisible to queries until the frame ends. Keep the reference `CreateEntity`
+  returns.
+- `CTransform.Position` is the top left of an entity with a box. Use `entity.Center`.
+- `CMovement(speed, maxSpeed)`: `speed` is an acceleration, `maxSpeed` is the speed.
+- A scene that throws stops the engine instead of throwing out of `Tick`. `SceneHarness` fails
+  the test when that happens.
+
 ## Conventions
 
 - **No comments in code.** Names and structure carry the meaning; anything that needs
