@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using GameEngine.Core;
 using GameEngine.Core.Components;
@@ -86,7 +87,7 @@ public static class EngineReference
         foreach (var field in type.GetFields(all).Where(field => field.IsPublic && !field.IsSpecialName))
             text.Append($"  {(field.IsLiteral ? "const " : field.IsStatic ? "static " : string.Empty)}{Name(field.FieldType)} {field.Name}{(field.IsLiteral ? $" = {field.GetRawConstantValue()}" : string.Empty)}\n");
         foreach (var property in type.GetProperties(all).Where(property => Visible(property.GetMethod) || Visible(property.SetMethod)))
-            text.Append($"  {Modifiers(property.GetMethod ?? property.SetMethod!)}{Name(property.PropertyType)} {property.Name} {{ {(Visible(property.GetMethod) ? "get; " : string.Empty)}{(Visible(property.SetMethod) ? "set; " : string.Empty)}}}\n");
+            text.Append($"  {Modifiers(property.GetMethod ?? property.SetMethod!)}{(property.IsDefined(typeof(RequiredMemberAttribute)) ? "required " : string.Empty)}{Name(property.PropertyType)} {property.Name} {{ {(Visible(property.GetMethod) ? "get; " : string.Empty)}{(Visible(property.SetMethod) ? IsInit(property) ? "init; " : "set; " : string.Empty)}}}\n");
         foreach (var raised in type.GetEvents(all).Where(raised => Visible(raised.AddMethod)))
             text.Append($"  event {Name(raised.EventHandlerType!)} {raised.Name}\n");
         foreach (var method in type.GetMethods(all).Where(method => Visible(method) && !method.IsSpecialName && !method.Name.Contains('<')))
@@ -100,6 +101,9 @@ public static class EngineReference
 
         return text.ToString();
     }
+
+    private static bool IsInit(PropertyInfo property) =>
+        property.SetMethod!.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit));
 
     private static bool Visible(MethodInfo? method) => method != null && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly);
 

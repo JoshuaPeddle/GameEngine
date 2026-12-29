@@ -8,8 +8,6 @@ namespace GameEngine.Editor.Mcp.Tests;
 [Category("EndToEnd")]
 public class EditorServerTests
 {
-    private const string Main = "src/Hopper/MainScene.cs";
-
     private TemporaryFolder _temporary = null!;
     private EditorServer _server = null!;
 
@@ -286,15 +284,27 @@ public class EditorServerTests
     [Test]
     public async Task AFileIsOnlyReplacedByWhoeverHasReadIt()
     {
-        var blind = await _server.FailAsync("files_write", new { path = Main, content = "gone" });
-        var read = await _server.DoAsync("files_read", new { path = Main });
-        var stale = await _server.FailAsync("files_write", new { path = Main, content = "gone", revision = "0123456789ab" });
+        const string readme = "README.md";
+        var full = Path.Combine(Projects, "Hopper", readme);
+        var original = await File.ReadAllTextAsync(full);
+
+        var blind = await _server.FailAsync("files_write", new { path = readme, content = "gone" });
+        await _server.DoAsync("files_read", new { path = readme });
+        await File.WriteAllTextAsync(full, original + "a person was here");
+        var stale = await _server.FailAsync("files_write", new { path = readme, content = "gone" });
+        await _server.DoAsync("files_read", new { path = readme });
+        await _server.DoAsync("files_write", new { path = readme, content = "new" });
+        await _server.DoAsync("files_write", new { path = readme, content = "newer" });
+        await Undo();
+        await Undo();
 
         Assert.Multiple(() =>
         {
-            Assert.That(blind, Does.Contain("already exists"));
-            Assert.That(stale, Does.Contain(read["revision"]!.GetValue<string>()));
+            Assert.That(blind, Does.Contain("has not been read in this session"));
+            Assert.That(stale, Does.Contain("has changed since revision"));
+            Assert.That(File.ReadAllText(full), Does.EndWith("a person was here"));
         });
+        await File.WriteAllTextAsync(full, original);
     }
 
     [Test]
