@@ -43,11 +43,7 @@ namespace GameEngine.Demo
 
             if (audioSystem != null)
             {
-                inputManager.ActionMapper.MapActionToComponent<CInput>("PlaySound", entity, (input, isActive) =>
-                {
-                    if (isActive)
-                        audioSystem.Play("Hit", SoundType.SoundEffect);
-                }, true);
+                inputManager.OnPressed("PlaySound", () => audioSystem.Play("Hit", SoundType.SoundEffect));
             }
         }
 

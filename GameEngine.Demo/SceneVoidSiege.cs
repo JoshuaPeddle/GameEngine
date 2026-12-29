@@ -142,7 +142,7 @@ public sealed class SceneVoidSiege : Scene
     private void Bind(InputManager input, GeKeys key, string action, Action apply)
     {
         input.AddAction(key, action);
-        input.ActionMapper.MapActionToComponent<CInput>(action, player, (_, active) => { if (active) apply(); }, oneShot: true);
+        input.OnPressed(action, apply);
     }
 
     private Entity Sprite(string tag, string image, Vec2 centre, Vec2 size, int layer)

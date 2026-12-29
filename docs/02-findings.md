@@ -438,3 +438,4 @@ See [19-script-reports.md](19-script-reports.md) for the report, its limits and 
 | GE-220 | S2 | Nothing times game logic, so a slow frame cannot be traced to the code that caused it | `Engine.Update` | ScriptStatsTests, `--script-stats` benchmark | fixed: `StartScriptStats`, `ScriptReport`, `Measure` |
 | GE-221 | S3 | A test cannot assert that a frame avoids scans, decodes and file reads | `SceneHarness.cs` | ScriptCostTests, template test | fixed: `ScriptLimits`, `SceneHarness.Watch` |
 | GE-222 | S3 | One very large box sets the collision grid for every body, so all neighbours within its length are tested | `PhysicsSystem.ChooseCellSize` | ScriptStatsTests | open; the report names the box |
+| GE-223 | S3 | Mistakes that compile and fail quietly are only found by playing | game code | GameEngine.Analyzers.Tests, 7 found in the demos | fixed: rules `GAME001` to `GAME007`, see [20-analyzer.md](20-analyzer.md) |

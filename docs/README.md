@@ -20,6 +20,7 @@ the behavioural claims.
 | [`14-frame-pacing.md`](14-frame-pacing.md) | Demand-driven activity policy, battery cap, static caching, measured costs and Tower Idle adoption. |
 | [`16-scripting.md`](16-scripting.md) | Writing games in C#: repeated patterns, quiet failures, per-frame and reload costs, the helpers added, and ranked proposals. |
 | [`19-script-reports.md`](19-script-reports.md) | Script reports: what a slow frame spent its time on, the JSON shape, limits for tests, and what measuring costs. |
+| [`20-analyzer.md`](20-analyzer.md) | The compiler warnings shipped with the engine: each rule, how to turn it off, and how the editor can show them. |
 
 ## How these fit together
 

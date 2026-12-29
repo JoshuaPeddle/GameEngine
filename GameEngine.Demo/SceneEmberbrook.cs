@@ -291,7 +291,7 @@ public sealed partial class SceneEmberbrook : Scene
     private void Bind(InputManager input, GeKeys key, string name, Action action)
     {
         input.AddAction(key, name);
-        input.ActionMapper.MapActionToComponent<CInput>(name, player, (_, active) => { if (active && !World.HomecomingOpen && (!welcome || key is GeKeys.L or GeKeys.Q)) action(); }, oneShot: true);
+        input.OnPressed(name, () => { if (!World.HomecomingOpen && (!welcome || key is GeKeys.L or GeKeys.Q)) action(); });
     }
 
     private Animation Drawing(string name, Vec2 size)
