@@ -75,10 +75,11 @@ public class BuildingTests
     public async Task ACancelledJobStopsItsWork()
     {
         await using var jobs = new JobBoard();
-        var stopped = new TaskCompletionSource();
+        var (working, stopped) = (new TaskCompletionSource(), new TaskCompletionSource());
 
         var started = await jobs.RunAsync("Baking", null, 0, async (_, cancellation) =>
         {
+            working.SetResult();
             try
             {
                 await Task.Delay(Timeout.Infinite, cancellation);
@@ -90,6 +91,7 @@ public class BuildingTests
             return OperationResult.Of("Baked.");
         }, default);
         var id = started.Data["job"]!.GetValue<string>();
+        await working.Task.WaitAsync(TimeSpan.FromSeconds(10));
         jobs.Cancel(id);
 
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
