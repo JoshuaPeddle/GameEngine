@@ -173,8 +173,13 @@ namespace GameEngine.Core
             return GetCachedEntityList<T>();
         }
 
-        private void AddTag(string tag)
+        // The type says a tag is never null, but a level file or an older game can still supply
+        // one. Such an entity lives normally and is only left out of the tag index.
+        private void AddTag(string? tag)
         {
+            if (tag == null)
+                return;
+
             if (!liveTags.TryGetValue(tag, out var index))
                 liveTags[tag] = index = new TagIndex();
 
@@ -183,8 +188,11 @@ namespace GameEngine.Core
             index.Items = null;
         }
 
-        private void RemoveTag(string tag)
+        private void RemoveTag(string? tag)
         {
+            if (tag == null)
+                return;
+
             var index = liveTags[tag];
             if (--index.Count == 0)
                 liveTags.Remove(tag);
@@ -195,13 +203,15 @@ namespace GameEngine.Core
 
         public Entity? GetEntityWithTag(string tag)
         {
+            if (tag == null)
+                return FindFirst(tag);
             if (!liveTags.TryGetValue(tag, out var index))
                 return null;
 
             return index.First ??= FindFirst(tag);
         }
 
-        private Entity? FindFirst(string tag)
+        private Entity? FindFirst(string? tag)
         {
             foreach (var entity in entities)
             {
@@ -224,7 +234,7 @@ namespace GameEngine.Core
                     + "Keep the reference CreateEntity returned instead of looking it up.");
 
             throw new EntityNotFoundException(
-                $"No entity is tagged '{tag}'.{Suggest.Hint(tag, entities.Select(candidate => candidate.Tag))}");
+                $"No entity is tagged '{tag}'.{Suggest.Hint(tag, entities.Select(candidate => candidate.Tag ?? string.Empty))}");
         }
 
         public IReadOnlyList<Entity> GetEntitiesWithTag(string tag)
