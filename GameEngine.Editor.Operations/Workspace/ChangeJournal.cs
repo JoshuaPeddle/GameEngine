@@ -34,10 +34,15 @@ public sealed class ChangeJournal(ConfinedFolder project, ProjectState state)
     {
         using var held = await state.LockAsync("files", LockPatience, cancellation);
 
+        if (changes.GroupBy(change => change.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(same => same.Count() > 1) is { } twice)
+            throw new OperationException($"One change cannot name the same file twice: {string.Join(" and ", twice.Select(change => change.Path))}. Capitals do not make it another file.");
+
         var files = new List<(string Full, JournalFile Journal, byte[]? Content)>();
         foreach (var change in changes)
         {
             var full = project.ResolveForWriting(change.Path);
+            if (project.SpelledOtherwise(change.Path) is { } other)
+                throw new OperationException($"'{change.Path}' differs only in case from '{other}', which exists. On a Mac or Windows they are the same file. Use that spelling, or another name.");
             if (Directory.Exists(full))
                 throw new OperationException($"'{change.Path}' is a folder, not a file.");
 
@@ -170,7 +175,8 @@ public sealed class ChangeJournal(ConfinedFolder project, ProjectState state)
         var done = new Stack<(string Full, byte[]? Content)>();
         try
         {
-            foreach (var (full, content) in writes)
+            // New content is in place before anything is deleted.
+            foreach (var (full, content) in writes.OrderBy(write => write.Content == null))
             {
                 var before = File.Exists(full) ? File.ReadAllBytes(full) : null;
                 Replace(full, content);

@@ -97,6 +97,30 @@ public sealed class ConfinedFolder
         }
     }
 
+    /// <summary>
+    /// The existing file or folder that a path names with other capitals, if there is one. Some
+    /// systems take the two for the same file and some do not, so a project cannot hold both.
+    /// </summary>
+    public string? SpelledOtherwise(string path)
+    {
+        var current = Root;
+        foreach (var segment in path.Split('/', '\\').Where(segment => segment is not "" and not "."))
+        {
+            if (!Directory.Exists(current))
+                return null;
+
+            var names = Directory.EnumerateFileSystemEntries(current).Select(Path.GetFileName).ToArray();
+            if (!names.Contains(segment))
+                return names.FirstOrDefault(name => segment.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } other
+                    ? Relative(Path.Combine(current, other))
+                    : null;
+
+            current = Path.Combine(current, segment);
+        }
+
+        return null;
+    }
+
     /// <summary>Links below a folder, which are never followed: where they lead can change at any time.</summary>
     public IEnumerable<(string Path, bool LeadsOutside)> Links(string below)
     {

@@ -105,9 +105,9 @@ Within that, what callers ask for directly is confined:
 - The state folder holds copies of project files, so it is created for its owner alone, and one that
   others can write to is refused.
 - Every program the server starts ends with it, even when it is killed: each runs under a small
-  supervisor that notices the closed pipe. The C# compiler server is the one exception. It belongs to
-  the .NET SDK, is shared by every build on the machine, runs no code of a project except its
-  analyzers, and ends by itself after ten idle minutes.
+  supervisor that notices the closed pipe and ends its whole process group. On Windows it ends the
+  process tree instead, which has not been tested. The C# compiler server of the .NET SDK may already
+  be running for other builds on the machine; one that this server did not start is left alone.
 - Nothing listens on the network. The server itself makes one kind of request, `doctor`'s check
   that nuget.org answers. `dotnet` restores packages from there.
 - A new project's `nuget.config` clears inherited feeds and maps `GameEngine.*` to the packages in

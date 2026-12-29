@@ -138,14 +138,29 @@ public static class ProcessRunner
         }
     }
 
+    /// <summary>
+    /// Ends a program started here. Closing its input is the request that takes everything it
+    /// started with it; what does not answer that is stopped the hard way.
+    /// </summary>
     public static void Kill(Process process)
     {
         try
         {
+            process.StandardInput.Close();
+        }
+        catch (Exception problem) when (problem is InvalidOperationException or IOException)
+        {
+        }
+
+        try
+        {
+            if (process.WaitForExit(3000))
+                return;
+
             process.Kill(entireProcessTree: true);
             process.WaitForExit(5000);
         }
-        catch (InvalidOperationException)
+        catch (Exception problem) when (problem is InvalidOperationException or AggregateException)
         {
         }
     }

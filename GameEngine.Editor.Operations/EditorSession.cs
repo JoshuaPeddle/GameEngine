@@ -34,6 +34,7 @@ public sealed class EditorSession : IAsyncDisposable
                 $"'{options.ProjectsFolder}' is too broad to be the projects folder. Choose a folder that holds only games.");
 
         Packages = EnginePackages.Find(options.EnginePackages);
+        _ = Task.Run(() => SessionFolders.DeleteAbandoned(options.StateFolder));
     }
 
     public string Id { get; } = Guid.NewGuid().ToString("n")[..8];

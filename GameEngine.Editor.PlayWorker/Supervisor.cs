@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace GameEngine.Editor.PlayWorker;
 
@@ -14,6 +15,7 @@ public static class Supervisor
 
     internal static int Run(string program, IEnumerable<string> arguments)
     {
+        var leadsGroup = !OperatingSystem.IsWindows() && LeadGroup();
         var start = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardInput = true };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
@@ -39,11 +41,16 @@ public static class Supervisor
             {
             }
 
+            // Following parents to children misses whatever is just being started, or has lost its
+            // parent. A group misses neither, and this process is in it.
+            if (leadsGroup)
+                kill(0, KillSignal);
+
             try
             {
                 child.Kill(entireProcessTree: true);
             }
-            catch (InvalidOperationException)
+            catch (Exception problem) when (problem is InvalidOperationException or AggregateException or Win32Exception)
             {
             }
 
@@ -54,6 +61,23 @@ public static class Supervisor
         child.WaitForExit();
         return child.ExitCode;
     }
+
+    private const int KillSignal = 9;
+
+    private static bool LeadGroup()
+    {
+        setpgid(0, 0);
+        return getpgrp() == Environment.ProcessId;
+    }
+
+    [DllImport("libc")]
+    private static extern int setpgid(int process, int group);
+
+    [DllImport("libc")]
+    private static extern int getpgrp();
+
+    [DllImport("libc")]
+    private static extern int kill(int process, int signal);
 }
 
 // Text that had to be shortened says so, and by how much, so nobody mistakes it for all of it.

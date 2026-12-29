@@ -116,6 +116,40 @@ public class ChangeJournalTests
         Assert.That(Read("a.txt"), Is.EqualTo("two"));
     }
 
+    // Player.png and player.png are one file on a Mac or Windows and two on Linux, so a project
+    // that holds both, or a change that names both, does not survive moving between them.
+    [TestCase("A.txt")]
+    [TestCase("Sub/b.txt")]
+    public async Task APathThatDiffersOnlyInCaseFromAFileIsRefused(string path)
+    {
+        await Commit(Change("sub/b.txt", "kept"));
+
+        Assert.That(async () => await Commit(Change(path, "lost")), Throws.TypeOf<OperationException>().With.Message.Contains("differs only in case"));
+        Assert.That((Read("a.txt"), Read("sub/b.txt")), Is.EqualTo(("one", "kept")));
+    }
+
+    [Test]
+    public void AChangeThatNamesTheSameFileTwiceIsRefused()
+    {
+        Assert.That(async () => await Commit(Change("New.txt", "x"), new FileChange("new.txt", null)),
+            Throws.TypeOf<OperationException>().With.Message.Contains("twice"));
+        Assert.That(Exists("New.txt"), Is.False);
+    }
+
+    [Test]
+    public async Task WhatASessionThatWasKilledLeftBehindIsRemovedAtTheNextStart()
+    {
+        var left = Path.Combine(_temporary.Path, "state", "projects", "other-project", "sessions", "dead-1234", "release-abc");
+        Directory.CreateDirectory(left);
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(left)!, DateTime.UtcNow.AddHours(-1));
+        await using var session = new EditorSession(new EditorSessionOptions
+        {
+            ProjectsFolder = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games")).FullName, StateFolder = Path.Combine(_temporary.Path, "state")
+        });
+
+        Assert.That(() => Directory.Exists(Path.GetDirectoryName(left)), Is.False.After(5000, 50), "no project has to be opened for it");
+    }
+
     [Test]
     public void AStaleRevisionWritesNothingAtAll()
     {
