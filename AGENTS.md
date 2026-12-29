@@ -8,7 +8,7 @@ to hold in one context window. Keep it that way.
 
 ```bash
 dotnet build GameEngine.sln -c Release          # zero warnings is the standard
-dotnet test                                     # Core, Demo and Editor suites
+dotnet test                                     # Core, Demo, Editor and MCP suites
 dotnet test GameEngine.Core.Tests               # the fastest loop while changing the engine
 dotnet run --project GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Desktop
 dotnet run --project GameEngine.Editor.Desktop
@@ -17,6 +17,9 @@ dotnet run --project GameEngine.Editor.Desktop
 `GameEngine.Demo.Tests` drives every demo scene through a real `Engine` headlessly with a
 fixed timestep — no window, no display. That harness is the reason a scene or level change
 can be verified without launching anything, so add to it rather than around it.
+
+`GameEngine.Editor.Mcp.Tests` packs the engine, makes a game from the template and works on it
+through the real server, so it takes about a minute. `mcp.Dockerfile` runs it without a network.
 
 On Linux the test host needs `libfontconfig1`, or `libSkiaSharp` fails to load and the
 process dies instead of reporting failures.
@@ -35,6 +38,9 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Audio.Apple` / `GameEngine.Audio.Android` | Native mobile audio through .NET platform bindings. |
 | `GameEngine.Runner.Winforms` | A second host, which exists to keep Core honest about UI independence |
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
+| `GameEngine.Editor.Operations` | Every editor operation without a UI, and the catalogue clients read. Add an operation here, not in a client. |
+| `GameEngine.Editor.Mcp` | The MCP server: that catalogue over stdio. See `docs/15-editor-mcp.md` for its trust model and setup. |
+| `GameEngine.Editor.PlayWorker` | Runs one game scene in its own process, on the engine the game references |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
 | `docs/` | Review, findings register (`GE-nn`), action plan. Not published. |
 
@@ -117,6 +123,11 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   `AudioBackends.Factory` before the first engine. With none registered the service reports
   why it is silent through `UnavailableReason` instead of being absent, so a game runs
   everywhere and the gap is diagnosable. Adding a platform means writing a backend.
+- **An editor operation is described where it is written.** `[Operation]` and `[Description]` are
+  what an agent reads to choose and call it, and its annotations are what a client uses to allow
+  or deny it, so keep them accurate. Operations have no approval steps; that is the client's job.
+  Write project files only through `ChangeJournal`, which is what makes everything undoable, and
+  take every path from a caller through `ConfinedFolder`.
 - **Zero warnings.** `TreatWarningsAsErrors` is on in Core and Demo.
 - Reference finding IDs from `docs/02-findings.md` in commit messages: `fix(core): read
   velocity from level files (GE-67)`.

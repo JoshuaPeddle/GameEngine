@@ -1,0 +1,213 @@
+# The editor for agents
+
+An agent can take a 2D game from an idea to a tested, playable build through the editor's own
+operations, offered over the Model Context Protocol (MCP). A person can watch the same project
+in the normal editor while it happens, or read afterwards what was done.
+
+## Set it up
+
+```bash
+dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
+```
+
+That folder is the whole installation: the server, and the engine as NuGet packages for the
+games it makes. It needs the .NET 10 SDK and nothing else. Choose a folder for your games.
+
+**Claude Code**
+
+```bash
+claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+```
+
+**Codex**, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.gameengine]
+command = "dotnet"
+args = ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
+startup_timeout_sec = 20
+```
+
+Any other client that starts a stdio server works the same way. `--help` lists the options. Ask
+the agent to run `doctor` first: it tries out what this machine can do and says how to fix gaps.
+
+## Shape
+
+```
+ an MCP client          a script, CI          the editor window
+      |                      |                       |
+ GameEngine.Editor.Mcp   (command line)       GameEngine.Editor
+      |                      |                       |
+      +----------------------+-----------------------+
+                             |
+              GameEngine.Editor.Operations        every operation, no UI
+                             |
+     project files  +  state folder (undo, activity, jobs)
+                             |
+              GameEngine.Editor.PlayWorker        one process per running game
+```
+
+- **`GameEngine.Editor.Operations`** holds every operation, its description, its argument schema
+  and its effects. `OperationCatalog` lists them. A client adds nothing but its own way of
+  offering them, so an operation added there reaches all of them.
+- **`GameEngine.Editor.Mcp`** translates that catalogue to MCP over stdin and stdout.
+- **`GameEngine.Editor.PlayWorker`** runs game code. It is a separate process because scene code
+  can loop forever, exhaust memory or call `Environment.Exit`, and .NET has no safe way to stop
+  a thread. It also ends the question of leaked load contexts: a game's assemblies go when its
+  process does.
+
+### Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Headless, or attached to a running editor? | Headless. The editor watches the project's files. | An agent's work must not depend on a window being open, and most environments have none. |
+| How does the editor follow along? | It polls the files and the activity log three times a second. | No socket to protect, no protocol between two versions, and it works for changes from git or another tool too. File notifications are unreliable in containers and on network drives. |
+| Transport | stdio only | The client owns the process, nothing listens, and the MCP security guidance recommends it for local servers. |
+| SDK | `ModelContextProtocol.Core` 2.5.0, the official C# SDK | The hosting package adds dependency injection this server has no use for. |
+| How is a game compiled? | `dotnet build`, the way it ships | About a second for a game library. A second in-process Roslyn path would be faster by a fraction of that and could disagree about analyzers, restored packages and copied content. |
+| Which engine runs the scene? | The one the game references | The worker resolves the game's own packages. A preview on the editor's copy would hide a version difference until release. |
+| Where does state live? | In files, outside the project | Undo, activity and results survive a killed session and never reach version control. |
+| Text or structured results? | JSON text, images as image blocks | Every client shows text. Sending the same data twice costs every caller tokens. |
+
+**Approvals and workflow belong to the client.** This is Josh's decision. The server has no
+confirmation steps, "are you sure" parameters or prescribed order of work, and the editor has no
+prompt box and no controls for pausing or approving an agent: people drive and stop the agent
+from Claude Code, Codex or whatever they use. What the server owes the client in return is
+accuracy, so that it can decide well:
+
+- annotations for read-only, destructive, idempotent and open-world behaviour,
+- separate tools for actions with different consequences, so each can be allowed or denied by
+  name; a public release is never a side effect or a mode of something else,
+- results that say exactly what changed or was sent, and where.
+
+## Trust model
+
+The server compiles and runs C#. **Whoever can call it can run code as the user who started it**,
+exactly like an agent with a shell. It is not a sandbox. To contain an agent, run the server in
+a container (see below).
+
+Within that, what callers ask for directly is confined:
+
+- Every path is relative to the open project. `..`, absolute paths, drive letters, alternate
+  streams and symbolic links that lead outside are refused; the check follows every link first
+  and judges the real location. Imports may also read from folders named with `--import-from`.
+- The projects folder cannot be a disk or a home folder.
+- Git's own files are off limits, because a hook written there would run later, elsewhere.
+- Keys and credentials (`.p8`, `.jks`, `.env` and similar) are never read, written or listed.
+- Builds, tests and running games do not inherit environment variables whose names look like
+  secrets. Signing settings are given as the *name* of a variable and are never returned or logged.
+- Nothing listens on the network. The server itself makes one kind of request, `doctor`'s check
+  that nuget.org answers. `dotnet` restores packages from there.
+- A new project's `nuget.config` clears inherited feeds and maps `GameEngine.*` to the packages in
+  the project, so a package published by someone else under one of those names is never used.
+
+## When a person and an agent change the same thing
+
+Files on disk are the only truth, and nobody's work is replaced silently.
+
+- Every write is atomic, and carries the revision it was based on. If the file has changed since,
+  nothing is written and the agent is told to read it again.
+- The editor updates an open level or source file in place when it has no unsaved edits,
+  highlights what is new for a few seconds, and keeps the selection. The change goes on the
+  editor's undo stack, so the normal Undo takes it back.
+- With unsaved edits, nothing on screen is touched. A notice offers *Take that version* or
+  *Keep mine*, and saving is refused until one is chosen.
+- Saves made in the editor appear in the agent's `history`.
+- *Follow changes*, off by default, brings whatever was just changed to the front.
+- The server's `undo` refuses if the file was changed since by anything else.
+
+## Tools
+
+Names, arguments and descriptions come from the code; this is the map.
+
+| Task | Tools |
+|---|---|
+| Projects | `project_create`, `project_open`, `project_inspect`, `project_configure` |
+| Knowing things | `engine_reference`, `doctor` |
+| Files | `files_find`, `files_read`, `files_write`, `files_edit`, `files_move`, `files_delete` |
+| Levels | `level_read`, `level_edit` |
+| Building and playing | `game_build`, `play_start`, `play_step`, `play_save`, `play_stop`, `tests_run` |
+| Long work | `job_wait`, `job_cancel` |
+| History | `history`, `undo`, `redo` |
+
+- **Errors say what was allowed**, in the style of the engine's own formats: unknown names come
+  with the known ones and a suggestion. Level files and `assets.json` are checked by the engine's
+  parsers before they are written.
+- **Time only passes in steps.** A game starts paused at tick 0 and runs at a fixed rate, so the
+  same steps give the same state; `stateHash` makes that checkable. A scene with
+  `public int Seed { get; set; }` receives the seed. `play_save` keeps a session as a file that
+  `play_start` can repeat and compare.
+- **Long work becomes a job.** A call waits up to 45 seconds and then returns an id. That is
+  shorter than Codex's default limit of 60 seconds for one call.
+- **Limits**: 60 seconds and 36,000 ticks for one play call, 2 GB for a running game, 10 minutes
+  for a build, 30,000 characters for one piece of a file, 4 screenshots a call.
+
+### What the editor can do, and with what
+
+| In the editor | Tool |
+|---|---|
+| New Game, Open, recent projects | `project_create`, `project_open` |
+| Save Project | not needed; every change is written at once |
+| Import a texture | `files_edit` on `assets.json`; bringing in the image itself is the art pull request |
+| Define an animation | `files_edit` on `assets.json` |
+| Generate an image | the art pull request |
+| Load, save and preview a level | `level_read`, `level_edit`, `play_start` with a level |
+| Add, remove, rename and place entities | `level_edit` |
+| Add, remove and edit components | `level_edit` |
+| Undo, redo | `undo`, `redo` |
+| Reload scenes, see compile errors | `game_build` |
+| Run a scene, pause it, click an entity to inspect it | `play_start`, `play_step` |
+| Edit and save scene code | `files_read`, `files_edit`, `files_write` |
+
+Beyond the editor: project settings for every platform, tests, scripted input, recordings,
+performance figures, the engine reference and the machine check.
+
+## Environments
+
+| | What it needs | What was tested |
+|---|---|---|
+| 1. Locked-down sandbox | `mcp.Dockerfile` builds an image whose package cache is already filled. No display, GPU or network after that. | TESTED_SANDBOX |
+| 2. Cloud machine, several agents | One server per agent. Sessions share nothing but files: separate build output, a lock for each project's build and one for its files. | The end-to-end tests run on Linux in CI. Two servers playing and writing to one project at once is one of them. |
+| 3. Local, with the editor open | Open the same project in the editor. | The editor's tests run a real session beside an open project, including conflicts both ways. The window was watched offscreen while a client worked. |
+| 4. No display, perhaps a phone | Nothing more. Screenshots come back in the conversation, and `history` says what was done in plain sentences. | The same end-to-end tests, which never open a window. Following from a phone depends on the client and was not tested. |
+| 5. Computer use | Controls have accessible names. | A test checks the names in the level editor. An agent driving the window by screen was not tested. |
+
+If a sandbox also forbids sockets on 127.0.0.1, `tests_run` cannot work, because `dotnet test`
+talks to its own test process over one; `doctor` reports that. Everything else uses pipes.
+
+A build this machine cannot do is refused with the reason and what to do instead. For iOS on
+Linux that is the publish workflow every new project has, on a macOS runner.
+
+## Publishing, as designed
+
+Not built. The order matters more than the tools: everything up to the last step can be repeated.
+
+1. `release_check` finds what a store would reject, and `release_build` makes the packages.
+2. `store_prepare` fills a `store/` folder in the project: listing text, screenshots taken with
+   `play_step` at each required size, the privacy answers. All of it is text and images in git.
+3. `store_upload` sends a package and the listing to a *testing* track: App Store Connect
+   (TestFlight), Google Play (internal testing), or itch.io or a static host for the web build. It
+   cannot make anything public. Credentials are named, never passed: an App Store Connect key id
+   whose key is in the login keychain, a Google service account file named by a variable.
+4. `store_release` promotes a build that is already uploaded. It is a tool of its own, marked
+   destructive and open-world and not idempotent, so a client can treat it differently from
+   everything else. An optional `dryRun` returns exactly what would become public, where and for
+   whom.
+
+A person still has to open the developer accounts, accept their agreements and create the first
+app record; no store offers those through an API.
+
+## Open points for Josh
+
+1. Everything an agent does through the server stays inside the projects folder, plus read-only
+   import folders. Assumed, from the brief.
+2. Signing keys and store credentials are referred to by name and never returned, logged or
+   stored. Assumed, from the brief.
+3. `GameEngine.Core` and the other packages are not on nuget.org, so `dotnet new install
+   GameEngine.Templates` in the README does not work yet. New projects carry their own copies
+   instead. The names are also free for anyone to take; publishing the packages, or at least
+   reserving the names, settles both.
+4. The template's platform projects register no audio backend, so a new game is silent on every
+   platform, although `sounds` in `assets.json` works while testing.
+5. A desktop build's window is titled "GameEngine.Runner.Avalonia" and has Avalonia's icon, which
+   come from the shared runner and cannot be set by a game.
