@@ -613,6 +613,14 @@ namespace GameEngine.Core
         // A game moving between its own scenes keeps the assets it has already decoded.
         internal void ContinueWith(Scene scene) => QueueScene(scene, freshAssets: false);
 
+        // A timer or callback can outlive its scene. What it asks for by then is out of date, and
+        // granting it would throw the player out of the scene they have moved on to.
+        internal void ContinueWith(Scene scene, Scene from)
+        {
+            if (ReferenceEquals(Volatile.Read(ref currentScene), from))
+                ContinueWith(scene);
+        }
+
         private void QueueScene(Scene scene, bool freshAssets)
         {
             ArgumentNullException.ThrowIfNull(scene);
@@ -637,35 +645,29 @@ namespace GameEngine.Core
             return assets;
         }
 
-        private bool UnloadCurrentScene()
+        // Leaving a scene cannot be refused: stopping here would strand the player in a scene that
+        // has already let go of what it holds. The host hears about the failure through FaultAction,
+        // and Fault is cleared when the next scene starts.
+        private void UnloadCurrentScene()
         {
             if (!_sceneInitialized || currentScene is not { } leaving)
-                return true;
+                return;
 
             _sceneInitialized = false;
-            try
-            {
-                leaving.Unload();
-                return true;
-            }
-            catch (Exception exception)
-            {
-                Fail("scene unload", null, exception);
-                return false;
-            }
+            try { leaving.Unload(); }
+            catch (Exception exception) { Fail("scene unload", null, exception); }
         }
 
         // Called from engine thread
         private void ApplySceneChange(Scene scene, bool freshAssets)
         {
-            if (!UnloadCurrentScene())
-                return;
+            UnloadCurrentScene();
             if (freshAssets)
                 _sharedAssets.Clear();
 
             Volatile.Write(ref _fault, null);
             UpdateHostServices();
-            currentScene = scene;
+            Volatile.Write(ref currentScene, scene);
             scene.Engine = this;
 
             // Assets are not touched here — they belong to whoever created them, and a snapshot
