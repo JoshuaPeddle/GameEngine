@@ -13,10 +13,30 @@ public sealed class BuildingCheck : IWorldCheck
         var maps = c.Others("buildings").Where(l => l.Features.Count > 0).ToArray();
         var surfaces = c.Others("surface_height").Where(l => l.Raster?.Spacing <= 1.5).ToArray();
         var known = package.Features.Where(f => f.Polygon is not null && c.Area.Contains(f.Centre)).ToArray();
-        var results = known.AsParallel().AsOrdered().SelectMany(f => Measure(c, package, f, maps, surfaces)).ToList();
+        var partial = Partial(c, package, known, maps, surfaces);
+        var results = known.AsParallel().AsOrdered().SelectMany(f => Measure(c, package, f, maps, surfaces, partial)).ToList();
         results.AddRange(Missing(c, package, maps, surfaces));
         results.AddRange(Invented(c, package));
         return results;
+    }
+
+    // How many buildings that a height picture shows standing does a map know? If it misses many, a gap in it proves nothing.
+    private static HashSet<Layer> Partial(CheckContext c, Layer package, Feature[] known, Layer[] maps, Layer[] surfaces)
+    {
+        var partial = new HashSet<Layer>();
+        foreach (var layer in maps.Where(l => l.Complete() || l.Info.CompleteAboveM2 > 0).Where(l => !(c.IsSource(l) && l.Built("presence"))))
+        {
+            var random = new Random(c.Options.Seed);
+            var shift = c.Shift(layer);
+            var standing = known.Where(f => layer.Complete(f.Polygon!.Area) && layer.Covers(f.Centre + shift)).OrderBy(_ => random.Next()).Take(800)
+                .Where(f => surfaces.Any(s => s.Covers(f.Centre) && Statistics.Median(Inside(f.Polygon!, 0.8).Select(p => s.Raster!.Sample(p) - c.Ground(f.Centre))) > 2)).ToArray();
+            if (standing.Length < 30) continue;
+            double share = standing.AsParallel().Count(f => Match(package, f, layer, shift).Item2.Length > 0) / (double)standing.Length;
+            if (share >= 0.97) continue;
+            partial.Add(layer);
+            c.Notes.Add(FormattableString.Invariant($"{layer.Id} knows only {share:0%} of {standing.Length} sampled buildings that the height data shows standing, so a building missing from it is not counted against the game."));
+        }
+        return partial;
     }
 
     private static Subject SubjectOf(CheckContext c, Feature f, string kind, string id, double height) => c.Place(new Subject
@@ -24,7 +44,7 @@ public sealed class BuildingCheck : IWorldCheck
         Theme = "buildings", Kind = kind, Id = id, Name = f.Text("name"), Position = f.Centre, Extent = Math.Sqrt(Math.Sqrt(f.Polygon!.Area) * Math.Max(2, height))
     });
 
-    private static IEnumerable<Measurement> Measure(CheckContext c, Layer package, Feature f, Layer[] maps, Layer[] surfaces)
+    private static IEnumerable<Measurement> Measure(CheckContext c, Layer package, Feature f, Layer[] maps, Layer[] surfaces, HashSet<Layer> partial)
     {
         var shape = f.Polygon!;
         double side = Math.Sqrt(shape.Area), height = f.Number("height", 5);
@@ -35,13 +55,13 @@ public sealed class BuildingCheck : IWorldCheck
 
         var presence = New("presence", 0.5, "").Add(c.FromPackage("buildings", 1));
         var position = New("position", 1.5).Add(c.FromPackage("buildings", 0));
-        var rotation = New("rotation", 6, "degrees", side * Math.PI / 360, 90).Add(c.FromPackage("buildings", 0));
+        var rotation = New("rotation", 10, "degrees", side * Math.PI / 360, 90).Add(c.FromPackage("buildings", 0));
         var size = New("size", Math.Max(12, 0.25 * shape.Area), "m2", 1 / side).Add(c.FromPackage("buildings", shape.Area));
         var tall = New("height", Math.Max(0.9, 0.15 * height)).Add(c.FromPackage("buildings", height));
         var rise = New("roof_rise", 0.45, visible: 1.5).Add(c.FromPackage("buildings", model.Roof == "flat" ? 0 : height - model.Eave));
-        var roof = New("roof", 0.5, "", 0.25).Add(c.FromPackage("buildings", 0, 0.05, text: model.Roof == "flat" ? "flat" : "pitched"));
+        var roof = New("roof", 0.5, "", 0.25).Add(c.FromPackage("buildings", 0, 0.05, text: Word(model.Roof)));
         var ridge = New("ridge", 15, "degrees", side * Math.PI / 720, 180);
-        if (model.Roof is "gable") ridge.Add(c.FromPackage("buildings", model.Ridge));
+        if (model.Roof is "gable" or "shed") ridge.Add(c.FromPackage("buildings", model.Ridge));
         var kind = New("class", 0.5, "", 0.2).Add(c.FromPackage("buildings", 0, f.Estimated("class") ? 0.1 : 0.02, text: Group(f.Text("kind"))));
 
         Reading Tag(Reading r, Layer l) => family.Length > 0 && family == l.Family ? r with { Independent = false, Stage = c.IsSource(l) ? Stage.Source : r.Stage } : r;
@@ -50,17 +70,21 @@ public sealed class BuildingCheck : IWorldCheck
             var shift = c.Shift(layer);
             if (!layer.Covers(f.Centre + shift)) continue;
             var (kindOfMatch, twins) = Match(package, f, layer, shift);
-            if (twins.Length > 0 || layer.Complete) presence.Add(Tag(c.Read(layer, "presence", twins.Length > 0 ? 1 : 0, 0.2), layer));
+            if (twins.Length > 0 || layer.Complete(shape.Area) && !partial.Contains(layer)) presence.Add(Tag(c.Read(layer, "presence", twins.Length > 0 ? 1 : 0, 0.2), layer));
             if (twins.Length == 0) continue;
             if (Group(twins[0].Text("kind")) is { Length: > 0 } other) kind.Add(Tag(c.Read(layer, "class", 0, 0.1, text: other, feature: twins[0]), layer));
             if (kindOfMatch == Pairing.Several) continue;
             var twin = twins[0].Polygon!;
+            if (Math.Abs(Math.Log(twin.Area / shape.Area)) > 1.2) continue;
             var fit = Alignment.Match(shape, twin);
-            double sigma = Math.Sqrt(Math.Pow(layer.Accuracy, 2) + fit.Residual * fit.Residual);
+            // Where two outlines disagree, the height picture says which one sits on the building.
+            var judge = surfaces.FirstOrDefault(s => s.Covers(f.Centre));
+            double doubt = judge is not null && !c.IsSource(layer) && Support(judge, shape) > Support(judge, twin.Transform(p => p - shift)) + 0.02 ? 3 : 1;
+            double sigma = Math.Sqrt(Math.Pow(layer.Accuracy, 2) + fit.Residual * fit.Residual) * doubt;
             position.Add(Tag(c.Read(layer, "position", fit.Shift.X - shift.X, sigma, fit.Shift.Y - shift.Y, feature: twins[0]), layer));
             var (a, b) = (shape.MinimumRect(), twin.MinimumRect());
             if (a.Length > 1.15 * a.Width && b.Length > 1.15 * b.Width || shape.Rings[0].Length == 4) rotation.Add(Tag(c.Read(layer, "rotation", fit.Rotation, Math.Max(1.5, Math.Atan2(sigma, side) * 60), feature: twins[0]), layer));
-            size.Add(Tag(c.Read(layer, "size", twin.Area, 4 * side * Math.Min(layer.Accuracy, 1) * 0.35, feature: twins[0]), layer));
+            size.Add(Tag(c.Read(layer, "size", twin.Area, 4 * side * Math.Min(layer.Accuracy, 1) * 0.35 * doubt * doubt, feature: twins[0]), layer));
             if (double.IsFinite(twins[0].Number("height")) && !twins[0].Estimated("height")) tall.Add(Tag(c.Read(layer, "height", twins[0].Number("height"), layer.Info.HeightAccuracyM, feature: twins[0]), layer));
         }
 
@@ -89,7 +113,7 @@ public sealed class BuildingCheck : IWorldCheck
             tall.Add(read("height", fit.Top - floor, Math.Max(0.15, fit.Sigma), null));
             if (fit.Shape == "unclear") return;
             rise.Add(read("roof_rise", fit.Rise, fit.Sigma + 0.1, null));
-            roof.Add(read("roof", 0, Math.Clamp(0.65 - Math.Abs(fit.Gain - 0.45), 0.05, 0.5), fit.Shape == "flat" ? "flat" : "pitched"));
+            roof.Add(read("roof", 0, Math.Clamp(0.65 - Math.Abs(fit.Gain - 0.45), 0.05, 0.5), Word(fit.Shape)));
             if (fit.Shape == "gable") ridge.Add(read("ridge", fit.Ridge, 4, null));
         }
 
@@ -112,6 +136,17 @@ public sealed class BuildingCheck : IWorldCheck
                 AddRoof(Roofs.Fit(shape, p => Inside01(p) > 0 ? frame.HeightAt(p) : double.NaN, frame.Step), model.Base, (_, x, s, text) => new Reading(Stage.Capture, "capture", x, s, 0, text));
         }
     }
+
+    // How much higher the ground is covered inside an outline than just outside it.
+    private static double Support(Layer surface, Polygon shape)
+    {
+        double low = Statistics.Quantile(shape.SampleEdge(1.5).Select(p => surface.Raster!.Sample(p + (p - shape.Centroid).Unit * 2.5)), 0.2), high = Statistics.Median(Inside(shape, 0.8).Select(surface.Raster!.Sample));
+        double Share(IEnumerable<P2> points) => points.Select(p => Math.Clamp((surface.Raster!.Sample(p) - low) / Math.Max(1, high - low), 0, 1)).DefaultIfEmpty(0).Average();
+        var edge = shape.SampleEdge(1);
+        return Share(Inside(shape, 0.2)) + Share(edge.Select(p => p - (p - shape.Centroid).Unit * 0.7)) - 2 * Share(edge.Select(p => p + (p - shape.Centroid).Unit * 1));
+    }
+
+    private static string Word(string roof) => roof switch { "flat" => "flat", "shed" => "one slope", _ => "ridged" };
 
     private enum Pairing { None, Single, Several }
 

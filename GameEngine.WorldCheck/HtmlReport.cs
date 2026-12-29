@@ -80,6 +80,9 @@ public static class HtmlReport
         h.Append("<h2>Evidence used</h2><div class=card><table><tr><th>Layer<th>Theme<th>Role<th>Date<th>Accuracy<th>Roads covered<th>Used to build<th>Licence</tr>");
         foreach (var l in r.Layers) h.Append($"<tr><td>{E(l.Id)}<td>{E(l.Theme)}<td>{l.Role}<td>{E(l.Date)}<td class=n>{N(l.AccuracyM)} m<td class=n>{l.Coverage:0%}<td>{E(l.UsedToBuild)}<td>{E(l.Licence)}</tr>");
         h.Append("</table></div>");
+        if (r.Facts.Length > 0) h.Append("<h2>Published totals beside the package</h2><p class=soft>The published numbers may cover another area, so these are for a reader to weigh.</p><div class=card><ul>").Append(string.Concat(r.Facts.Select(n => $"<li>{E(n)}</li>"))).Append("</ul></div>");
+        var noted = r.Layers.Where(l => l.Note is not null).ToArray();
+        if (noted.Length > 0) h.Append("<h2>Limits of the evidence</h2><div class=card><ul>").Append(string.Concat(noted.Select(l => $"<li><b>{E(l.Id)}</b>: {E(l.Note!)}</li>"))).Append("</ul></div>");
         if (r.Notes.Length > 0) h.Append("<h2>Notes</h2><div class=card><ul>").Append(string.Concat(r.Notes.Take(60).Select(n => $"<li>{E(n)}</li>"))).Append("</ul></div>");
         h.Append("<h2>Kinds of cause</h2><div class=card><ul>").Append(string.Concat(Causes.Values.Select(c => $"<li>{c}</li>"))).Append("</ul></div></main></html>");
         File.WriteAllText(path, h.ToString());

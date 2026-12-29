@@ -10,13 +10,28 @@ public sealed class RoadCheck : IWorldCheck
     public IEnumerable<Measurement> Run(CheckContext c)
     {
         var others = c.Others("roads").Select(l => (Layer: l, Net: new RoadNet(l), Shift: c.Shift(l))).ToArray();
-        var ends = c.Net.Junctions.Select(j => (j.Point, Radius: j.Roads.Max(i => double.IsFinite(c.Net.Roads[i].Width) ? c.Net.Roads[i].Width : 6) / 2 + 9)).ToArray();
-        var endIndex = new SpatialIndex(ends.Select(e => Box.Around(e.Point, e.Radius)));
-        bool Open(Station s) => !endIndex.Query(Box.Around(s.Point, 0.1)).Any(i => (ends[i].Point - s.Point).Length < ends[i].Radius);
-
-        var results = c.Net.Roads.AsParallel().AsOrdered().SelectMany(road => Pieces(c, road).SelectMany(p => Measure(c, road, p.Id, p.Stations, others, Open))).ToList();
+        var isOpen = Open(c);
+        var results = c.Net.Roads.AsParallel().AsOrdered().SelectMany(road => Pieces(c, road).SelectMany(p => Measure(c, road, p.Id, p.Stations, others, isOpen))).ToList();
         results.AddRange(Missing(c, others));
         return results;
+    }
+
+    // The stretch of road behind a finding, for its picture.
+    public static List<Station> StretchOf(CheckContext c, string subject)
+    {
+        if (!subject.StartsWith("road:", StringComparison.Ordinal) || !int.TryParse(subject[5..].Split('/', '#')[0], out int index)) return [];
+        var isOpen = Open(c);
+        return c.Net.Roads.FirstOrDefault(r => r.Index == index) is { } road ? [.. Pieces(c, road).Where(p => p.Id == subject).SelectMany(p => p.Stations).Where(s => isOpen(road, s))] : [];
+    }
+
+    // Away from junctions and from roads that run into or beside this one, where nobody can say which edge belongs to which.
+    private static Func<Road, Station, bool> Open(CheckContext c)
+    {
+        static double Half(Road r) => (double.IsFinite(r.Width) ? r.Width : 6) / 2;
+        var ends = c.Net.Junctions.Select(j => (j.Point, Radius: j.Roads.Max(i => Half(c.Net.Roads[i])) + 9)).ToArray();
+        var index = new SpatialIndex(ends.Select(e => Box.Around(e.Point, e.Radius)));
+        return (road, s) => !index.Query(Box.Around(s.Point, 0.1)).Any(i => (ends[i].Point - s.Point).Length < ends[i].Radius)
+            && (c.Net.Nearest(s.Point, 14, r => r.Index != road.Index) is not { } b || b.Distance > Half(road) + Half(b.Road) + 1.5);
     }
 
     private static IEnumerable<(string Id, List<Station> Stations)> Pieces(CheckContext c, Road road)
@@ -28,7 +43,7 @@ public sealed class RoadCheck : IWorldCheck
             yield return ($"road:{road.Index}/{g.Key}", [.. g]);
     }
 
-    private static List<Measurement> Measure(CheckContext c, Road road, string id, List<Station> stations, (Layer Layer, RoadNet Net, P2 Shift)[] others, Func<Station, bool> isOpen)
+    private static List<Measurement> Measure(CheckContext c, Road road, string id, List<Station> stations, (Layer Layer, RoadNet Net, P2 Shift)[] others, Func<Road, Station, bool> isOpen)
     {
         var results = new List<Measurement>();
         double length = stations.Count * 5;
@@ -39,7 +54,7 @@ public sealed class RoadCheck : IWorldCheck
         };
         void Keep(Measurement m) { if (m.Readings.Count > 1) results.Add(m); }
 
-        var open = stations.Where(isOpen).ToList();
+        var open = stations.Where(s => isOpen(road, s)).ToList();
         var presence = New("presence", 0.5, "").Add(c.FromPackage("roads", 1));
         var offset = New("offset", 1.5).Add(c.FromPackage("roads", 0));
         var surface = New("surface", 0.5, "", 0.3).Add(c.FromPackage("roads", 0, 0.05, text: road.Feature.Text("surface") is { Length: > 0 } s0 ? s0 : null));
@@ -51,7 +66,7 @@ public sealed class RoadCheck : IWorldCheck
             if (covered.Count < Math.Max(2, stations.Count / 2)) continue;
             var hits = covered.Select(s => (S: s, Hit: net.Nearest(s.Point + shift, 12, along: s.Direction))).Where(h => h.Hit is not null).ToArray();
             double matched = (double)hits.Length / covered.Count;
-            if (matched > 0.6 || matched < 0.3 && layer.Complete) presence.Add(c.Read(layer, "presence", matched > 0.5 ? 1 : 0, 0.2));
+            if (matched > 0.6 || matched < 0.3 && layer.Complete()) presence.Add(c.Read(layer, "presence", matched > 0.5 ? 1 : 0, 0.2));
             if (matched < 0.5) continue;
             var laterals = hits.Select(h => (h.Hit!.Value.Point - shift - h.S.Point).Dot(h.S.Direction.Right)).ToArray();
             double sigma = c.IsSource(layer) ? 0.3 : layer.Accuracy;
@@ -100,7 +115,8 @@ public sealed class RoadCheck : IWorldCheck
                 // Much wider smooth ground is a car park or a field beside the road, not the road.
                 if (bed.Edges.Width > road.Width + 5.5) continue;
                 (bed.Kerbed ? width : platform).Add(c.Read(layer, "width", bed.Edges.Width, bed.Edges.Sigma));
-                offset.Add(c.Read(layer, "position", bed.Edges.Offset, bed.CentreSigma));
+                double lawn = Math.Max(0, bed.Edges.Width - road.Width - 0.5) / 2;
+                offset.Add(c.Read(layer, "position", bed.Edges.Offset, Math.Sqrt(bed.CentreSigma * bed.CentreSigma + lawn * lawn)));
             }
             Keep(platform);
         }

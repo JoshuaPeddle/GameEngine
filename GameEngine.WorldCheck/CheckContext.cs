@@ -83,8 +83,10 @@ public sealed class CheckContext
     public CheckContext(LayerSet package, LayerSet? sources, IEnumerable<LayerSet> references, CheckOptions options)
     {
         (Package, Sources, Options) = (package, sources ?? new LayerSet(), options);
+        references = [.. references];
         References = [.. references.SelectMany(r => r.Layers)];
         _sources = [.. Sources.Layers];
+        Facts = [.. references.SelectMany(r => r.Facts)];
         Net = new RoadNet(package.First("roads"));
         _buildingFeatures = [.. package.First("buildings")?.Features ?? []];
         _buildings = new SpatialIndex(_buildingFeatures.Select(b => b.Bounds));
@@ -99,6 +101,7 @@ public sealed class CheckContext
     public LayerSet Sources { get; }
     public IReadOnlyList<Layer> References { get; }
     public CheckOptions Options { get; }
+    public IReadOnlyList<Fact> Facts { get; }
     public RoadNet Net { get; }
     public Box Area { get; }
     public IReadOnlyList<Layer> Terrain { get; }
@@ -120,7 +123,7 @@ public sealed class CheckContext
     {
         var (from, to) = layer.Years(feature);
         bool independent = Independent(layer, quantity);
-        return new Reading(IsSource(layer) && layer.Built(quantity) ? Stage.Source : Stage.Evidence, layer.Id, x, sigma, y, text, independent, from, to, layer.Accuracy);
+        return new Reading(IsSource(layer) && layer.Built(quantity) ? Stage.Source : Stage.Evidence, layer.Id, x, sigma, y, text, independent, from, to, layer.Accuracy, layer.Raster is not null);
     }
 
     public Reading FromPackage(string theme, double x, double sigma = 0, double y = 0, string? text = null)

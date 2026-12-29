@@ -78,7 +78,7 @@ public static class Alignment
                 for (double x = -span; x <= span; x += step)
                     if (centre + new P2(x, y) is var d && Contrast(d) is var c && c > top + 1e-9) (top, at) = (c, d);
         }
-        if (top < 0.45 || Math.Abs(at.X) >= reach || Math.Abs(at.Y) >= reach) return null;
+        if (top < 0.3 || Math.Abs(at.X) >= reach || Math.Abs(at.Y) >= reach) return null;
         double drop = Statistics.Median([top - Contrast(at + new P2(1, 0)), top - Contrast(at + new P2(-1, 0)), top - Contrast(at + new P2(0, 1)), top - Contrast(at + new P2(0, -1))]);
         return drop < 0.04 ? null : (at, Math.Clamp(0.05 / drop, 0.3, 2));
     }

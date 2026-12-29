@@ -183,7 +183,7 @@ public sealed class Pictures(CheckContext c)
     private (string, Action<SKCanvas>)? RoadSection(Finding f, P2 at)
     {
         if (f.Theme != "roads" || f.Quantity is "presence" or "surface" || c.Others("terrain").FirstOrDefault(l => l.Raster?.Spacing <= 1 && l.Covers(at)) is not { } layer || c.Net.Nearest(at, 2) is not { } hit) return null;
-        var stations = Lines.Stations(hit.Road.Line, 5).Where(s => (s.Point - at).Length < 60).ToList();
+        var stations = Checks.RoadCheck.StretchOf(c, f.Subject);
         if (stations.Count < 8) return null;
         var profile = Enumerable.Range(0, 69).Select(i => -17 + i * 0.5).Select(o => (O: o, Z: Statistics.Median(stations.Select(s => layer.Raster!.Sample(s.Point + s.Direction.Right * o) - layer.Raster.Sample(s.Point))))).ToArray();
         var bed = Measuring.Profiles.Bed(stations, layer.Raster!);

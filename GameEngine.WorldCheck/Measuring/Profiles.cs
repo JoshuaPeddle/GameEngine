@@ -91,12 +91,12 @@ public static class Profiles
         var parts = new[] { stations.Take(stations.Count / 2).ToArray(), stations.Skip(stations.Count / 2).ToArray() }.Select(h => Band(h, ground)).ToArray();
         if (parts.Any(p => p is null)) return null;
         double centre = parts.Max(p => Math.Abs(p!.Value.Edges.Offset - all.Edges.Offset)), width = parts.Max(p => Math.Abs(p!.Value.Edges.Width - all.Edges.Width));
-        return centre > 1.2 || width > 2 ? null : new RoadBed(all.Edges with { Sigma = Math.Sqrt(0.25 + width * width / 2) }, all.Kerbed && parts.All(p => p!.Value.Kerbed), Math.Sqrt(0.16 + centre * centre / 2));
+        return centre > 1.2 || width > 2 ? null : new RoadBed(all.Edges with { Sigma = Math.Sqrt(0.5 + width * width / 2) }, all.Kerbed && parts.All(p => p!.Value.Kerbed), Math.Sqrt(0.16 + centre * centre / 2));
     }
 
     private static (Edges Edges, bool Kerbed)? Band(IReadOnlyList<Station> stations, Raster ground)
     {
-        const double Step = 0.5, Half = 17, Rough = 0.02;
+        const double Step = 0.5, Half = 17, Rough = 0.015;
         int n = (int)(2 * Half / Step) + 1;
         double O(int i) => -Half + i * Step;
         var lines = stations.Select(s => Enumerable.Range(0, n).Select(i => ground.Sample(s.Point + s.Direction.Right * O(i))).ToArray()).Where(z => z.All(double.IsFinite)).ToArray();
@@ -114,18 +114,40 @@ public static class Profiles
                 for (double shift = -2; shift <= 2; shift++)
                 {
                     double peak = middle + shift;
-                    var rows = Enumerable.Range(l, r - l + 1).Select(i => new[] { 1, O(i), Math.Abs(O(i) - peak) }).ToArray();
-                    if (Statistics.LeastSquares(rows, profile[l..(r + 1)]) is not { } k || k[2] > 0.004 || k[2] < -0.06 || Math.Abs(k[1]) > 0.06) continue;
-                    double cost = Rough * Rough * (n - rows.Length) + Math.Abs(shift) * 1e-5;
-                    for (int i = 0; i < rows.Length && cost < best; i++) cost += Math.Pow(profile[l + i] - k[0] - k[1] * rows[i][1] - k[2] * rows[i][2], 2);
-                    if (cost < best) (best, at) = (cost, (l, r, k, peak));
+                    if (Crowned(profile, l, r, peak, Step, Half) is not { } k || k.C > 0.004 || k.C < -0.06 || Math.Abs(k.B) > 0.06) continue;
+                    double cost = Rough * Rough * (n - (r - l + 1)) + Math.Abs(shift) * 1e-5;
+                    for (int i = l; i <= r && cost < best; i++) cost += Math.Pow(profile[i] - k.A - k.B * O(i) - k.C * Math.Abs(O(i) - peak), 2);
+                    if (cost < best) (best, at) = (cost, (l, r, [k.A, k.B, k.C], peak));
                 }
             }
         if (at.K is null) return null;
         double Beyond(int i) => i < 0 || i >= n ? 0 : profile[i] - at.K[0] - at.K[1] * O(i) - at.K[2] * Math.Abs(O(i) - at.Peak);
         double left = Beyond(at.L - 3), right = Beyond(at.R + 3);
         if (Math.Abs(left) < 0.05 || Math.Abs(right) < 0.05) return null;
-        return (new Edges(-O(at.L) + Step / 2, O(at.R) + Step / 2, 0.5, lines.Length), left > 0 && right > 0);
+        if (left < 0 || right < 0) return (new Edges(-O(at.L) + Step / 2, O(at.R) + Step / 2, 0.5, lines.Length), false);
+        // With kerbs the pavement ends in the gutter, the lowest point near each edge; the lawn behind it often carries on the slope.
+        int l0 = at.L, r0 = at.R;
+        double Tilted(int i) => profile[i] - at.K[1] * O(i);
+        for (int i = Math.Max(0, at.L - 1); i <= at.L + 6; i++) if (Tilted(i) < Tilted(l0)) l0 = i;
+        for (int i = Math.Min(n - 1, at.R + 1); i >= at.R - 6; i--) if (Tilted(i) < Tilted(r0)) r0 = i;
+        return O(r0) - O(l0) < 4.5 ? null : (new Edges(-O(l0) + Step / 2, O(r0) + Step / 2, 0.5, lines.Length), true);
+    }
+
+    // Least squares for level, tilt and crown over one stretch of the profile.
+    private static (double A, double B, double C)? Crowned(double[] z, int l, int r, double peak, double step, double half)
+    {
+        double n = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0, v = 0, xv = 0, yv = 0;
+        for (int i = l; i <= r; i++)
+        {
+            double o = i * step - half, c = Math.Abs(o - peak), h = z[i];
+            (n, x, y, xx, xy, yy, v, xv, yv) = (n + 1, x + o, y + c, xx + o * o, xy + o * c, yy + c * c, v + h, xv + o * h, yv + c * h);
+        }
+        (double mx, double my, double mv) = (x / n, y / n, v / n);
+        (xx, xy, yy, xv, yv) = (xx - n * mx * mx, xy - n * mx * my, yy - n * my * my, xv - n * mx * mv, yv - n * my * mv);
+        double d = xx * yy - xy * xy;
+        if (Math.Abs(d) < 1e-9) return null;
+        double b = (xv * yy - yv * xy) / d, k = (yv * xx - xv * xy) / d;
+        return (mv - b * mx - k * my, b, k);
     }
 }
 

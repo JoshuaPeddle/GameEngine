@@ -46,6 +46,10 @@ public sealed class JunctionCheck : IWorldCheck
                 if (x * x + y * y <= Radius * Radius && paved(centre + new P2(x, y))) n++;
         const int Around = 280;
         var ring = Enumerable.Range(0, Around).Select(i => paved(centre + P2.FromBearing(i * 360.0 / Around) * (Radius - 1))).ToArray();
+        // Lanes with a strip of less than three metres between them belong to one arm.
+        for (int i = 0; i < Around; i++)
+            if (ring[i] && Enumerable.Range(2, 5).FirstOrDefault(k => ring[(i + k) % Around]) is > 0 and var next)
+                for (int k = 1; k < next; k++) ring[(i + k) % Around] = true;
         int arms = 0, run = 0, start = Array.IndexOf(ring, false);
         if (start < 0) return (n * Step * Step, 1);
         for (int k = 1; k <= Around; k++)

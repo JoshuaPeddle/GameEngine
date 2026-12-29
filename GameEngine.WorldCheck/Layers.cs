@@ -47,6 +47,8 @@ public sealed class LayerInfo
     public string? OriginFamily { get; set; }
     public JsonElement UsedToBuild { get; set; }
     public bool Complete { get; set; } = true;
+    public double CompleteAboveM2 { get; set; }
+    public string? Note { get; set; }
     public double[][][]? Coverage { get; set; }
     public string? Format { get; set; }
     public int Width { get; set; }
@@ -84,7 +86,7 @@ public sealed class Layer
     public SpatialIndex Index => _index ??= new SpatialIndex(Features.Select(f => f.Bounds));
     public string Family => Info.OriginFamily ?? Id;
     public double Accuracy => Info.AccuracyM;
-    public bool Complete => Info.Complete;
+    public bool Complete(double size = double.MaxValue) => Info.Complete && size >= Info.CompleteAboveM2;
 
     public bool Built(string quantity) => _usedForAll || _used?.Contains(quantity) == true;
     public bool Covers(P2 p) => (_coverage is null || _coverage.Any(c => c.Contains(p))) && (Raster is null || Raster.Bounds.Contains(p));
@@ -106,11 +108,21 @@ public sealed class Layer
     }
 }
 
+public sealed class Fact
+{
+    public string Theme { get; set; } = "";
+    public string What { get; set; } = "";
+    public JsonElement Value { get; set; }
+    public string Unit { get; set; } = "";
+    public string Source { get; set; } = "";
+}
+
 public sealed class LayerSet
 {
     public string Name { get; init; } = "";
     public string Projection { get; init; } = "";
     public IReadOnlyList<Layer> Layers { get; init; } = [];
+    public IReadOnlyList<Fact> Facts { get; init; } = [];
 
     public IEnumerable<Layer> Of(string theme) => Layers.Where(l => l.Theme == theme);
     public Layer? First(string theme) => Of(theme).FirstOrDefault();
@@ -121,7 +133,7 @@ public sealed class LayerSet
         var file = JsonSerializer.Deserialize<SetFile>(File.ReadAllBytes(path), Json.Options) ?? throw new InvalidDataException($"{path} is empty.");
         if (file.Format != "world-check-layers") throw new InvalidDataException($"{path}: format is \"{file.Format}\", expected \"world-check-layers\".");
         if (file.Version != 1) throw new InvalidDataException($"{path}: version {file.Version} is not supported, only 1 is.");
-        return new LayerSet { Name = file.Name, Projection = file.Projection, Layers = [.. file.Layers.AsParallel().AsOrdered().Select(i => LoadLayer(folder, i))] };
+        return new LayerSet { Name = file.Name, Projection = file.Projection, Facts = file.Facts, Layers = [.. file.Layers.AsParallel().AsOrdered().Select(i => LoadLayer(folder, i))] };
     }
 
     private static Layer LoadLayer(string folder, LayerInfo info)
@@ -144,6 +156,7 @@ public sealed class LayerSet
         public string Name { get; set; } = "";
         public string Projection { get; set; } = "";
         public LayerInfo[] Layers { get; set; } = [];
+        public Fact[] Facts { get; set; } = [];
     }
 }
 

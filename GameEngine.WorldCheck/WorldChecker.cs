@@ -35,7 +35,7 @@ public sealed class CheckConfig
 public static class WorldChecker
 {
     public static IReadOnlyList<IWorldCheck> Checks { get; } =
-        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6)];
+        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WireCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6), new SeamCheck(), new SurfaceCheck()];
 
     public static void Capture(string[] command, string requests, string output)
     {

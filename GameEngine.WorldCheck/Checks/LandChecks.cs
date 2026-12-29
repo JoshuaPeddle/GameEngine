@@ -64,6 +64,41 @@ public sealed class TreeCheck : IWorldCheck
     }
 }
 
+// Overhead wires are the classic false tree: high points in a thin, straight, continuous line.
+public sealed class WireCheck : IWorldCheck
+{
+    public string Theme => "wires";
+
+    public IEnumerable<Measurement> Run(CheckContext c)
+    {
+        if (c.Package.First("trees") is not { } trees || trees.Features.Count == 0) return [];
+        var surface = c.Others("surface_height").FirstOrDefault(l => l.Raster?.Spacing <= 1.5);
+        if (surface is null) return [];
+        return trees.Features.Where(t => t.Polygon is null && c.Area.Contains(t.Point) && surface.Covers(t.Point)).GroupBy(t => ((int)Math.Floor(t.Point.X / 80), (int)Math.Floor(t.Point.Y / 80))).OrderBy(g => g.Key).AsParallel().AsOrdered().Select(g =>
+        {
+            var wires = g.Where(t => IsWire(c, surface, t.Point)).ToArray();
+            var at = wires.Length > 0 ? wires[wires.Length / 2].Point : g.First().Point;
+            var subject = c.Place(new Subject { Theme = "trees", Kind = "single trees", Name = "trees", Id = $"wires:{g.Key.Item1},{g.Key.Item2}", Position = at, Extent = 8, Along = wires.Length * 8 });
+            return new Measurement { Subject = subject, Quantity = "wires", Unit = "trees", Tolerance = 2.5, VisiblePerUnit = 0.8, Weight = g.Count() }.Add(c.FromPackage("trees", wires.Length)).Add(c.Read(surface, "class", 0, 1));
+        }).ToList();
+    }
+
+    public static bool IsWire(CheckContext c, Layer surface, P2 p)
+    {
+        double Z(P2 q) => surface.Raster!.Sample(q);
+        double ground = c.Ground(p), top = Z(p) - ground;
+        if (top < 3) return false;
+        for (int a = 0; a < 180; a += 15)
+        {
+            var along = P2.FromBearing(a);
+            if (Math.Max(Z(p + along.Right * 2.5), Z(p - along.Right * 2.5)) - ground > 0.45 * top) continue;
+            var line = Enumerable.Range(-8, 17).Where(k => Math.Abs(k) > 1).Select(k => Z(p + along * k) - ground).ToArray();
+            if (line.Count(z => z > 0.6 * top) >= 13) return true;
+        }
+        return false;
+    }
+}
+
 public sealed class WaterCheck : IWorldCheck
 {
     public string Theme => "water";
@@ -82,7 +117,7 @@ public sealed class WaterCheck : IWorldCheck
             foreach (var layer in others.Where(l => l.Covers(f.Centre)))
             {
                 var twins = layer.Index.Query(f.Bounds).Select(i => layer.Features[i]).Where(o => o.Polygon is { } p && Mask.Overlap(p, f.Polygon) > 0.2 * Math.Min(p.Area, f.Polygon.Area)).ToArray();
-                if (twins.Length > 0 || layer.Complete) presence.Add(c.Read(layer, "presence", twins.Length > 0 ? 1 : 0, 0.2));
+                if (twins.Length > 0 || layer.Complete(f.Polygon.Area)) presence.Add(c.Read(layer, "presence", twins.Length > 0 ? 1 : 0, 0.2));
                 if (twins.Length == 1) size.Add(c.Read(layer, "size", twins[0].Polygon!.Area, 0.04 * f.Polygon.Area));
             }
             var seen = c.Tops.Where(t => t.Bounds.Overlaps(f.Bounds)).ToArray();
@@ -151,7 +186,7 @@ public sealed class PointCheck(string theme, double reach, double tolerance) : I
             foreach (var layer in others.Where(l => l.Covers(f.Point)))
             {
                 var near = layer.Index.Query(Box.Around(f.Point, reach)).Select(i => layer.Features[i]).Where(o => (o.Point - f.Point).Length <= reach).OrderBy(o => (o.Point - f.Point).Length).FirstOrDefault();
-                if (near is not null || layer.Complete) presence.Add(c.Read(layer, "presence", near is null ? 0 : 1, 0.2));
+                if (near is not null || layer.Complete()) presence.Add(c.Read(layer, "presence", near is null ? 0 : 1, 0.2));
                 if (near is null) continue;
                 position.Add(c.Read(layer, "position", near.Point.X - f.Point.X, layer.Accuracy, near.Point.Y - f.Point.Y));
                 height.Add(c.Read(layer, "height", near.Number("height"), layer.Info.HeightAccuracyM));

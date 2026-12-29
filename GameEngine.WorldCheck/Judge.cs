@@ -39,6 +39,8 @@ public static class Judge
         if (against.Length == 0) return found;
         var supporting = independent.Where(i => i.Layer != against[0].Layer && m.Confidence(package, i) < 0.5).ToArray();
         var best = against[0];
+        // A height or picture layer saw the place itself; a map is somebody's reading of a picture.
+        if (!best.Direct && m.Readings.FirstOrDefault(r => r.Direct && r.Stage != Stage.Package && r.Layer != best.Layer && m.Confidence(package, r) < 0.5 && (m.Quantity == "presence" || r.Sigma < 1.3 * best.Sigma)) is not null) return found;
         double sure = m.Confidence(package, best) * (supporting.Length == 0 ? 1 : 0.5) * (against.Length > 1 ? 1 : 0.95);
         bool dataAlreadyBlamed = processed > Sure && origin is not null && m.Confidence(origin, best) < 0.5;
         if (dataAlreadyBlamed) return found;
@@ -96,6 +98,9 @@ public static class Judge
         "size" => error > 0 ? "too large" : "too small",
         "height" or "eave" or "roof_rise" or "level" => error > 0 ? "too high" : "too low",
         "cover" => error > 0 ? "too much" : "too little",
+        "lined_up" => "lined up",
+        "wires" => "really wires",
+        "dark_joints" => "dark joints",
         _ => "wrong " + m.Quantity.Replace('_', ' ')
     };
 
@@ -118,6 +123,9 @@ public static class Judge
             "presence" => problem == "extra" ? $"{thing}: {stage} in the game, absent in {real.Layer}" : $"{thing}: in {real.Layer}, not {stage} in the game",
             _ when game.Text is not null => $"{thing}: {m.Quantity.Replace('_', ' ')} {stage} as {game.Text}, {real.Layer} shows {real.Text}",
             "position" or "offset" => $"{thing}: {stage} {by} away from {real.Layer}",
+            "lined_up" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} {thing} stand on one straight line along the map grid where {real.X:0.#} would be usual"),
+            "wires" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} trees stand where {real.Layer} shows an overhead wire"),
+            "dark_joints" => string.Create(CultureInfo.InvariantCulture, $"{thing}: {game.X:0} dark stripes across the drawn road"),
             "ridge" or "rotation" => $"{thing}: {m.Quantity} turned by {by} against {real.Layer}",
             _ => $"{thing}: {m.Quantity.Replace('_', ' ')} {stage} {problem} by {by} ({Show(m, game)}, {real.Layer} {Show(m, real)})"
         };
@@ -145,7 +153,7 @@ public static class Judge
             string id = $"{k.Theme}.{k.Quantity}.{k.Kind}.{k.Problem}.{k.Cause}.{k.Evidence}".ToLowerInvariant().Replace(' ', '-');
             foreach (var f in g) f.Pattern = id;
             string size = g.First().Unit.Length == 0 || k.Quantity == "presence" ? "" : string.Create(CultureInfo.InvariantCulture, $", typically by {Math.Abs(Statistics.Median(errors)):0.0#} {g.First().Unit}");
-            string words = k.Quantity is "presence" ? k.Problem : k.Problem.StartsWith("wrong", StringComparison.Ordinal) ? k.Problem : $"{k.Quantity.Replace('_', ' ')} {k.Problem}";
+            string words = k.Quantity is "presence" or "wires" or "lined_up" or "dark_joints" ? k.Problem : k.Problem.StartsWith("wrong", StringComparison.Ordinal) ? k.Problem : $"{k.Quantity.Replace('_', ' ')} {k.Problem}";
             patterns.Add(new Pattern
             {
                 Id = id, Theme = k.Theme, Quantity = k.Quantity, Kind = k.Kind, Problem = k.Problem, Cause = k.Cause, Evidence = k.Evidence, Wrong = wrong, Measured = measured, Unit = g.First().Unit,
