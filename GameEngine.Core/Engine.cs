@@ -176,6 +176,9 @@ namespace GameEngine.Core
         /// Called by the UI/render thread to get a consistent view of entity state.
         /// The returned buffer stays valid until this method is called again or the snapshot is
         /// released, at which point it is recycled — so one reader thread per engine is assumed.
+        /// With a second reader, painting through the engine's own RenderSystem stays safe but a
+        /// frame can mix two moments or miss sprites. A reader that paints any other way must be
+        /// the only one.
         /// The lock is only held long enough to swap references (nanoseconds).
         public RenderSnapshot GetRenderSnapshot()
         {
@@ -686,12 +689,18 @@ namespace GameEngine.Core
             return unused;
         }
 
-        private static void DisposeAll(List<Assets>? unused)
+        // Done between draws, because more than one reader may be painting: whoever is mid-paint
+        // finishes first, and a paint that starts afterwards leaves out what is gone. Without a
+        // render system the engine is disposed and can no longer draw.
+        private void DisposeAll(List<Assets>? unused)
         {
             if (unused == null)
                 return;
-            foreach (var assets in unused)
-                assets.Dispose();
+
+            if (Systems.TryGet<RenderSystem>() is { } renderSystem)
+                renderSystem.DisposeBetweenDraws(unused);
+            else
+                unused.ForEach(assets => assets.Dispose());
         }
 
         internal Assets LoadAssets(string manifestPath)

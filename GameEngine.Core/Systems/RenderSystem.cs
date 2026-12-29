@@ -426,8 +426,8 @@ namespace GameEngine.Core.Systems
             if (scale.X == 0 || scale.Y == 0)
                 return false;
 
-            // A game can keep an animation after its assets were released. Skia would read freed
-            // memory and take the process down, so the sprite is left out instead.
+            // A game can keep an animation after its assets were released. Skia does not check for
+            // that and takes the process down, so the sprite is left out instead.
             if (anim.Texture.Handle == IntPtr.Zero)
                 return false;
 
@@ -578,6 +578,15 @@ namespace GameEngine.Core.Systems
         {
             options.VirtualWidth = width;
             options.VirtualHeight = height;
+        }
+
+        internal void DisposeBetweenDraws(List<Assets> unused)
+        {
+            lock (_drawLock)
+            {
+                foreach (var assets in unused)
+                    assets.Dispose();
+            }
         }
 
         public void Dispose()

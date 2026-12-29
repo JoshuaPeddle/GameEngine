@@ -483,6 +483,32 @@ public class SceneAuthoringTests
     }
 
     [Test]
+    public void ASecondReaderCannotReleaseTexturesWhileTheFirstIsPainting()
+    {
+        using var engine = Running(Drawing(), new OneTexture());
+        var held = engine.GetRenderSnapshot();
+        var texture = held.Entries[0].Animation!.Value.Texture;
+        engine.ChangeScene(Drawing());
+        Settle(engine);
+        Task? second = null;
+        bool aliveWhilePainting = false;
+        engine.RenderOptions.DrawStats = (in RenderFrameStats _, ReadOnlySpan<double> _) =>
+        {
+            second = Task.Run(engine.GetRenderSnapshot);
+            second.Wait(100);
+            aliveWhilePainting = texture.Handle != IntPtr.Zero;
+        };
+
+        Paint(engine, held);
+        engine.RenderOptions.DrawStats = null;
+        second!.Wait();
+
+        Assert.That(aliveWhilePainting, Is.True);
+        Assert.That(texture.Handle, Is.EqualTo(IntPtr.Zero));
+        Assert.That(() => Paint(engine, held), Throws.Nothing);
+    }
+
+    [Test]
     public void ASceneBeingUnloadedCannotChooseWhatComesNext()
     {
         int unwanted = 0;
