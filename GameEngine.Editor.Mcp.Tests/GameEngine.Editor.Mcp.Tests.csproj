@@ -19,6 +19,7 @@
     <PackageReference Include="NUnit3TestAdapter" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\GameEngine.Editor.Cli\GameEngine.Editor.Cli.csproj" />
     <ProjectReference Include="..\GameEngine.Editor.Mcp\GameEngine.Editor.Mcp.csproj" />
     <ProjectReference Include="..\GameEngine.Editor.Operations\GameEngine.Editor.Operations.csproj" />
   </ItemGroup>

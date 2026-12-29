@@ -36,7 +36,7 @@ internal sealed class RunOperations(EditorSession session)
         [Description("Level to show without a scene, like levels/level1.json.")] string? level = null,
         [Description("Steps to run straight away.")] PlayStep[]? steps = null,
         [Description("Set on the scene's 'public int Seed { get; set; }' before it starts, for repeatable randomness.")] int? seed = null,
-        [Description("A recording made by play_save to run again instead, as a path in the project, or 'last' for the most recent game played in this project.")] string? recording = null,
+        [Description("A recording made by play_save to run again instead, as a path in the project, or 'last' for the most recent game played in this project. Any steps given are played after it.")] string? recording = null,
         [Description("Simulated ticks per second, 10 to 240. Defaults to 60.")] int? tickRate = null,
         [Description("Width of a level shown on its own. Defaults to the start scene's.")] int? width = null,
         [Description("Height of a level shown on its own. Defaults to the start scene's.")] int? height = null,
@@ -58,7 +58,7 @@ internal sealed class RunOperations(EditorSession session)
                 TickRate = tickRate ?? 60,
                 Steps = steps ?? []
             }
-            : Recorded(project, recording, scene ?? level ?? (object?)steps ?? seed ?? tickRate ?? width ?? height);
+            : Recorded(project, recording, scene ?? level ?? (object?)seed ?? tickRate ?? width ?? height, steps ?? []);
 
         return session.Jobs.RunAsync("Starting the game", project.State.Jobs, waitSeconds, async (progress, stop) =>
         {
@@ -201,14 +201,17 @@ internal sealed class RunOperations(EditorSession session)
             [.. response.Images.Select(image => new OperationImage($"Tick {image.Tick}", image.Png, "image/png"))]);
     }
 
-    private static PlayRecording Recorded(OpenProject project, string recording, object? alsoGiven)
+    private static PlayRecording Recorded(OpenProject project, string recording, object? alsoGiven, PlayStep[] steps)
     {
         if (alsoGiven != null)
-            throw new OperationException("A recording already says what to play. Leave out scene, level, steps, seed, tickRate, width and height.");
+            throw new OperationException("A recording already says what to play. Leave out scene, level, seed, tickRate, width and height.");
 
-        return recording == "last"
+        var recorded = recording == "last"
             ? project.Player.ReadLastRecording()
             : GamePlayer.ParseRecording(File.ReadAllText(FileOperations.Existing(project, recording)));
+
+        // With more to play, it is no longer expected to end where the recording did.
+        return steps.Length == 0 ? recorded : recorded with { Steps = [.. recorded.Steps, .. steps], StateHash = null };
     }
 
     // Levels are found beside the built game, where the project's own folder is not part of the path.

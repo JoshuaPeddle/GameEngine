@@ -12,6 +12,8 @@ public sealed class EditorServer : IAsyncDisposable
 {
     private static readonly Lazy<Task<string>> Packages = new(PackEngineAsync);
 
+    public static Task<string> PackagesAsync() => Packages.Value;
+
     private readonly McpClient _client;
 
     private EditorServer(McpClient client) => _client = client;
