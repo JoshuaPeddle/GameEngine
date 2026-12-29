@@ -1,0 +1,108 @@
+using GameEngine.Editor.Graph.Extraction;
+using GameEngine.Editor.Graph.Model;
+using SkiaSharp;
+
+namespace GameEngine.Editor.Graph.Layout;
+
+// Draws a state machine left to right from where the game starts. Steps forward run between
+// the columns, steps back loop underneath.
+internal static class StateMap
+{
+    private const float ColumnGap = 270;
+    private const float RowGap = 46;
+
+    public static GraphView Build(StateMachine machine)
+    {
+        var view = new GraphView { Title = machine.Name };
+        var moves = machine.Transitions.Where(t => t.From != null).ToList();
+        var used = machine.States.Where(s => s == machine.Initial || machine.Transitions.Any(t => t.From == s || t.To == s)).ToList();
+        var level = Levels(machine, moves, used);
+        var title = new GraphNode { Id = "machine:" + machine.Name, Style = NodeStyle.Note, Title = machine.Name, Subtitle = "What moves the game from one stage to the next" };
+        GraphMetrics.Measure(title, 0, 0);
+        view.Nodes.Add(title);
+
+        var nodes = new Dictionary<string, GraphNode>();
+        float x = 0, top = title.Bounds.Bottom + 34;
+        var jumps = machine.Transitions.Where(t => t.From == null).ToLookup(t => t.To);
+        foreach (var group in used.GroupBy(s => level[s]).OrderBy(g => g.Key))
+        {
+            float y = top, widest = 0;
+            foreach (var state in group)
+            {
+                var node = new GraphNode
+                {
+                    Id = $"state:{machine.Name}:{state}", Style = NodeStyle.State, Title = state, Subtitle = state == machine.Initial ? "starts here" : null,
+                    Rows = jumps[state].DistinctBy(t => (t.Trigger, t.Condition)).Take(4)
+                        .Select(t => new GraphRow { Kind = RowKind.If, Lead = "from any stage", Text = Text(t), Source = t.Source, Site = t.Site }).ToList()
+                };
+                GraphMetrics.Measure(node, x, y, node.Rows.Count > 0 ? 260 : 160);
+                nodes[state] = node;
+                view.Nodes.Add(node);
+                y = node.Bounds.Bottom + RowGap;
+                widest = Math.Max(widest, node.Bounds.Width);
+            }
+            x += widest + ColumnGap;
+        }
+
+        int back = 0;
+        var outgoing = new Dictionary<string, int>();
+        float floor = nodes.Values.Max(n => n.Bounds.Bottom);
+        foreach (var pair in moves.GroupBy(t => (From: t.From!, t.To)))
+        {
+            var start = nodes[pair.Key.From].Bounds;
+            var end = nodes[pair.Key.To].Bounds;
+            SKPoint a, b, at;
+            float bow = 0;
+            if (end.Left > start.Right)
+            {
+                int slot = outgoing[pair.Key.From] = outgoing.GetValueOrDefault(pair.Key.From) + 1;
+                a = new SKPoint(start.Right, start.Top + 12 + slot * 9);
+                b = new SKPoint(end.Left, end.MidY);
+                at = new SKPoint(end.Left - ColumnGap + 40, end.MidY - 6);
+            }
+            else
+            {
+                a = new SKPoint(start.MidX + 14, start.Bottom);
+                b = new SKPoint(end.MidX - 14, end.Bottom);
+                bow = floor - Math.Max(a.Y, b.Y) + 48 + back++ * 44;
+                at = new SKPoint(Math.Min(a.X, b.X) + 30, Math.Max(a.Y, b.Y) + bow - 6);
+            }
+            view.Wires.Add(new GraphWire
+            {
+                From = nodes[pair.Key.From].Id, To = nodes[pair.Key.To].Id, Style = WireStyle.Transition, Start = a, End = b, Bow = bow,
+                Label = Label(pair.ToList()), LabelAt = at, Source = pair.First().Source, Site = pair.First().Site
+            });
+        }
+        if (back > 0) view.Frames.Add(new GraphFrame { Title = "", Depth = -1, Bounds = new SKRect(0, floor, 1, floor + 60 + back * 44) });
+        return view;
+    }
+
+    private static Dictionary<string, int> Levels(StateMachine machine, List<StateTransition> transitions, List<string> used)
+    {
+        var level = new Dictionary<string, int>();
+        var queue = new Queue<string>();
+        if (machine.Initial != null) { level[machine.Initial] = 0; queue.Enqueue(machine.Initial); }
+        while (queue.TryDequeue(out var state))
+            foreach (var next in transitions.Where(t => t.From == state).Select(t => t.To))
+                if (level.TryAdd(next, level[state] + 1)) queue.Enqueue(next);
+        int beyond = level.Count == 0 ? 0 : level.Values.Max() + 1;
+        foreach (var state in used) level.TryAdd(state, beyond);
+        return level;
+    }
+
+    private static string Text(StateTransition t) => t.Condition == null ? t.Trigger : $"{t.Trigger}, if {Words.Clip(t.Condition, 90)}";
+
+    private static List<string> Label(List<StateTransition> transitions)
+    {
+        var lines = new List<string>();
+        foreach (var group in transitions.GroupBy(t => t.Condition).Take(3))
+        {
+            var triggers = group.Select(t => t.Trigger).Distinct().ToList();
+            string trigger = triggers.Count > 1 && triggers.All(t => t.EndsWith(" pressed", StringComparison.Ordinal))
+                ? Words.List(triggers.Select(t => t[..^8]).ToList()) + " pressed" : Words.List(triggers.Take(3).ToList());
+            string text = group.Key == null ? trigger : trigger == "Every frame" ? "When " + group.Key : $"{trigger}, if {group.Key}";
+            lines.AddRange(GraphMetrics.Wrap(text, GraphMetrics.SmallFont, ColumnGap - 60));
+        }
+        return lines;
+    }
+}

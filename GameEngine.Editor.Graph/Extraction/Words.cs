@@ -1,0 +1,43 @@
+using System.Text;
+
+namespace GameEngine.Editor.Graph.Extraction;
+
+internal static class Words
+{
+    public static string Split(string identifier)
+    {
+        identifier = identifier.Trim('_', '@');
+        var text = new StringBuilder(identifier.Length + 8);
+        for (int i = 0; i < identifier.Length; i++)
+        {
+            char c = identifier[i];
+            bool starts = i > 0 && char.IsUpper(c)
+                && (!char.IsUpper(identifier[i - 1]) || i + 1 < identifier.Length && char.IsLower(identifier[i + 1]));
+            if (starts || c == '_') text.Append(' ');
+            if (c != '_') text.Append(c);
+        }
+        return text.ToString();
+    }
+
+    public static string Lower(string identifier) => string.Join(' ', Split(identifier).Split(' ',
+        StringSplitOptions.RemoveEmptyEntries).Select(w => w.Length > 1 && w.All(c => char.IsUpper(c) || char.IsDigit(c))
+            ? w : w.ToLowerInvariant()));
+
+    public static string Sentence(string text) =>
+        text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    public static string Title(string identifier) => Sentence(Lower(identifier));
+
+    public static string Clip(string text, int length) =>
+        text.Length <= length ? text : text[..(length - 1)].TrimEnd(' ', ',', '(') + "…";
+
+    public static string ComponentName(string typeName) =>
+        Lower(typeName.Length > 1 && typeName[0] == 'C' && char.IsUpper(typeName[1]) ? typeName[1..] : typeName);
+
+    public static string List(IReadOnlyList<string> items, string last = "or") => items.Count switch
+    {
+        0 => "",
+        1 => items[0],
+        _ => string.Join(", ", items.Take(items.Count - 1)) + $" {last} " + items[^1]
+    };
+}
