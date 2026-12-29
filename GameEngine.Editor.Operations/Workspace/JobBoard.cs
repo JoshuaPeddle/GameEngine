@@ -91,6 +91,12 @@ public sealed class JobBoard : IAsyncDisposable
             : Task.FromResult(FromEarlierSession(id, resultFolder));
     }
 
+    public void WhenFinished(string id, Action<Task<OperationResult>> then)
+    {
+        if (_jobs.TryGetValue(id, out var job))
+            _ = job.Work.ContinueWith(then, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
     public OperationResult Cancel(string id)
     {
         if (!_jobs.TryGetValue(id, out var job))
