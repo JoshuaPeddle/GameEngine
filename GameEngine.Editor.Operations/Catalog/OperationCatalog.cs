@@ -129,6 +129,7 @@ public static class OperationCatalog
             new ProjectOperations(session),
             new FileOperations(session),
             new LevelOperations(session),
+            new AssetOperations(session),
             new RunOperations(session),
             new ReleaseOperations(session),
             new HistoryOperations(session)
