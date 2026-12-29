@@ -30,7 +30,7 @@ public static class Doctor
         var workloads = await WorkloadsAsync(cancellation);
         checks.Add(Workload(workloads, "wasm-tools", "browser packages", required: false));
         checks.Add(Workload(workloads, "android", "Android packages", required: true));
-        checks.Add(await JavaAsync(cancellation));
+        checks.Add(Java());
         checks.Add(AndroidSdk());
         checks.Add(Workload(workloads, "ios", "iOS packages", required: true));
         checks.Add(await XcodeAsync(cancellation));
@@ -175,24 +175,10 @@ public static class Doctor
                     ? "iOS builds need a Mac. Use one in CI, such as a macos-latest runner."
                     : $"Run 'dotnet workload install {workload}'.");
 
-    private static async Task<DoctorCheck> JavaAsync(CancellationToken cancellation)
-    {
-        const string use = "Android packages";
-        const string fix = "Install JDK 21, for example Microsoft OpenJDK, and set JAVA_HOME to it.";
-        var home = Environment.GetEnvironmentVariable("JAVA_HOME");
-        var program = string.IsNullOrEmpty(home) ? "java" : Path.Combine(home, "bin", "java");
-        try
-        {
-            var outcome = await ProcessRunner.RunAsync(program, ["-version"], Path.GetTempPath(), Quick, cancellation);
-            return outcome.ExitCode == 0
-                ? new DoctorCheck("java", true, outcome.Output.FirstOrDefault() ?? "Found.", use)
-                : new DoctorCheck("java", false, "No Java runtime is installed.", use, fix);
-        }
-        catch (OperationException)
-        {
-            return new DoctorCheck("java", false, "Not found.", use, fix);
-        }
-    }
+    private static DoctorCheck Java() => JavaKit.Find() is { } kit
+        ? new DoctorCheck("java", true, $"JDK {kit.Version} at {kit.Folder}.", "Android packages")
+        : new DoctorCheck("java", false, "No JDK from 17 to 21 was found.", "Android packages",
+            "Install JDK 21, for example Microsoft OpenJDK. If it is somewhere unusual, set JAVA_HOME to it.");
 
     public static string? AndroidSdkFolder()
     {

@@ -166,7 +166,7 @@ performance figures, the engine reference and the machine check.
 
 | | What it needs | What was tested |
 |---|---|---|
-| 1. Locked-down sandbox | `mcp.Dockerfile` builds an image whose package cache is already filled. No display, GPU or network after that. | TESTED_SANDBOX |
+| 1. Locked-down sandbox | `mcp.Dockerfile` builds an image whose package cache is already filled. No display, GPU or network after that. | All 81 tests of `GameEngine.Editor.Mcp.Tests` in that image with `--network none`, on x64 Linux: a new game made, built, played, screenshotted and tested. CI repeats it on every pull request. |
 | 2. Cloud machine, several agents | One server per agent. Sessions share nothing but files: separate build output, a lock for each project's build and one for its files. | The end-to-end tests run on Linux in CI. Two servers playing and writing to one project at once is one of them. |
 | 3. Local, with the editor open | Open the same project in the editor. | The editor's tests run a real session beside an open project, including conflicts both ways. The window was watched offscreen while a client worked. |
 | 4. No display, perhaps a phone | Nothing more. Screenshots come back in the conversation, and `history` says what was done in plain sentences. | The same end-to-end tests, which never open a window. Following from a phone depends on the client and was not tested. |
