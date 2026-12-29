@@ -58,6 +58,10 @@ public sealed class EditorSession : IAsyncDisposable
         if (!Directory.Exists(folder))
             throw new OperationException($"There is no project '{name}'. Projects here: {GameProject.ListNames(Projects)}.");
 
+        // The job's files belong to the project that would be closed under it.
+        if (_current != null && Jobs.Running is { } job)
+            throw new OperationException($"Job {job.Id} ({job.Title}) is still running in the open project. Wait for it with job_wait, or stop it with job_cancel.");
+
         var opened = new OpenProject(folder, Options.StateFolder, Id);
         if (_current != null)
             await _current.DisposeAsync();

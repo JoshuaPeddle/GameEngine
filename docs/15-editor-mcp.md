@@ -214,11 +214,20 @@ performance figures, the engine reference and the machine check.
 | 4. No display, perhaps a phone | Nothing more. Screenshots come back in the conversation, and `history` says what was done in plain sentences. | The same end-to-end tests, which never open a window. Following from a phone depends on the client and was not tested. |
 | 5. Computer use | Controls have accessible names. | A test checks the names in the level editor. An agent driving the window by screen was not tested. |
 
+The server is written to run on Windows, and nothing has been tested there.
+
 If a sandbox also forbids sockets on 127.0.0.1, `tests_run` cannot work, because `dotnet test`
 talks to its own test process over one; `doctor` reports that. Everything else uses pipes.
 
 A build this machine cannot do is refused with the reason and what to do instead. For iOS on
 Linux that is the publish workflow every new project has, on a macOS runner.
+
+## Next: slow scripts
+
+The engine is gaining reports that name slow or allocating scene code. They belong in the state
+that `play_start` and `play_step` return, next to `performance`, as their documented JSON. The
+worker runs whatever engine the game references, so it has to ask for them in a way that an older
+engine can answer with nothing.
 
 ## Publishing, as designed
 
