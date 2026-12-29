@@ -210,7 +210,7 @@ made with it.
 
 ## Proposals
 
-Ranked by value for effort. None of these is implemented.
+Ranked by value for effort. None of these was implemented with this review.
 
 | # | Proposal | Effort | Compatibility |
 |---|---|---|---|
@@ -220,7 +220,7 @@ Ranked by value for effort. None of these is implemented.
 | 4 | **Rename `CMovement.Speed` to `Acceleration`.** Keep `Speed` as an obsolete alias, and accept both in level files for a release. | Medium | Breaks when the alias goes; touches the level schema and saved levels |
 | 5 | **Make `AddAction` throw on a key that has another action**, as `MapKeys` does. | Small | Breaks a game that relies on the second call being ignored |
 | 6 | **Dispatch input in the order it was bound (GE-212).** Two actions pressed in one frame run in the order of a hash table today. | Small | Can change what happens when two keys land in one frame |
-| 7 | **A Roslyn analyzer in the Core package** for the traps above: a misspelled tag or asset, `if (active)` under `oneShot`, `Active = true`. | Medium | None |
+| 7 | **A Roslyn analyzer in the Core package** for the traps above: a misspelled tag or asset, `if (active)` under `oneShot`, `Active = true`. Done: see [20-analyzer.md](20-analyzer.md). | Medium | None |
 | 8 | **Convert the remaining demos**, so an agent copying from them copies the short form. | Medium | None |
 
 ## Decided against

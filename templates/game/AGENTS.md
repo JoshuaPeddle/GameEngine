@@ -73,6 +73,14 @@ vocabulary. Property names are case-insensitive.
 - A scene that throws stops the engine instead of throwing out of `Tick`. `SceneHarness` fails
   the test when that happens.
 
+## Compiler warnings from the engine
+
+`GAME001` to `GAME007` point at mistakes that compile: a misspelled asset or tag, a `oneShot`
+callback that runs twice, reviving a destroyed entity, and loading or searching everything in every
+frame. They fail this build, because warnings are errors here. The message says what to write
+instead. Each is explained at
+https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md
+
 ## Conventions
 
 - **No comments in code.** Names and structure carry the meaning; anything that needs
