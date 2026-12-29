@@ -435,6 +435,99 @@ public class SceneAuthoringTests
         Assert.That(current.Handle, Is.Not.EqualTo(IntPtr.Zero));
     }
 
+    private static void Paint(Engine engine, RenderSnapshot snapshot)
+    {
+        using var surface = SKSurface.Create(new SKImageInfo(16, 16));
+        engine.Systems.Get<RenderSystem>().DrawEntitiesToCanvas(surface.Canvas, snapshot);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ASceneThatKeptItsAssetsIsToldWhenTheyAreGone(bool scaled)
+    {
+        Assets? kept = null;
+        var scene = new ScriptedScene(scene =>
+        {
+            kept ??= scene.Manifest();
+            var player = scaled ? kept.GetAnimation("Player", Doubled) : kept.GetAnimation("Player");
+            scene.World.CreateEntity("player").With(new CTransform(Vec2.Zero)).With(new CAnimation(player));
+        });
+        using var engine = Running(scene, new OneTexture());
+
+        engine.ChangeScene(scene);
+        engine.Tick(0.01);
+
+        Assert.That(engine.Fault?.Operation, Is.EqualTo("scene initialization"));
+        Assert.That(engine.Fault?.Exception, Is.InstanceOf<ObjectDisposedException>());
+        Assert.That(engine.Fault?.Exception.Message, Does.Contain("LoadAssets"));
+        Paint(engine, engine.GetRenderSnapshot());
+    }
+
+    [Test]
+    public void AnAnimationWhoseTextureIsGoneIsNotDrawn()
+    {
+        Animation? kept = null;
+        var scene = new ScriptedScene(scene =>
+        {
+            kept ??= scene.Manifest().GetAnimation("Player");
+            scene.World.CreateEntity("player").With(new CTransform(Vec2.Zero)).With(new CAnimation(kept));
+        });
+        using var engine = Running(scene, new OneTexture());
+        engine.ChangeScene(scene);
+        Settle(engine);
+        Settle(engine);
+
+        var snapshot = engine.GetRenderSnapshot();
+        Assert.That(snapshot.Entries[0].Animation!.Value.Texture.Handle, Is.EqualTo(IntPtr.Zero));
+        Assert.That(() => Paint(engine, snapshot), Throws.Nothing);
+    }
+
+    [Test]
+    public void ASecondReaderCannotReleaseTexturesWhileTheFirstIsPainting()
+    {
+        using var engine = Running(Drawing(), new OneTexture());
+        var held = engine.GetRenderSnapshot();
+        var texture = held.Entries[0].Animation!.Value.Texture;
+        engine.ChangeScene(Drawing());
+        Settle(engine);
+        Task? second = null;
+        bool aliveWhilePainting = false;
+        engine.RenderOptions.DrawStats = (in RenderFrameStats _, ReadOnlySpan<double> _) =>
+        {
+            second = Task.Run(engine.GetRenderSnapshot);
+            second.Wait(100);
+            aliveWhilePainting = texture.Handle != IntPtr.Zero;
+        };
+
+        Paint(engine, held);
+        engine.RenderOptions.DrawStats = null;
+        second!.Wait();
+
+        Assert.That(aliveWhilePainting, Is.True);
+        Assert.That(texture.Handle, Is.EqualTo(IntPtr.Zero));
+        Assert.That(() => Paint(engine, held), Throws.Nothing);
+    }
+
+    [Test]
+    public void ASceneBeingUnloadedCannotChooseWhatComesNext()
+    {
+        int unwanted = 0;
+        var leaving = new ScriptedScene { OnUnload = scene => scene.GoTo(new ScriptedScene(_ => unwanted++)) };
+        var next = new ScriptedScene();
+        var engine = Running(leaving);
+        engine.ChangeScene(next);
+        Settle(engine);
+        Settle(engine);
+        Assert.That((unwanted, next.Unloads), Is.EqualTo((0, 0)));
+
+        next.OnUnload = scene => scene.GoTo(new ScriptedScene());
+        var faults = new List<EngineFault>();
+        engine.FaultAction = faults.Add;
+        engine.Dispose();
+        Assert.That(next.Unloads, Is.EqualTo(1));
+        Assert.That(faults, Is.Empty);
+    }
+
     private sealed class OneTexture : IAssetSource
     {
         public int TextureReads { get; private set; }

@@ -16,6 +16,12 @@ namespace GameEngine.Core
 
         private readonly IAssetSource source;
         private bool disposed;
+        private bool retired;
+
+        // Set by an engine that is finished with these but is waiting for the last snapshot that
+        // draws them. A scene that held on to them must hear about it now, while it is loading,
+        // and not when its textures vanish a frame later.
+        internal void Retire() => retired = true;
 
         public Assets(string manifestPath, IAssetSource source)
         {
@@ -58,13 +64,14 @@ namespace GameEngine.Core
         // its own: without this, every scene reload leaked one per scaled entity.
         public Animation GetAnimation(string name, Vec2 scaleSize)
         {
+            var source = GetAnimation(name);
             var key = $"{name}@{scaleSize.X}x{scaleSize.Y}";
 
             if (!scaledAnimations.TryGetValue(key, out var scaled))
             {
                 var stats = ScriptStats.Current;
                 var began = stats?.Begin() ?? default;
-                scaled = GetAnimation(name).AsScaledAnimation(scaleSize);
+                scaled = source.AsScaledAnimation(scaleSize);
                 stats?.End(began, ScriptOperation.AssetDecode, name, count: 0);
                 scaledAnimations[key] = scaled;
             }
@@ -78,7 +85,7 @@ namespace GameEngine.Core
         }
 
         private T Find<T>(Dictionary<string, T> assets, string name, string kind) =>
-            disposed
+            retired || disposed
                 ? throw new ObjectDisposedException(nameof(Assets),
                     $"Cannot find the {kind} '{name}': these assets have been released. An engine releases what "
                     + "LoadAssets returned when a host replaces the scene or disposes the engine, so call "

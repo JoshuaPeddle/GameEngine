@@ -177,6 +177,9 @@ namespace GameEngine.Core
         /// Called by the UI/render thread to get a consistent view of entity state.
         /// The returned buffer stays valid until this method is called again or the snapshot is
         /// released, at which point it is recycled — so one reader thread per engine is assumed.
+        /// A second reader painting through the engine's own RenderSystem never meets a released
+        /// texture, but its buffer can be refilled while it paints. A reader that paints any other
+        /// way must be the only one.
         /// The lock is only held long enough to swap references (nanoseconds).
         public RenderSnapshot GetRenderSnapshot()
         {
@@ -306,6 +309,7 @@ namespace GameEngine.Core
         private Scene? _pendingScene;
         private bool _pendingFreshAssets;
         private bool _sceneInitialized;
+        private volatile bool _leavingScene;
 
         // The engine owns what LoadAssets returns. A set the game has finished with waits here
         // until every snapshot that could draw its textures has been replaced and released.
@@ -668,7 +672,7 @@ namespace GameEngine.Core
         // granting it would throw the player out of the scene they have moved on to.
         internal void ContinueWith(Scene scene, Scene from)
         {
-            if (ReferenceEquals(Volatile.Read(ref currentScene), from))
+            if (!_leavingScene && ReferenceEquals(Volatile.Read(ref currentScene), from))
                 ContinueWith(scene);
         }
 
@@ -689,7 +693,10 @@ namespace GameEngine.Core
             lock (_snapshotLock)
             {
                 foreach (var assets in _sharedAssets.Values)
+                {
+                    assets.Retire();
                     _retiredAssets.Add((assets, _publishedSnapshots));
+                }
             }
 
             _sharedAssets.Clear();
@@ -716,12 +723,18 @@ namespace GameEngine.Core
             return unused;
         }
 
-        private static void DisposeAll(List<Assets>? unused)
+        // Done between draws, because more than one reader may be painting: whoever is mid-paint
+        // finishes first, and a paint that starts afterwards leaves out what is gone. Without a
+        // render system the engine is disposed and can no longer draw.
+        private void DisposeAll(List<Assets>? unused)
         {
             if (unused == null)
                 return;
-            foreach (var assets in unused)
-                assets.Dispose();
+
+            if (Systems.TryGet<RenderSystem>() is { } renderSystem)
+                renderSystem.DisposeBetweenDraws(unused);
+            else
+                unused.ForEach(assets => assets.Dispose());
         }
 
         internal Assets LoadAssets(string manifestPath)
@@ -741,6 +754,7 @@ namespace GameEngine.Core
         // and Fault is cleared when the next scene starts.
         private void UnloadCurrentScene()
         {
+            _leavingScene = true;
             if (!_sceneInitialized || currentScene is not { } leaving)
                 return;
 
@@ -759,6 +773,7 @@ namespace GameEngine.Core
             Volatile.Write(ref _fault, null);
             UpdateHostServices();
             Volatile.Write(ref currentScene, scene);
+            _leavingScene = false;
             scene.Engine = this;
 
             // Assets are not touched here — they belong to whoever created them, and a snapshot
