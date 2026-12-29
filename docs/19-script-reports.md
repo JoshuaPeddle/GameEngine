@@ -71,7 +71,7 @@ SceneVoidSiege asked for too much in one frame.
 - **There is no profiler here.** .NET gives a program no cheap way to time methods it did not mark,
   so a slow method that asks nothing of the engine shows up as time in its scope, and the message
   says to add `Measure()`. Doing that to each method `Update` calls finds it in one more run.
-  `Measure()` costs a few nanoseconds while stats are off, so it can stay.
+  `Measure()` only tests for null while stats are off, so it can stay.
 - **The method is the direct caller.** The compiler passes its name and line to the query. A helper
   that wraps the query is named instead of the method that called the helper, and code in a lambda
   is named after the method it was written in, with the lambda's line.
@@ -153,20 +153,23 @@ What game code asked for. Lookups and allocations by the engine's own systems ar
 
 Apple M4, .NET 10, 120 Hz step, other work running on the machine at a low level.
 
-**Off**, against the commit before it, `--scripting`, median of three alternated runs. No demo frame
-moved by more than the spread between runs.
+**Off**, against the commit before it, `--scripting`, median of five alternated runs with the
+lowest and highest in brackets:
 
 | Workload | Before | After |
 |---|---:|---:|
-| 3,000 component lookups | 4.69 us (4.48 to 4.83) | 4.90 us (4.80 to 4.92) |
-| Cached query, two components | 5.0 ns | 4.8 ns |
+| 3,000 component lookups | 4.72 us (4.57 to 4.84) | 4.82 us (4.80 to 4.89) |
+| Cached query, two components | 5.0 ns (4.8 to 5.0) | 5.0 ns (5.0 to 5.1) |
 | Cached query, tag | 5.2 ns | 5.2 ns |
-| Engine.Tick, 1,000 bodies | 87.4 us (86.0 to 90.7) | 88.7 us (88.1 to 93.0) |
-| Pong frame | 811.7 ns | 808.7 ns |
-| Emberbrook frame | 101.6 us (100.5 to 103.9) | 103.9 us (103.0 to 105.5) |
-| Void Siege combat frame | 22.4 us (22.2 to 22.8) | 23.0 us (22.9 to 23.1) |
+| Engine.Tick, 1,000 bodies | 88.9 us (87.9 to 89.4) | 88.2 us (87.2 to 89.3) |
+| Engine.Tick, 1,000 bodies, 8 spawn per frame | 115.1 us (113.9 to 115.4) | 115.2 us (113.4 to 117.4) |
+| Pong frame | 815 ns (812 to 823) | 809 ns (802 to 812) |
+| Side scroller frame | 14.3 us (14.3 to 14.7) | 14.2 us (14.1 to 14.5) |
+| Emberbrook frame | 100.7 us (99.8 to 104.5) | 101.1 us (98.6 to 103.9) |
+| Void Siege combat frame | 22.3 us (21.8 to 22.8) | 22.8 us (22.7 to 25.4) |
 
-The one cost that may be real is a test on each component lookup, at most 0.07 ns.
+Every row is within the spread between runs. A lookup gains one test of a static flag, about
+0.03 ns.
 
 **On**, `--script-stats`, the same scene with and without stats taking turns in one process, middle
 of three runs:
@@ -183,7 +186,7 @@ Once a scene has settled, measuring a frame allocates nothing except the enumera
 
 ## What it found here
 
-`--script-stats --describe` plays every demo. Eighteen stay within the budget and are reported in
+`--script-stats --describe` plays every demo. Nineteen of twenty stay within the budget and are reported in
 two lines. The report found:
 
 - `SceneBasic` runs over it because its 3,001 boxes pile up: 142,763 pairs and 9,600 contacts a
