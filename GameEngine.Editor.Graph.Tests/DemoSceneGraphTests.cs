@@ -67,6 +67,14 @@ public class DemoSceneGraphTests
         }
     }
 
+    [TestCaseSource(nameof(Scenes))]
+    public void NoKeyIsNamedForMoreThanTheTwoThatCanShareIt(string name)
+    {
+        var titles = Sources.Demo.Extract(name).Logic.Events.Where(e => e.Kind == TriggerKind.Key).Select(e => e.Title).ToList();
+
+        Assert.That(titles.Where(t => t.Split(" / ").Length > 2 || t.StartsWith('"')), Is.Empty);
+    }
+
     [Test]
     public void VoidSiegePhasesMatchTheGameAsWritten()
     {

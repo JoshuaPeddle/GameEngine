@@ -492,9 +492,11 @@ public sealed class SceneLogicExtractor
     {
         "+" when moves && subject.EndsWith(" position", StringComparison.Ordinal) => $"Move {subject[..^" position".Length]} by {amount}",
         "+" or "-" when plain => $"{subject} {sign}{amount}",
+        "+" when amount.Contains(" if ", StringComparison.Ordinal) => $"{subject}: add {amount}",
         "+" => $"Add {amount} to {subject}",
         "-" => $"Take {amount} from {subject}",
         "*" => $"{subject} × {amount}",
+        "|" => $"{subject} = yes if {amount}",
         _ => $"{subject} {sign} {amount}"
     };
 
@@ -610,9 +612,11 @@ public sealed class SceneLogicExtractor
         if (call == null) return name;
         var given = Binding.Match(method, call.ArgumentList)
             .Where(a => !IsPlumbing(a.Parameter.Type) && a.Parameter.Type.TypeKind != TypeKind.Delegate
-                && !(a.Expression is IdentifierNameSyntax id && id.Identifier.Text is "dt" or "deltaSeconds" or "delta"))
+                && a.Expression is not DeclarationExpressionSyntax && !(a.Expression is IdentifierNameSyntax id && id.Identifier.Text is "dt" or "deltaSeconds" or "delta"))
             .Select(a => a.Expression.IsKind(SyntaxKind.TrueLiteralExpression) ? Words.Lower(a.Parameter.Name)
-                : a.Expression.IsKind(SyntaxKind.FalseLiteralExpression) ? "" : text.Describe(a.Expression, scope))
+                : a.Expression.IsKind(SyntaxKind.FalseLiteralExpression) ? ""
+                : a.Parameter.Type.SpecialType == SpecialType.System_String && text.Describe(a.Expression, scope).Trim('"') is { Length: > 28 } sentence ? $"\"{Words.Clip(sentence, 28)}\""
+                : text.Describe(a.Expression, scope))
             .Where(t => t.Length > 0).ToList();
         var shown = given.Where(t => t.Length <= 30).Take(3).ToList();
         if (shown.Count < given.Count) shown.Add("…");
@@ -737,7 +741,8 @@ public sealed class SceneLogicExtractor
 
     private string ActionName(ExpressionSyntax value, Binding scope)
     {
-        var (argument, _) = code.Resolve(value, scope);
+        var (argument, symbol) = code.Resolve(value, scope);
+        if (symbol is ILocalSymbol local && ExpressionText.Initializer(local) is { } built) return ActionName(built, argument.Scope);
         return code.Constant(argument.Expression) as string ?? text.Describe(argument.Expression, argument.Scope);
     }
 

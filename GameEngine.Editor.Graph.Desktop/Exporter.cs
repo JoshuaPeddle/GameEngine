@@ -1,6 +1,8 @@
 using GameEngine.Core;
 using GameEngine.Core.Systems;
+using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Layout;
+using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Rendering;
 using GameEngine.Editor.Graph.Runtime;
 using SkiaSharp;
@@ -16,9 +18,19 @@ internal static class Exporter
 
     public static async Task<int> RunAsync(string[] args)
     {
+        try { return await ExportAsync(args); }
+        catch (Exception problem) when (problem is ArgumentException or FormatException or IOException or InvalidOperationException)
+        {
+            Console.Error.WriteLine(problem.Message);
+            return 1;
+        }
+    }
+
+    private static async Task<int> ExportAsync(string[] args)
+    {
         string? folder = Value("--export"), path = Value("--project");
         if (folder == null || path == null) { Console.Error.WriteLine(Usage); return 2; }
-        Directory.CreateDirectory(folder);
+        folder = Directory.CreateDirectory(folder).FullName;
         var project = await LogicProject.OpenAsync(path);
         var scenes = Value("--scene") is { } only ? only.Split(',') : project.Scenes.Select(s => s.Name).ToArray();
         var options = new ViewOptions { ShowLooks = args.Contains("--looks"), ShowCode = args.Contains("--code"), ExpandDepth = int.Parse(Value("--expand") ?? "0") };
@@ -40,12 +52,12 @@ internal static class Exporter
             if (Value("--play") is { } seconds)
             {
                 using var trace = LogicTrace.Compile(project.Compilation, extracted);
-                Play(trace, project.Folder, double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture), Value("--hold"));
+                var stages = Play(trace, logic, project.Folder, double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture), Value("--hold"));
                 var counts = trace.Counts.ToArray();
-                state = new PaintState { Count = site => counts[site], Heat = site => counts[site] > 0 ? 0.35f : 0 };
+                state = new PaintState { Count = site => counts[site], Heat = site => counts[site] > 0 ? 0.35f : 0, Current = stages };
             }
             using var bitmap = GraphPainter.ToBitmap(graph, scale, state);
-            string file = Path.Combine(folder, $"{name}-{string.Concat(view.Split(Path.GetInvalidFileNameChars())).Replace(' ', '-').ToLowerInvariant()}.png");
+            string file = Path.Combine(folder, $"{name}-{string.Concat(view.Split(Path.GetInvalidFileNameChars())).Replace(' ', '-').ToLowerInvariant()}{(state.Count == null ? "" : "-played")}.png");
             using (var stream = File.Create(file)) bitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
             Console.WriteLine($"{file}  {bitmap.Width}x{bitmap.Height}  {logic.Events.Count} events, {logic.Methods.Count} behaviours, {logic.StepCount} steps, {logic.Machines.Count} state machines");
         }
@@ -54,12 +66,12 @@ internal static class Exporter
         string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
     }
 
-    private static void Play(LogicTrace trace, string content, double seconds, string? keys)
+    private static IReadOnlySet<string> Play(LogicTrace trace, SceneLogic logic, string content, double seconds, string? keys)
     {
-        Directory.SetCurrentDirectory(content);
-        using var engine = new Engine(audioEnabled: false);
+        using var engine = new Engine(audioEnabled: false, assetSource: GamePreview.Content(content));
         engine.SizeChanged(1280, 800);
-        engine.ChangeScene(trace.CreateScene());
+        var scene = trace.CreateScene();
+        engine.ChangeScene(scene);
         engine.Tick(1 / 60.0);
         engine.NotifyFirstPresent();
         var input = engine.Systems.Get<InputSystem>();
@@ -70,5 +82,6 @@ internal static class Exporter
             engine.Tick(1 / 60.0);
             if (engine.Fault is { } fault) throw new InvalidOperationException($"{fault}");
         }
+        return new StageReader(scene, logic).Current();
     }
 }

@@ -221,7 +221,7 @@ public sealed class LogicPanel : UserControl
         if (project == null || scene == null) return;
         try
         {
-            Preview.Play(LogicTrace.Compile(project.Compilation, scene), project.Folder);
+            Preview.Play(LogicTrace.Compile(project.Compilation, scene), scene.Logic, project.Folder);
         }
         catch (InvalidOperationException problem) { status.Text = problem.Message; return; }
         play.Content = "Stop";
@@ -239,14 +239,14 @@ public sealed class LogicPanel : UserControl
         Preview.Dispose();
         play.Content = "Play and trace";
         previewFrame.IsVisible = false;
-        Canvas.State = Canvas.State with { Heat = null, Count = null };
+        Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
     }
 
     public void Step(double seconds)
     {
         Preview.Step(seconds);
         if (Preview.Heat is not { } heat) return;
-        Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count };
+        Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = Preview.Stages?.Current() };
         if (Preview.Problem is { } problem) { status.Text = problem; clock.Stop(); }
     }
 

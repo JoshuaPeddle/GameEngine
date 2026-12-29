@@ -130,6 +130,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
                 _ => SyntaxKind.None
             };
         bool equal = kind == SyntaxKind.EqualsExpression, unequal = kind == SyntaxKind.NotEqualsExpression;
+        if (IsNull(b.Right) && (equal || unequal) && Describe(b.Left, scope) == "it") return equal ? "it is missing" : "it exists";
         if (IsNull(b.Right) && (equal || unequal))
             return equal ? "no " + Describe(b.Left, scope) : "there is a " + Describe(b.Left, scope);
         if (equal && Chance(b, scope) is { } chance) return chance;
@@ -436,7 +437,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         if (IsComponentLookup(call, out var owner)) return Describe(owner, scope);
         var method = code.Symbol(call) as IMethodSymbol;
         string name = method?.Name ?? Raw(call.Expression);
-        var arguments = call.ArgumentList.Arguments.Select(a => a.Expression).ToList();
+        var arguments = call.ArgumentList.Arguments.Where(a => a.Expression is not DeclarationExpressionSyntax).Select(a => a.Expression).ToList();
         string First() => arguments.Count > 0 ? Describe(arguments[0], scope) : "";
         if (method?.ContainingType?.Name == "Math")
             return name switch
@@ -457,6 +458,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
             case "Normalize": return "direction of " + on;
             case "Length" or "LengthSquared" or "Count" when arguments.Count == 0: return (name == "Count" ? "number of " : "length of ") + on;
             case "Count": return "how many " + on + " match";
+            case "Any" or "All" or "Count" when arguments is [LambdaExpressionSyntax { ExpressionBody: { } test } each] && Only(each) is { } item:
+                return $"{(name == "Any" ? "any of" : name == "All" ? "all of" : "number of")} {on} where {Condition(test, scope.Name(item, "it"))}";
             case "Any" or "FirstOrDefault" or "First" or "Single" or "SingleOrDefault" or "Last" or "LastOrDefault":
                 return $"{(name == "Any" ? "any" : name.StartsWith("Last", StringComparison.Ordinal) ? "last" : "first")} {on}";
             case "Where" or "ToArray" or "ToList" or "Select" or "OrderBy" when receiver != null: return on;
@@ -477,6 +480,13 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         if (shown.Count == 1 && phrase.StartsWith("is ", StringComparison.Ordinal)) return $"{prefix}{shown[0]} {phrase}";
         return $"{prefix}{phrase} ({string.Join(", ", shown)})";
     }
+
+    private ISymbol? Only(LambdaExpressionSyntax lambda) => lambda switch
+    {
+        SimpleLambdaExpressionSyntax simple => code.Declared(simple.Parameter),
+        ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [var one] } => code.Declared(one),
+        _ => null
+    };
 
     private static bool EndsWithPreposition(string phrase) =>
         phrase.Split(' ')[^1] is "of" or "at" or "for" or "with" or "to" or "from" or "in" or "on" or "by";

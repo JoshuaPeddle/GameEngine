@@ -12,6 +12,9 @@ public sealed record PaintState
     // 0 to 1: how recently the code behind a site ran. Null when nothing is being traced.
     public Func<int, float>? Heat { get; init; }
     public Func<int, long>? Count { get; init; }
+
+    // The stages a running scene is in now.
+    public IReadOnlySet<string>? Current { get; init; }
 }
 
 // Draws a laid out graph on any Skia canvas, so the window and the exported image are the same
@@ -180,6 +183,7 @@ public static class GraphPainter
         var box = node.Bounds;
         float heat = node.Site >= 0 ? state.Heat?.Invoke(node.Site) ?? 0 : 0;
         foreach (var row in node.Rows) if (row.Site >= 0) heat = Math.Max(heat, state.Heat?.Invoke(row.Site) ?? 0);
+        if (state.Current?.Contains(node.Id) == true) heat = 1;
         bool chosen = node.Id == state.SelectedNode;
 
         if (heat > 0.02f)

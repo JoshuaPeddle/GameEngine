@@ -31,6 +31,28 @@ public class ExtractionTests
     }
 
     [Test]
+    public void KeysStayApartWhenAHelperBuildsTheActionName()
+    {
+        var logic = Sources.Scene("""
+            private int wave;
+            public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> reset)
+            {
+                Bind(input, GeKeys.A, () => wave++);
+                Bind(input, GeKeys.B, () => wave--);
+            }
+            private static void Bind(InputManager input, GeKeys key, Action run)
+            {
+                string name = "Probe" + key;
+                input.AddAction(key, name);
+                input.BindAction(name, held => { if (held) run(); });
+            }
+            """).Scene.Logic;
+
+        Assert.That(logic.Events.Where(e => e.Kind == TriggerKind.Key).Select(e => (e.Title, e.Body.Steps.Texts().Single())),
+            Is.EqualTo(new[] { ("A pressed", "Wave +1"), ("B pressed", "Wave -1") }));
+    }
+
+    [Test]
     public void AConditionTheCallerAlreadyDecidedIsLeftOut()
     {
         var logic = Sources.Scene("""

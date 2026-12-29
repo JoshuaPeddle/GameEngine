@@ -31,7 +31,7 @@ internal static class StateMap
             {
                 var node = new GraphNode
                 {
-                    Id = $"state:{machine.Name}:{state}", Style = NodeStyle.State, Title = state, Subtitle = state == machine.Initial ? "starts here" : null,
+                    Id = NodeId(machine, state), Style = NodeStyle.State, Title = state, Subtitle = state == machine.Initial ? "starts here" : null,
                     Rows = jumps[state].DistinctBy(t => (t.Trigger, t.Condition)).Take(4)
                         .Select(t => new GraphRow { Kind = RowKind.If, Lead = "from any stage", Text = Text(t), Source = t.Source, Site = t.Site }).ToList()
                 };
@@ -72,15 +72,20 @@ internal static class StateMap
                 deep += tall + 26;
                 at = new SKPoint(Math.Min(a.X, b.X) + 30, Math.Max(a.Y, b.Y) + bow - tall / 2);
             }
+            // One line of code can serve several moves; a count on it would not say which happened.
+            var lines = pair.Select(t => t.Site).ToHashSet();
+            bool own = !moves.Any(t => (t.From, t.To) != (pair.Key.From, pair.Key.To) && lines.Contains(t.Site));
             view.Wires.Add(new GraphWire
             {
                 From = nodes[pair.Key.From].Id, To = nodes[pair.Key.To].Id, Style = WireStyle.Transition, Start = a, End = b, Bow = bow, LeavesSideways = sideways,
-                Label = label, LabelAt = at, Source = pair.First().Source, Site = pair.First().Site
+                Label = label, LabelAt = at, Source = pair.First().Source, Site = own ? pair.First().Site : -1
             });
         }
         if (deep > 0) view.Frames.Add(new GraphFrame { Title = "", Depth = -1, Bounds = new SKRect(0, floor, 1, floor + 34 + deep) });
         return view;
     }
+
+    public static string NodeId(StateMachine machine, string state) => $"state:{machine.Name}:{state}";
 
     private static Dictionary<string, int> Levels(StateMachine machine, List<StateTransition> transitions, List<string> used)
     {

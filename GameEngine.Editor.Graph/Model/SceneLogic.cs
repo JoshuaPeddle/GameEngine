@@ -60,8 +60,10 @@ public sealed record LogicMethod(string Id, string Title, string Owner, LogicBlo
 public sealed record StateTransition(string? From, string To, string Trigger, string? Condition,
     SourceSpan Source, int Site);
 
+// `Holder` and `Member` name the variable, and `Values` its constants in the order of `States`,
+// so a running scene can be asked which stage it is in.
 public sealed record StateMachine(string Name, string? Initial, IReadOnlyList<string> States,
-    IReadOnlyList<StateTransition> Transitions);
+    IReadOnlyList<StateTransition> Transitions, string Holder, string Member, IReadOnlyList<long> Values);
 
 public sealed record SceneLogic(string Name, string FullName, SourceSpan Source, IReadOnlyList<LogicEvent> Events,
     IReadOnlyDictionary<string, LogicMethod> Methods, IReadOnlyList<StateMachine> Machines, int SiteCount)

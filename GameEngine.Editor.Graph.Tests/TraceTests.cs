@@ -86,6 +86,18 @@ public class TraceTests
         Assert.That(seen.Where(s => !known.Contains(s)), Is.Empty);
     }
 
+    [TestCase("SceneVoidSiege", "state:Phase:Ready")]
+    [TestCase("SceneVoidBastion", "state:Phase:Planning")]
+    public void ARunningSceneSaysWhichStageItIsIn(string name, string expected)
+    {
+        var extracted = Sources.Demo.Extract(name);
+        using var trace = LogicTrace.Compile(Sources.Demo.Compilation, extracted);
+        var scene = trace.CreateScene();
+        using var engine = Start(scene);
+
+        Assert.That(new StageReader(scene, extracted.Logic).Current(), Is.EqualTo(new[] { expected }));
+    }
+
     [Test]
     public void AStepLightsUpWhenItsCodeRunsAndOnlyThen()
     {

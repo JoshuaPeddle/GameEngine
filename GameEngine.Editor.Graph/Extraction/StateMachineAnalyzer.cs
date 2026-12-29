@@ -42,11 +42,13 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                 if (item.Kind == TriggerKind.Start) continue;
                 Walk(entry.Body, All, entry.Scope);
             }
-            if (found.Count == 0) continue;
+            // Set from anywhere to anything is a setting, not a sequence of stages.
+            if (found.All(f => f.Anywhere)) continue;
             var transitions = found
                 .Select(f => new StateTransition(f.Anywhere ? null : variable.Names[f.From], variable.Names[f.To], f.Trigger, f.Condition, span(f.Node), sites.GetValueOrDefault(f.Node, -1)))
                 .DistinctBy(t => (t.From, t.To, t.Trigger, t.Condition)).ToList();
-            machines.Add(new StateMachine(Words.Title(variable.Symbol.Name), variable.Initial is { } i ? variable.Names[i] : null, variable.Names, transitions));
+            machines.Add(new StateMachine(Words.Title(variable.Symbol.Name), variable.Initial is { } i ? variable.Names[i] : null, variable.Names, transitions,
+                variable.Symbol.ContainingType.ToDisplayString(), variable.Symbol.Name, variable.Values.Select(Convert.ToInt64).ToList()));
         }
         return machines.OrderByDescending(m => m.Transitions.Count(t => t.From != null)).ThenBy(m => m.Name, StringComparer.Ordinal).ToList();
     }

@@ -7,6 +7,7 @@ using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using GameEngine.Core;
 using GameEngine.Core.Systems;
+using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Runtime;
 using SkiaSharp;
 
@@ -27,10 +28,11 @@ public sealed class GamePreview : Control, IDisposable
     }
 
     public HeatMap? Heat { get; private set; }
+    public StageReader? Stages { get; private set; }
     public Engine? Engine => engine;
     public string? Problem => engine?.Fault?.ToString();
 
-    public void Play(LogicTrace next, string contentFolder)
+    public void Play(LogicTrace next, SceneLogic logic, string contentFolder)
     {
         Dispose();
         trace = next;
@@ -38,9 +40,11 @@ public sealed class GamePreview : Control, IDisposable
         engine = new Engine(audioEnabled: false, assetSource: Content(contentFolder));
         engine.RenderOptions.DrawFps = false;
         engine.SizeChanged(Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
-        engine.ChangeScene(next.CreateScene());
+        var scene = next.CreateScene();
+        engine.ChangeScene(scene);
         engine.Tick(0);
         engine.NotifyFirstPresent();
+        Stages = new StageReader(scene, logic);
         InvalidateVisual();
     }
 
@@ -112,6 +116,7 @@ public sealed class GamePreview : Control, IDisposable
         engine = null;
         trace = null;
         Heat = null;
+        Stages = null;
         InvalidateVisual();
     }
 

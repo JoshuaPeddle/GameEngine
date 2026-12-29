@@ -60,7 +60,7 @@ public static class GraphMetrics
         const float inner = Padding * 2;
         float content = Math.Max(TitleFont.MeasureText(node.Title), node.Subtitle == null ? 0 : SmallFont.MeasureText(node.Subtitle)) + inner + 6;
         foreach (var row in node.Rows)
-            content = Math.Max(content, ChipWidth + Math.Max(TextFont.MeasureText(row.Text), row.Lead == null ? 0 : LeadFont.MeasureText(row.Lead)) + CountWidth + inner);
+            content = Math.Max(content, ChipWidth + Math.Max(TextFont.MeasureText(row.Text), row.Lead == null ? 0 : LeadFont.MeasureText(row.Lead)) + CountWidth + inner + 1);
         float actual = width ?? Math.Clamp(content, MinimumWidth, MaximumWidth);
         float room = actual - inner;
 
