@@ -101,6 +101,9 @@ public sealed class ConfinedFolder
     private bool IsInside(string full) =>
         full == Root || full.StartsWith(Path.EndsInDirectorySeparator(Root) ? Root : Root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
+    /// <summary>Where a path really leads, with every link on the way followed.</summary>
+    public static string RealPath(string path) => Real(Path.GetFullPath(path));
+
     private static string Real(string path)
     {
         for (var links = 0; links < MaxLinks; links++)

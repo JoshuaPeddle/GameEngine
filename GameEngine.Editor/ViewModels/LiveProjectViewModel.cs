@@ -212,7 +212,7 @@ namespace GameEngine.Editor.ViewModels
             if (_files == null || _activity == null || !_files.Contains(path))
                 return;
 
-            var relative = _files.Relative(new ConfinedFolder(Path.GetDirectoryName(path)!).Root + Path.DirectorySeparatorChar + Path.GetFileName(path));
+            var relative = _files.Relative(ConfinedFolder.RealPath(path));
             _activity.Record("editor_save", true, $"Saved {relative} in the editor.", [relative]);
         }
     }

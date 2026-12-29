@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 
 namespace GameEngine.Editor.ViewModels
@@ -70,7 +71,8 @@ namespace GameEngine.Editor.ViewModels
         public bool Show(string path)
         {
             RefreshFiles();
-            if (Files.FirstOrDefault(file => file.Path == path) is not { } file)
+            var real = ConfinedFolder.RealPath(path);
+            if (Files.FirstOrDefault(file => file.Path == real) is not { } file)
                 return false;
 
             SelectedFile = file;
