@@ -56,7 +56,7 @@ public sealed class SceneVoidBastion : Scene
         audio?.Preload("Hit");
         audio?.Preload("Level1", SoundType.BGM);
         audio?.Play("Level1", SoundType.BGM);
-        assets ??= LoadAssets();
+        assets = LoadAssets();
         Battle = new BastionBattle();
         SelectedPad = lastKills = 0;
         blueprint = BastionTowerKind.Pulse;

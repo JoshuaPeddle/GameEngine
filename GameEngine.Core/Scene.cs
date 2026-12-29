@@ -28,7 +28,9 @@ namespace GameEngine.Core
 
         /// <summary>
         /// The assets a manifest names, decoded once and shared by every scene the game moves
-        /// through. The engine keeps them, so do not dispose them.
+        /// through. The engine owns them, so do not dispose them. Call this in every Initialize
+        /// rather than keeping a result across them: a host that replaces the scene or disposes the
+        /// engine releases them.
         /// </summary>
         protected Assets LoadAssets(string manifestPath = AssetManifest.DefaultFileName) =>
             Running.LoadAssets(manifestPath);
