@@ -137,39 +137,35 @@ public class MyScene : Scene
     public override int VirtualWidth => 800;
     public override int VirtualHeight => 600;
 
-    private Assets? assets;
-
     public override void Initialize(EntityManager entities, InputManager input,
         AudioSystem? audio, Action<Scene?> resetScene)
     {
-        assets ??= new Assets("assets.json", AssetSource);
+        var player = entities.CreateEntity("player")
+            .With(new CTransform(new Vec2(100, 100)))
+            .With(new CAnimation(LoadAssets().GetAnimation("PlayerIdle")))
+            .With(new CBoundingBox(new Vec2(32, 32), blockVision: false, blockMove: false))
+            .With(new CMovement(600, 250))
+            .With<CInput>();
 
-        input.AddAction(GeKeys.W, "Up");
-        input.AddAction(GeKeys.Up, "Up");
-        input.AddAction(GeKeys.S, "Down");
-        input.AddAction(GeKeys.Down, "Down");
-
-        var player = entities.CreateEntity("player");
-        player.AddComponent(new CTransform(new Vec2(100, 100)));
-        player.AddComponent(new CAnimation(assets.GetAnimation("PlayerIdle")));
-        player.AddComponent(new CBoundingBox(new Vec2(32, 32), blockVision: false, blockMove: false));
-        player.AddComponent(new CMovement(600, 250));
-        player.AddComponent<CInput>();
-
-        input.ActionMapper.MapActionToComponent<CInput>("Up", player, (c, held) => c.Up = held);
-        input.ActionMapper.MapActionToComponent<CInput>("Down", player, (c, held) => c.Down = held);
+        input.MapDirections(player);
+        input.OnPressed(GeKeys.R, () => ChangeScene(new MyScene()));
     }
 
     public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
     {
-        foreach (var collision in systems.Get<PhysicsSystem>().CollisionEvents)
+        foreach (var contact in systems.Get<PhysicsSystem>().CollisionEvents)
         {
-            // collision.A, collision.B, collision.Overlap,
-            // and collision.VelocityA / VelocityB as they were on impact
+            if (contact.TryMatch("player", "coin", out var player, out var coin))
+                coin.Destroy();
         }
     }
 }
 ```
+
+`contact.Overlap` and `contact.VelocityOf(entity)` describe the impact. `LoadAssets()` decodes a
+manifest once and shares it between the scenes a game moves through. Override `Unload()` to undo
+anything that outlives the scene. [The scripting guide](docs/16-scripting.md) lists the other
+helpers, the mistakes they prevent and what they cost.
 
 Point a runner at it by setting the startup scene in that host's entry point —
 for Avalonia, `App.StartupScene = () => new MyScene();`.

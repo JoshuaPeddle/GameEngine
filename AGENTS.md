@@ -117,6 +117,12 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   `AudioBackends.Factory` before the first engine. With none registered the service reports
   why it is silent through `UnavailableReason` instead of being absent, so a game runs
   everywhere and the gap is diagnosable. Adding a platform means writing a backend.
+- **Write scenes with the short forms.** `CreateEntity(..).With(..)`, `Input.OnPressed`,
+  `MapKeys` and `MapDirections`, `contact.TryMatch`, `LoadAssets()` and `ChangeScene(..)`.
+  They throw on the mistakes the longer forms ignore. `Destroy()` is permanent and applies at
+  the end of the frame. Undo outside subscriptions in `Unload()`. See `docs/16-scripting.md`.
+- **A scene that throws does not throw out of `Tick`.** It faults the engine. Test through
+  `SceneHarness`, which fails on a fault, or assert `Engine.Fault` yourself.
 - **Zero warnings.** `TreatWarningsAsErrors` is on in Core and Demo.
 - Reference finding IDs from `docs/02-findings.md` in commit messages: `fix(core): read
   velocity from level files (GE-67)`.

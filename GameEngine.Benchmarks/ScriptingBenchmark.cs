@@ -114,6 +114,9 @@ public static class ScriptingBenchmark
         var animation = new AnimationSystem();
         Measure("MovementSystem, 1000 bodies", () => movement.Update(world, Step));
         Measure("PhysicsSystem, 1000 bodies", () => physics.Update(world, Step));
+        var scattered = SceneFactory.CreatePhysicsEntities(WorldSize);
+        var scatteredPhysics = new PhysicsSystem();
+        Measure("PhysicsSystem, 1000 scattered bodies", () => scatteredPhysics.Update(scattered, Step));
         Measure("AnimationSystem, no animations", () => animation.Update(world, Step));
 
         var input = new InputManager();
