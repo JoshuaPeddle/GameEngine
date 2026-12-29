@@ -705,12 +705,9 @@ namespace GameEngine.Core
             InvalidateAction?.Invoke();
         }
 
-        public void ResetScene(Scene? scene = null)
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
-            EntityManager.Clear();
-            ContinueWith(scene ?? currentScene!);
-        }
+        // The world is left alone until the change is applied, so the scene being left finishes
+        // its frame and runs Unload with its entities still there, as it does for ChangeScene.
+        public void ResetScene(Scene? scene = null) => ContinueWith(scene ?? currentScene!);
 
         private double CalculateDeltaTime()
         {

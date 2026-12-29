@@ -10,15 +10,21 @@ public class SceneAuthoringTests
     {
         public Action<ScriptedScene>? OnUpdate;
         public int Unloads;
+        public Action<ScriptedScene>? OnUnload;
         public bool FailToUnload;
         public EntityManager World => Entities;
         public InputManager Keys => Input;
         public AudioSystem? Sound => Audio;
         public Assets Manifest() => LoadAssets();
         public void GoTo(Scene scene) => ChangeScene(scene);
+        public Action<Scene?>? Reset;
 
         public override void Initialize(EntityManager entities, InputManager input,
-            AudioSystem? audio, Action<Scene?> resetScene) => start?.Invoke(this);
+            AudioSystem? audio, Action<Scene?> resetScene)
+        {
+            Reset = resetScene;
+            start?.Invoke(this);
+        }
 
         public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds) =>
             OnUpdate?.Invoke(this);
@@ -26,6 +32,7 @@ public class SceneAuthoringTests
         public override void Unload()
         {
             Unloads++;
+            OnUnload?.Invoke(this);
             if (FailToUnload) throw new InvalidOperationException("unload exploded");
         }
     }
@@ -307,6 +314,39 @@ public class SceneAuthoringTests
         Settle(engine);
         Assert.That(broken.Unloads, Is.Zero);
         Assert.That(engine.Fault, Is.Null);
+    }
+
+    [TestCase("reset")]
+    [TestCase("reset to itself")]
+    [TestCase("reset from the host")]
+    [TestCase("change")]
+    [TestCase("change from the host")]
+    [TestCase("dispose")]
+    public void ASceneUnloadsWithItsWorldIntact(string how)
+    {
+        var worlds = new List<bool>();
+        var leaving = new ScriptedScene(scene => scene.World.CreateEntity("mine"))
+        {
+            OnUnload = scene => worlds.Add(scene.World.GetEntityWithTag("mine") != null)
+        };
+        using var engine = Running(leaving);
+        var next = new ScriptedScene();
+        leaving.OnUpdate = scene =>
+        {
+            scene.OnUpdate = null;
+            if (how == "reset") scene.Reset!(next);
+            if (how == "reset to itself") scene.Reset!(null);
+            if (how == "change") scene.GoTo(next);
+            Assert.That(worlds, Is.Empty, "a scene is not unloaded in the middle of its own Update");
+        };
+        if (how == "reset from the host") engine.ResetScene(next);
+        if (how == "change from the host") engine.ChangeScene(next);
+
+        Settle(engine);
+        Settle(engine);
+        if (how == "dispose") engine.Dispose();
+
+        Assert.That(worlds, Is.EqualTo(new[] { true }));
     }
 
     [Test]

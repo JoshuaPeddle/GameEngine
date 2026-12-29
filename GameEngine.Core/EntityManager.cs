@@ -36,7 +36,7 @@ namespace GameEngine.Core
             }
         }
 
-        private sealed record TagQuery(Entity? First, List<Entity>? Items);
+        private sealed record TagQuery(Entity First, List<Entity>? Items);
 
         private readonly Dictionary<Type, object> cachedEntityLists = [];
         private readonly Dictionary<Type, object> cachedTupleLists = [];
@@ -175,9 +175,11 @@ namespace GameEngine.Core
         public Entity? GetEntityWithTag(string tag,
             [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
-            if (cachedTags.TryGetValue(tag, out var cached))
-                return cached.First;
+            return cachedTags.TryGetValue(tag, out var cached) ? cached.First : FindTagged(tag, caller, line);
+        }
 
+        private Entity? FindTagged(string tag, string caller, int line)
+        {
             var stats = ScriptStats.Current;
             var began = stats?.Begin() ?? default;
             Entity? match = null;
@@ -217,18 +219,25 @@ namespace GameEngine.Core
             if (cachedTags.TryGetValue(tag, out var cached) && cached.Items != null)
                 return cached.Items;
 
+            return CollectTagged(tag, caller, line);
+        }
+
+        // Kept apart from the lookup above so that a cached answer stays a small, fast method.
+        private IReadOnlyList<Entity> CollectTagged(string tag, string caller, int line)
+        {
             var stats = ScriptStats.Current;
             var began = stats?.Begin() ?? default;
-            var matches = new List<Entity>();
+            List<Entity>? matches = null;
             foreach (var entity in entities)
             {
                 if (entity.Tag == tag)
-                    matches.Add(entity);
+                    (matches ??= []).Add(entity);
             }
 
-            cachedTags[tag] = new TagQuery(matches.Count > 0 ? matches[0] : null, matches);
-            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: entities.Count);
-            return matches;
+            if (matches != null)
+                cachedTags[tag] = new TagQuery(matches[0], matches);
+            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: entities.Count, missed: matches == null);
+            return matches ?? (IReadOnlyList<Entity>)[];
         }
 
         public IReadOnlyList<Entity> GetEntitiesWithComponent<T>(
@@ -241,9 +250,11 @@ namespace GameEngine.Core
             [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0) where T : Component
         {
             var cache = CacheFor<(Entity, T)>(cachedTupleLists, typeof(T), typeof(T), typeof(T));
-            if (cache.IsCurrent)
-                return cache.Items;
+            return cache.IsCurrent ? cache.Items : Rebuild(cache, caller, line);
+        }
 
+        private static List<(Entity, T)> Rebuild<T>(CachedQuery<(Entity, T)> cache, string caller, int line) where T : Component
+        {
             using var _ = Rebuilding<T>(cache.First, caller, line);
             var rebuilt = new List<(Entity, T)>(cache.First.Entities.Count);
             Collect(cache.First, rebuilt);
@@ -281,9 +292,12 @@ namespace GameEngine.Core
             where T1 : Component where T2 : Component
         {
             var cache = CacheFor<(Entity, T1, T2)>(cachedTuple2Lists, typeof((T1, T2)), typeof(T1), typeof(T2));
-            if (cache.IsCurrent)
-                return cache.Items;
+            return cache.IsCurrent ? cache.Items : Rebuild(cache, caller, line);
+        }
 
+        private static List<(Entity, T1, T2)> Rebuild<T1, T2>(CachedQuery<(Entity, T1, T2)> cache, string caller, int line)
+            where T1 : Component where T2 : Component
+        {
             using var _ = Rebuilding<T1>(cache.First, caller, line);
             var rebuilt = new List<(Entity, T1, T2)>(cache.First.Entities.Count);
             Collect(cache.First, rebuilt);
@@ -337,9 +351,11 @@ namespace GameEngine.Core
         private IReadOnlyList<Entity> GetCachedEntityList<T>(string caller, int line) where T : Component
         {
             var cache = CacheFor<Entity>(cachedEntityLists, typeof(T), typeof(T), typeof(T));
-            if (cache.IsCurrent)
-                return cache.Items;
+            return cache.IsCurrent ? cache.Items : Rebuild<T>(cache, caller, line);
+        }
 
+        private static List<Entity> Rebuild<T>(CachedQuery<Entity> cache, string caller, int line) where T : Component
+        {
             using var _ = Rebuilding<T>(cache.First, caller, line);
             return cache.Store([.. cache.First.Entities]);
         }

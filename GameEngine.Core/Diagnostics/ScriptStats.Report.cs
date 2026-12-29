@@ -267,7 +267,8 @@ public sealed partial class ScriptStats
     {
         ScriptOperation.TagSearch when misses * 2 > uses =>
             $"Most of these searches found nothing, and a search that finds nothing is never cached.{SuggestTag(operation.Detail)} "
-            + "Keep the Entity that CreateEntity returned instead of searching for it.",
+            + "Keep the Entity that CreateEntity returned, or mark the entities with a component and use "
+            + "GetEntitiesWithComponents<T>(), which is cached even while it is empty.",
         ScriptOperation.TagSearch when perFrame > 1 =>
             "Search once and keep the result in a local. A cached result is dropped whenever an entity with that tag is created, removed or renamed.",
         ScriptOperation.QueryRebuild when perFrame > 1 =>
