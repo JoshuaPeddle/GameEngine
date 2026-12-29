@@ -154,7 +154,7 @@ This is one agent's reading of the images. The real test is a person who has not
 | [NodifyAvalonia](https://github.com/BAndysc/nodify-avalonia) 6.6.0 | MIT | Active, package targets Avalonia 11.1 | Wrong Avalonia version |
 | [Nodify.Avalonia](https://www.nuget.org/packages/Nodify.Avalonia) 2.0.0 | MIT | Avalonia 12, under 10,000 downloads | Young, editing focused |
 | [AvaloniaGraphControl](https://github.com/Oaz/AvaloniaGraphControl) 0.7.0 | MIT | Package targets Avalonia 11.3 | Wrong Avalonia version |
-| [MSAGL](https://github.com/microsoft/automatic-graph-layout) 1.1.6 | MIT style | Last release tag 2022 | Layout only, and its positions can shift as a graph changes |
+| [MSAGL](https://github.com/microsoft/automatic-graph-layout) 1.1.6 | MIT | Last release tag 2022 | Layout only, and its positions can shift as a graph changes |
 
 All the licences suit a public repo and commercial games. None was added. The canvas is about 450
 lines on Skia, which is already a dependency. Drawing directly gives headless PNG export, level of
