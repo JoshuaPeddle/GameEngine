@@ -122,24 +122,28 @@ public static class ScriptStatsBenchmark
 
     private sealed class BadScene : LookupScene
     {
-        private int alive;
+        private int close;
 
         public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
         {
             UpdateEnemies(entities);
-            ShowScore(entities);
+            CountPairs(entities);
         }
 
         private void UpdateEnemies(EntityManager entities)
         {
             for (int i = 0; i < 400; i++)
-                if (entities.GetEntityWithTag("plyaer") != null) alive++;
+                foreach (var entity in entities.GetEntities())
+                    if (entity.Id == i) close++;
         }
 
-        private void ShowScore(EntityManager entities)
+        private void CountPairs(EntityManager entities)
         {
-            for (int i = 0; i < 100; i++)
-                alive = entities.GetEntities().Count(entity => entity.Active);
+            using var _ = Measure();
+            var enemies = entities.GetEntitiesWithTag("enemy");
+            for (int i = 0; i < 300; i++)
+                for (int j = 0; j < enemies.Count; j++)
+                    if (enemies[i].GetComponent<CTransform>().Position.X < enemies[j].GetComponent<CTransform>().Position.X) close++;
         }
     }
 

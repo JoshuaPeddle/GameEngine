@@ -163,7 +163,8 @@ public class MyScene : Scene
 ```
 
 `contact.Overlap` and `contact.VelocityOf(entity)` describe the impact. `LoadAssets()` decodes a
-manifest once and shares it between the scenes a game moves through. Override `Unload()` to undo
+manifest once and shares it between the scenes a game moves through; the engine owns the result, so
+call it in every `Initialize` and never dispose it. Override `Unload()` to undo
 anything that outlives the scene. [The scripting guide](docs/16-scripting.md) lists the other
 helpers, the mistakes they prevent and what they cost.
 

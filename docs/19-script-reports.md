@@ -25,16 +25,16 @@ the report so far and `Reset()` starts it again; both are safe from any thread.
 | `WorstFrames` | 5 | How many of the slowest frames to keep in full |
 | `OnSlowFrame` | none | Called with a `ScriptFrame` as a slow frame ends, at most once per simulated second |
 
-This is the text for a scene with a misspelled tag and a loop inside a loop:
+This is the text for a scene that searches everything inside a loop and compares every pair:
 
 ```
-BadScene: 240 frames of game logic, 29 over the 4.17 ms budget. Average 2.28 ms, worst 7.10 ms.
-1. 65%: UpdateEnemies (line 129, in BadScene.Update) searched every entity for a tag 400 times a frame, looking at 800,000 entities: 3.97 ms a frame. The last was 'plyaer'.
-   Fix: Most of these searches found nothing, and a search that finds nothing is never cached. Nothing is tagged 'plyaer'. Keep the Entity that CreateEntity returned, or mark the entities with a component and use GetEntitiesWithComponents<T>(), which is cached even while it is empty.
-2. 35%: BadScene.Update spent 2.14 ms a frame in its own code. In it, ShowScore (line 135, in BadScene.Update) walked every entity 100 times a frame, visiting 200,000 entities. Those loops, with what they did for each entity, took 2.17 ms.
+BadScene: 240 frames of game logic, 240 over the 4.17 ms budget. Average 6.45 ms, worst 11.32 ms.
+1. 53%: BadScene.Update > CountPairs spent 3.43 ms a frame in its own code. It looked up a component 1,200,000 times a frame.
+   Fix: Look each component up once and keep it in a local before the inner loop, or read it from the tuples GetEntitiesWithComponents<T1, T2>() returns.
+2. 47%: BadScene.Update spent 3.01 ms a frame in its own code. In it, UpdateEnemies (line 136, in BadScene.Update) walked every entity 400 times a frame, visiting 800,000 entities. Those loops, with what they did for each entity, took 3.01 ms.
    Fix: Walk the entities once, outside the loop, or ask only for the ones you need with GetEntitiesWithComponents<T1, T2>() or GetEntitiesWithTag(tag), which are cached.
-Worst frame: number 1, 0.01 s in, 7.10 ms.
-Most in one frame: 500 entity scans, 8,792 bytes allocated.
+Worst frame: number 8, 0.07 s in, 11.32 ms.
+Most in one frame: 401 entity scans, 1,200,000 component lookups, 48 KB allocated.
 ```
 
 ## Hold a game to it in a test
@@ -55,8 +55,8 @@ new ScriptLimits { EntityScans = 0, QueryRebuilds = 0, AssetDecodes = 0, FileRea
 component searches once and is then cached. A broken limit names the code:
 
 ```
-SceneVoidSiege asked for too much in one frame.
-- entity scans: 1, limit 0. Most from: 1 for 'siegeEnemy' in Update, line 225, in SceneVoidSiege.Update.
+BadScene asked for too much in one frame.
+- entity scans: 401, limit 0. Most from: 400 in UpdateEnemies, line 136, in BadScene.Update; 1 for 'enemy' in CountPairs, line 144, in BadScene.Update > CountPairs.
 ```
 
 ## How far it can name the culprit
@@ -128,7 +128,8 @@ what it asked for itself. In a report the seconds are averages and the counts ar
 one frame. In a frame they are that frame's.
 
 **Operation**: `operation`, `scope`, `method`, `line`, `detail` (the last tag, component, asset or
-file), `count`, `mostInOneFrame`, `entitiesVisited`, `misses` (searches that found nothing) and
+file), `count`, `mostInOneFrame`, `entitiesVisited`, `misses` (times a tag was asked for
+that no entity had, which costs nothing but is often a misspelling) and
 `seconds`, each a total over all frames unless named otherwise.
 
 **Frame**: `number`, `simulatedSeconds`, `seconds`, `garbageCollectionSeconds`,
@@ -140,7 +141,7 @@ What game code asked for. Lookups and allocations by the engine's own systems ar
 
 | Field | Counts |
 |---|---|
-| `entityScans` | Tag searches the cache could not answer, plus walks over `GetEntities()` |
+| `entityScans` | The first search for a tag after its entities change, plus walks over `GetEntities()` |
 | `entitiesVisited` | Entities those scans and rebuilds looked at |
 | `queryRebuilds` | Component queries whose cached list was out of date |
 | `componentLookups` | `GetComponent`, `TryGetComponent` and `HasComponent` |
@@ -186,15 +187,14 @@ Once a scene has settled, measuring a frame allocates nothing except the enumera
 
 ## What it found here
 
-`--script-stats --describe` plays every demo. Nineteen of twenty stay within the budget and are reported in
-two lines. The report found:
+`--script-stats --describe` plays every demo. Nineteen of twenty stay within the budget and are
+reported in two lines. `SceneBasic` goes over it because its 3,001 boxes pile up: about 140,000
+pairs and 9,600 contacts a frame. It is a stress scene and was left alone.
 
-- `SceneBasic` runs over it because its 3,001 boxes pile up: 142,763 pairs and 9,600 contacts a
-  frame. It is a stress scene and was left alone.
-- `SceneVoidSiege` searches every entity for `siegeEnemy` each frame while there are none, about
-  2 us a frame. Too small to change.
+Before `GE-201` was finished, the report also caught `SceneVoidSiege` searching the whole world each
+frame for an enemy tag nobody had yet.
 
-`ScriptCostTests` holds every demo to no decodes, no file reads and at most one scan a frame.
+`ScriptCostTests` holds every demo to no decodes, no file reads and no scans.
 
 ## Compatibility
 

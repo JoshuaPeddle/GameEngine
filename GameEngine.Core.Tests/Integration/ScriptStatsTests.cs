@@ -24,14 +24,22 @@ public class ScriptStatsTests
         }
     }
 
-    private sealed class SearchesForAMisspelledTag : World
+    private sealed class RenamesAndSearches : World
     {
-        public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds) =>
+        public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
+        {
+            entities.GetEntityWithTag("enemey");
             UpdateEnemies(entities);
+        }
 
         private static void UpdateEnemies(EntityManager entities)
         {
-            for (int i = 0; i < 400; i++) entities.GetEntityWithTag("enemey");
+            for (int i = 0; i < 200; i++)
+            {
+                var target = entities.GetEntitiesWithTag("enemy")[0];
+                target.Tag = "target";
+                target.Tag = "enemy";
+            }
         }
     }
 
@@ -198,18 +206,27 @@ public class ScriptStatsTests
     }
 
     [Test]
-    public void AMisspelledTagIsNamedWithItsMethodAndTheTagItMeant()
+    public void RepeatedSearchesAreNamedWithTheirMethodAndTag()
     {
-        var culprit = Report(new SearchesForAMisspelledTag()).Culprits[0];
+        var report = Report(new RenamesAndSearches());
+        var culprit = report.Culprits[0];
         Assert.Multiple(() =>
         {
             Assert.That(culprit.Operation, Is.EqualTo(ScriptOperation.TagSearch));
             Assert.That(culprit.Method, Is.EqualTo("UpdateEnemies"));
             Assert.That(culprit.Line, Is.GreaterThan(0));
-            Assert.That(culprit.Scope, Is.EqualTo("SearchesForAMisspelledTag.Update"));
-            Assert.That(culprit.Message, Does.Contain("400 times a frame").And.Contain("400,000 entities"));
-            Assert.That(culprit.Fix, Does.Contain("Nothing is tagged 'enemey'. Did you mean 'enemy'?"));
+            Assert.That(culprit.Scope, Is.EqualTo("RenamesAndSearches.Update"));
+            Assert.That(culprit.Message, Does.Contain("200 times a frame").And.Contain("200,000 entities").And.Contain("'enemy'"));
+            Assert.That(culprit.Fix, Does.Contain("Search once"));
         });
+    }
+
+    [Test]
+    public void ATagNobodyHasIsListedAndIsNotAScan()
+    {
+        var report = Report(new RenamesAndSearches(), frames: 10);
+        var missed = report.Operations.Single(use => use.Misses > 0);
+        Assert.That((missed.Detail, missed.Method, missed.Misses, missed.Count), Is.EqualTo(("enemey", "Update", 10L, 0L)));
     }
 
     [Test]
@@ -318,9 +335,9 @@ public class ScriptStatsTests
     [Test]
     public void ALimitNamesTheCodeThatBrokeIt()
     {
-        var report = Report(new SearchesForAMisspelledTag());
+        var report = Report(new RenamesAndSearches());
         var failure = Assert.Throws<ScriptLimitException>(() => new ScriptLimits { EntityScans = 0 }.Check(report));
-        Assert.That(failure!.Message, Does.Contain("entity scans: 400, limit 0").And.Contain("'enemey' in UpdateEnemies, line"));
+        Assert.That(failure!.Message, Does.Contain("entity scans: 200, limit 0").And.Contain("'enemy' in UpdateEnemies, line"));
     }
 
     [Test]
@@ -384,7 +401,7 @@ public class ScriptStatsTests
     {
         using var engine = Load(new WellBehaved());
         engine.StartScriptStats(new ScriptStatsOptions { BudgetSeconds = TinyBudget });
-        engine.Post(running => { for (int i = 0; i < 200; i++) running.EntityManager.GetEntityWithTag("nobody"); });
+        engine.Post(running => { for (int i = 0; i < 200; i++) running.EntityManager.GetEntities().ToList(); });
         Run(engine, 1);
         Assert.That(engine.StopScriptStats()!.Culprits[0].Scope, Is.EqualTo("Posted work"));
     }
@@ -415,7 +432,7 @@ public class ScriptStatsTests
     [Test]
     public void ASlowFrameIsAnnouncedAtMostOnceASecond()
     {
-        using var engine = Load(new SearchesForAMisspelledTag());
+        using var engine = Load(new RenamesAndSearches());
         var announced = new List<ScriptFrame>();
         engine.StartScriptStats(new ScriptStatsOptions { BudgetSeconds = TinyBudget, OnSlowFrame = announced.Add });
         Run(engine, 200);
@@ -504,7 +521,7 @@ public class ScriptStatsTests
     [Test]
     public void ReportsSurviveJsonAndKeepTheirDocumentedShape()
     {
-        var report = Report(new SearchesForAMisspelledTag());
+        var report = Report(new RenamesAndSearches());
         string json = report.ToJson();
         TestContext.Out.WriteLine(report.ToText());
         using var document = JsonDocument.Parse(json);

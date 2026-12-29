@@ -414,13 +414,13 @@ IDs start at GE-200 to avoid clashes with work on other branches. See
 | ID | Sev | Finding | Location | Evidence | Status |
 |---|---|---|---|---|---|
 | GE-200 | S2 | Every component access hashes a type, though entities hold a handful of components | `Entity.cs`, `ComponentMap.cs` | `--scripting` benchmark | fixed |
-| GE-201 | S2 | Any structural change discards every cached query, so spawning one entity reallocates lists the size of the world | `EntityManager.cs`, engine systems | QueryInvalidationTests, benchmark | fixed |
+| GE-201 | S2 | Any structural change discards every cached query, so spawning one entity reallocates lists the size of the world | `EntityManager.cs`, engine systems | QueryInvalidationTests, SimulationFuzzTests, benchmark | fixed |
 | GE-202 | S2 | Broad phase cell keys hash to one value along each diagonal | `PhysicsSystem.CellKey` | benchmark, unchanged contacts in ten demo scenes | fixed |
 | GE-203 | S1 | The template and demo test harnesses pass a scene that faulted (completes GE-97) | `SceneHarness.cs` | SceneHarnessTests | fixed |
 | GE-204 | S3 | Running code on a key press needs a named action, a carrier component and a filter for the release; conflicting keys are ignored | `InputManager.cs` | SceneAuthoringTests | `OnPressed`, `MapKeys`, `MapDirections` added |
 | GE-205 | S3 | Contacts must be matched in both orders and guarded against removed entities; entity building and centres are rewritten per scene | `CollisionEvent`, `Entity.cs` | SceneAuthoringTests | `TryMatch`, `TryGetOther`, `With`, `Destroy`, `Center` added |
 | GE-206 | S3 | Missing asset, component and entity errors do not say what exists | `Assets.cs`, `Exceptions.cs`, `EntityManager.cs` | SceneAuthoringTests | fixed |
-| GE-207 | S2 | Every scene change decodes the whole manifest again (part of GE-95) | `Engine.cs`, `Scene.LoadAssets` | benchmark | fixed for scenes using `LoadAssets` |
+| GE-207 | S2 | Every scene change decodes the whole manifest again (part of GE-95) | `Engine.cs`, `Scene.LoadAssets` | benchmark, GameViewLifetimeTests | fixed for scenes using `LoadAssets`; the engine owns and releases them |
 | GE-208 | S3 | A scene is never told it is being left (part of GE-95) | `Scene.Unload` | SceneAuthoringTests | fixed |
 | GE-209 | S3 | Scenes cache `Initialize` arguments in fields | `Scene.cs` | 20 fields in 9 files | `Entities`, `Input`, `Audio`, `ChangeScene` added |
 | GE-210 | S1 | `SceneProjectCompiler.UpdateSceneAsync` always fails with CS8055, so the editor reopens the project to reload | `SceneProjectCompiler.cs` | `tools/SceneReloadBenchmark` | open |

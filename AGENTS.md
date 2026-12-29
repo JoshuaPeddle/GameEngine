@@ -114,7 +114,9 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   decodes and every scaled animation it derives; a plain `Animation` borrows its texture and
   releases nothing. Nothing is freed when an entity, an animation or a scene goes away,
   because a render snapshot the host is still painting holds those bitmaps. Dispose an
-  `Assets` only after the engines using it. Use `GetAnimation(name, scaleSize)` rather than
+  `Assets` you created only after the engines using it. The engine owns the ones a scene gets
+  from `LoadAssets()`, and releases them once no snapshot can draw them, so a host calls
+  `ReleaseRenderSnapshot()` after painting. Use `GetAnimation(name, scaleSize)` rather than
   `AsScaledAnimation` — the cached one does not decode a new bitmap per scene load.
 - **Audio integration lives outside Core.** Core defines `IAudioBackend` and always builds
   an `AudioSystem` when audio is enabled; a host registers a backend through

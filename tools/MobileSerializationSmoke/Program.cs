@@ -29,14 +29,14 @@ try
     if (JsonSerializer.Deserialize(JsonSerializer.Serialize(save, EmberbrookSaveJson.Default.EmberbrookSave),
         EmberbrookSaveJson.Default.EmberbrookSave) != save) throw new InvalidOperationException("Browser save round trip failed.");
     using var engine = new Engine(audioEnabled: false);
-    engine.ChangeScene(new MisspellsATag());
+    engine.ChangeScene(new WalksInALoop());
     engine.Tick(1.0 / 60);
     engine.NotifyFirstPresent();
     engine.StartScriptStats(new ScriptStatsOptions { BudgetSeconds = 1e-9 });
     for (int i = 0; i < 10; i++) engine.Tick(1.0 / 60);
     var report = engine.StopScriptStats()!;
-    var culprit = ScriptReport.FromJson(report.ToJson(indented: true)).Culprits.Single(found => found.Operation == ScriptOperation.TagSearch);
-    if (culprit.Method != nameof(MisspellsATag.UpdateEnemies) || culprit.Fix?.Contains("Did you mean 'enemy'?") != true)
+    var culprit = ScriptReport.FromJson(report.ToJson(indented: true)).Culprits.Single(found => found.Operation == ScriptOperation.EntityWalk);
+    if (culprit.Method != nameof(WalksInALoop.UpdateEnemies) || culprit.Fix == null)
         throw new InvalidOperationException($"The script report lost its culprit:{Environment.NewLine}{report.ToText()}");
     Console.WriteLine(report.ToText());
     Console.WriteLine("PASS: NativeAOT level, metadata, component builder, demo save and script report round trips with JSON reflection disabled.");
@@ -46,7 +46,7 @@ finally
     if (Directory.Exists(directory)) Directory.Delete(directory, true);
 }
 
-internal sealed class MisspellsATag : Scene
+internal sealed class WalksInALoop : Scene
 {
     public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> resetScene)
     {
@@ -57,6 +57,7 @@ internal sealed class MisspellsATag : Scene
 
     internal static void UpdateEnemies(EntityManager entities)
     {
-        for (int i = 0; i < 100; i++) entities.GetEntityWithTag("enemey");
+        for (int i = 0; i < 100; i++)
+            foreach (var entity in entities.GetEntities()) entity.Active &= entity.Id >= 0;
     }
 }
