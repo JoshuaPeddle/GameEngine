@@ -655,7 +655,10 @@ namespace GameEngine.Core
             lock (_snapshotLock)
             {
                 foreach (var assets in _sharedAssets.Values)
+                {
+                    assets.Retire();
                     _retiredAssets.Add((assets, _publishedSnapshots));
+                }
             }
 
             _sharedAssets.Clear();
