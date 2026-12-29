@@ -350,16 +350,20 @@ public class SceneAuthoringTests
     }
 
     [Test]
-    public void AFailingUnloadIsReportedAndDoesNotTrapTheEngine()
+    public void AFailingUnloadIsReportedAndTheNextSceneStillStarts()
     {
         using var engine = Running(new ScriptedScene { FailToUnload = true });
-        engine.ChangeScene(new ScriptedScene());
-        engine.Tick(0.01);
-        Assert.That(engine.Fault?.Operation, Is.EqualTo("scene unload"));
+        var reported = new List<EngineFault>();
+        engine.FaultAction = reported.Add;
+        var next = new ScriptedScene(scene => scene.World.CreateEntity("next"));
 
-        engine.ChangeScene(new ScriptedScene());
+        engine.ChangeScene(next);
         Settle(engine);
+
+        Assert.That(reported.Select(fault => (fault.Operation, fault.SceneName)),
+            Is.EqualTo(new[] { ("scene unload", nameof(ScriptedScene)) }));
         Assert.That(engine.Fault, Is.Null);
+        Assert.That(engine.EntityManager.GetEntityWithTag("next"), Is.Not.Null);
         Assert.That(engine.Tick(0.01), Is.True);
     }
 

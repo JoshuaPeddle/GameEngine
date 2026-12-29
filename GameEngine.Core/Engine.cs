@@ -611,29 +611,23 @@ namespace GameEngine.Core
             return assets;
         }
 
-        private bool UnloadCurrentScene()
+        // Leaving a scene cannot be refused: stopping here would strand the player in a scene that
+        // has already let go of what it holds. The host hears about the failure through FaultAction,
+        // and Fault is cleared when the next scene starts.
+        private void UnloadCurrentScene()
         {
             if (!_sceneInitialized || currentScene is not { } leaving)
-                return true;
+                return;
 
             _sceneInitialized = false;
-            try
-            {
-                leaving.Unload();
-                return true;
-            }
-            catch (Exception exception)
-            {
-                Fail("scene unload", null, exception);
-                return false;
-            }
+            try { leaving.Unload(); }
+            catch (Exception exception) { Fail("scene unload", null, exception); }
         }
 
         // Called from engine thread
         private void ApplySceneChange(Scene scene, bool freshAssets)
         {
-            if (!UnloadCurrentScene())
-                return;
+            UnloadCurrentScene();
             if (freshAssets)
                 _sharedAssets.Clear();
 

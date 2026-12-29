@@ -15,21 +15,24 @@ public sealed class SceneHarness
     public EntityManager Entities => Engine.EntityManager;
     public InputManager Input => Engine.InputManager;
 
+    private EngineFault? reported;
+
     private SceneHarness(Engine engine, Scene scene)
     {
         Engine = engine;
         Scene = scene;
+        engine.FaultAction = fault => reported ??= fault;
     }
 
     public static SceneHarness Load(Scene scene)
     {
         var engine = new Engine(audioEnabled: false);
+        var harness = new SceneHarness(engine, scene);
         engine.SizeChanged(scene.VirtualWidth, scene.VirtualHeight);
         engine.ChangeScene(scene);
         engine.Tick(FrameSeconds);
         engine.NotifyFirstPresent();
 
-        var harness = new SceneHarness(engine, scene);
         harness.AssertHealthy("load");
         return harness;
     }
@@ -60,10 +63,11 @@ public sealed class SceneHarness
         ?? throw new AssertionException($"no entity tagged '{tag}' in {Scene.GetType().Name}");
 
     // The engine records what a scene throws and stops, rather than letting it out of Tick, so
-    // a test that never looks would pass against a game frozen on its first frame.
+    // a test that never looks would pass against a game frozen on its first frame. A failed Unload
+    // is only ever reported, because the next scene clears it.
     private void AssertHealthy(string when)
     {
-        if (Engine.Fault is { } fault)
+        if ((reported ?? Engine.Fault) is { } fault)
             Assert.Fail($"{Scene.GetType().Name} stopped on {when}: {fault}{Environment.NewLine}{fault.Exception.StackTrace}");
     }
 
