@@ -7,8 +7,13 @@ namespace GameEngine.Core
         public ComponentNotFoundException(Entity entity) : base(FormatMessage(entity)) { }
 
         private static string FormatMessage(Entity entity) =>
-            $"Entity {entity.Id}:{entity.Tag} does not have component of type {typeof(T)}.";
+            $"Entity {entity.Id}:{entity.Tag} does not have component of type {typeof(T)}. "
+            + (entity.Components.Count == 0
+                ? "It has no components."
+                : $"It has {string.Join(", ", entity.Components.Keys.Select(type => type.Name))}.");
     }
+
+    public class AssetNotFoundException(string message) : KeyNotFoundException(message) { }
 
     public class FailedToLoadTextureException(string message) : Exception(message) { }
 

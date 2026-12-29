@@ -2,8 +2,12 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Threading;
 using GameEngine.Core;
+using GameEngine.Core.Components;
 using GameEngine.Core.Systems;
+using SkiaSharp;
+using System.Diagnostics;
 
 namespace GameEngine.Runner.Avalonia.Tests;
 
@@ -95,6 +99,67 @@ public class GameViewLifetimeTests
             Assert.That(second.IsDisposed, Is.False);
             Assert.That(first.IsDisposed, Is.True);
         });
+    }
+
+    private sealed class PictureScene : Scene
+    {
+        public SKBitmap? Texture;
+
+        public override void Initialize(EntityManager entities, InputManager input,
+            AudioSystem? audio, Action<Scene?> resetScene)
+        {
+            var picture = LoadAssets().GetAnimation("Picture");
+            Texture = picture.Texture;
+            entities.CreateEntity("picture").With(new CTransform(Vec2.Zero)).With(new CAnimation(picture));
+        }
+    }
+
+    private static Stream OpenPicture(string path)
+    {
+        if (path == AssetManifest.DefaultFileName)
+            return new MemoryStream("""
+                { "textures": { "Tex": "tex.png" },
+                  "animations": { "Picture": { "texture": "Tex", "frames": 1, "frameDelayMs": 0 } } }
+                """u8.ToArray());
+
+        using var bitmap = new SKBitmap(2, 2);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return new MemoryStream(data.ToArray());
+    }
+
+    [AvaloniaTest]
+    public void AViewThatRebuildsItsEngineReleasesTheOldAssetsAndLoadsNewOnes()
+    {
+        var scene = new PictureScene();
+        var view = new GameView { AudioEnabled = false, AssetSource = new DelegateAssetSource(OpenPicture), Scene = scene };
+        var window = WindowWith(view);
+        var first = PaintedTexture();
+
+        window.Content = null;
+        Assert.That(first.Handle, Is.EqualTo(IntPtr.Zero), "the disposed engine still holds its textures");
+
+        window.Content = view;
+        var second = PaintedTexture();
+        Assert.That(second, Is.Not.SameAs(first));
+        Assert.That(GameView.Current!.Fault, Is.Null);
+        window.Content = null;
+
+        SKBitmap PaintedTexture()
+        {
+            var painted = false;
+            view.DrawBoundary = (_, starting) => painted |= !starting;
+            var limit = Stopwatch.StartNew();
+            while (!(painted && scene.Texture is { } ready && ready.Handle != IntPtr.Zero) && limit.Elapsed.TotalSeconds < 10)
+            {
+                view.InvalidateVisual();
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Thread.Sleep(5);
+            }
+
+            Assert.That(painted, Is.True, "the view never painted");
+            return scene.Texture!;
+        }
     }
 
     [AvaloniaTest]
