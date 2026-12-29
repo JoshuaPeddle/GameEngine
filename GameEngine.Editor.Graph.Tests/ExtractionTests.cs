@@ -49,7 +49,7 @@ public class ExtractionTests
             """).Scene.Logic;
 
         Assert.That(logic.Events.Where(e => e.Kind == TriggerKind.Key).Select(e => (e.Title, e.Body.Steps.Texts().Single())),
-            Is.EqualTo(new[] { ("A pressed", "Wave +1"), ("B pressed", "Wave -1") }));
+            Is.EqualTo(new[] { ("While A is down", "Wave +1"), ("While B is down", "Wave -1") }));
     }
 
     [Test]
@@ -72,8 +72,8 @@ public class ExtractionTests
             }
             """).Scene.Logic;
 
-        Assert.That(logic.Events.Single(e => e.Title == "Q pressed").Body.Steps, Has.All.InstanceOf<ActionStep>());
-        var eat = (DecisionStep)logic.Events.Single(e => e.Title == "E pressed").Body.Steps.Single();
+        Assert.That(logic.Events.Single(e => e.Title == "While Q is down").Body.Steps, Has.All.InstanceOf<ActionStep>());
+        var eat = (DecisionStep)logic.Events.Single(e => e.Title == "While E is down").Body.Steps.Single();
         Assert.That(eat.Branches.Single().Condition, Is.EqualTo("not open"));
     }
 
@@ -92,7 +92,7 @@ public class ExtractionTests
             """, "private int score;");
 
         Assert.That(logic.Frame().OfType<LoopStep>().Single().IsCollision, Is.True);
-        Assert.That(logic.Frame().OfType<DecisionStep>().Single().Branches.Single().Condition, Is.EqualTo("ball hits wall"));
+        Assert.That(logic.Frame().OfType<DecisionStep>().Single().Branches.Single().Condition, Is.EqualTo("any ball hits wall"));
     }
 
     [Test]
@@ -180,6 +180,6 @@ public class ExtractionTests
     {
         var logic = Sources.Update("Console.WriteLine(score); score++;", "private int score;");
 
-        Assert.That(logic.Frame().OfType<ActionStep>().Select(s => s.Kind), Is.EqualTo(new[] { StepKind.Setup, StepKind.State }));
+        Assert.That(logic.Frame().OfType<ActionStep>().Select(s => s.Kind), Is.EqualTo(new[] { StepKind.Code, StepKind.State }));
     }
 }

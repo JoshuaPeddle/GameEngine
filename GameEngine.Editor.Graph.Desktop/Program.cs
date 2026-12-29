@@ -42,7 +42,7 @@ internal sealed class GraphApp : Application
                     window.Title = "Reading " + Path.GetFileName(path);
                     var project = await Task.Run(() => LogicProject.OpenAsync(path));
                     window.Title = "Scene logic: " + Path.GetFileNameWithoutExtension(path);
-                    panel.OpenProject(project, Option(args, "--scene"));
+                    await panel.OpenAsync(project, Option(args, "--scene"));
                 }
                 catch (Exception problem) when (problem is IOException or InvalidOperationException or ArgumentException)
                 {

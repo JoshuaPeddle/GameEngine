@@ -4,66 +4,140 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace GameEngine.Editor.Graph.Extraction;
 
-// Answers "does calling this change anything?" for the project's own methods, so that helpers
-// which only compute a value never earn a node.
+// Answers "could calling this change anything?". Only code that is known to compute a value and
+// nothing else counts as harmless; an unknown call counts as an effect.
 internal sealed class EffectIndex(CodeModel code)
 {
     private readonly Dictionary<ISymbol, bool> effects = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, bool> gameplay = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, IParameterSymbol?> tags = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<ISymbol, bool> building = new(SymbolEqualityComparer.Default);
 
-    public static bool IsCreateEntity(IMethodSymbol method) =>
-        method.Name == "CreateEntity" && CodeModel.Is(method.ContainingType, "EntityManager");
+    public static bool IsCreateEntity(IMethodSymbol method) => method.Name == "CreateEntity" && CodeModel.Is(method.ContainingType, "EntityManager");
 
     public bool HasEffects(IMethodSymbol method) => Search(method, effects, _ => true);
 
-    // Changes that only affect how something looks: text, animation, scale, rotation, layer.
-    public bool IsCosmetic(IMethodSymbol method) => HasEffects(method) && !Search(method, gameplay, node => node is not ExpressionSyntax e || !IsLook(e));
+    public bool HasEffects(SyntaxNode node) => Contains(node, effects, _ => true);
 
-    private bool Search(IMethodSymbol method, Dictionary<ISymbol, bool> cache, Func<SyntaxNode, bool> counts)
+    // Changes that only affect how something looks: text, animation, scale, rotation, layer.
+    public bool IsCosmetic(IMethodSymbol method) => HasEffects(method) && !Search(method, gameplay, e => !IsLook(e));
+
+    private bool Search(IMethodSymbol method, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
     {
         method = method.OriginalDefinition;
         if (cache.TryGetValue(method, out bool known)) return known;
+        if (CodeModel.BodyOf(method) is not { } body)
+            return cache[method] = method.MethodKind is not (MethodKind.PropertyGet or MethodKind.Constructor) && !method.IsImplicitlyDeclared;
         cache[method] = false;
-        bool found = false;
-        foreach (var node in CodeModel.BodyOf(method)?.DescendantNodesAndSelf() ?? [])
+        return cache[method] = Contains(body, cache, counts);
+    }
+
+    private bool Contains(SyntaxNode body, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
+    {
+        foreach (var node in body.DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax))
         {
-            found = node switch
+            bool found = node switch
             {
-                AssignmentExpressionSyntax a => Outside(a.Left) && counts(a.Left),
-                PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Outside(p.Operand) && counts(p.Operand),
-                PrefixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Outside(p.Operand) && counts(p.Operand),
-                InvocationExpressionSyntax call when code.Symbol(call) is IMethodSymbol target => Calls(call, target, cache, counts),
+                AssignmentExpressionSyntax a => Changes(a.Left) && counts(a.Left) || a.Left is ExpressionSyntax left && Setter(left) is { } setter && Search(setter, cache, counts),
+                PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand) && counts(p.Operand),
+                PrefixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand) && counts(p.Operand),
+                InvocationExpressionSyntax call => Calls(call, cache, counts),
+                BaseObjectCreationExpressionSyntax created => Creates(created, cache, counts),
+                IdentifierNameSyntax or MemberAccessExpressionSyntax when code.Symbol(node) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null => Search(getter, cache, counts),
                 _ => false
             };
-            if (found) break;
+            if (found) return true;
         }
-        return cache[method] = found;
+        return false;
     }
 
-    private bool Calls(InvocationExpressionSyntax call, IMethodSymbol target, Dictionary<ISymbol, bool> cache, Func<SyntaxNode, bool> counts)
+    private bool Creates(BaseObjectCreationExpressionSyntax created, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
     {
-        if (target.MethodKind == MethodKind.DelegateInvoke) return target.ReturnsVoid;
-        if (IsCreateEntity(target) || target.ContainingType?.Name == "AudioSystem" && target.Name == "Play") return true;
-        if (code.IsOwn(target)) return CodeModel.BodyOf(target) == null ? target.ReturnsVoid : Search(target, cache, counts);
-        return target.Name is "Add" or "Clear" or "Remove" or "Enqueue" or "Dequeue" or "TryDequeue" or "Push" or "Pop" or "Insert" or "RemoveAt"
-            && call.Expression is MemberAccessExpressionSyntax { Expression: var receiver } && Outside(receiver);
+        if (code.Symbol(created) is not IMethodSymbol constructor) return code.Type(created) is null or IErrorTypeSymbol;
+        if (!code.IsOwn(constructor)) return !KnownCalls.IsPlainValue(constructor.ContainingType);
+        // Filling in the new object is what a constructor is for; only what reaches outside it counts.
+        return CodeModel.BodyOf(constructor) is { } body && body.DescendantNodesAndSelf().Any(n => n is InvocationExpressionSyntax call && Calls(call, cache, counts));
     }
 
-    private bool Outside(ExpressionSyntax target)
+    // The code behind an own property, when setting it runs more than an assignment.
+    public IMethodSymbol? Setter(ExpressionSyntax target) =>
+        code.Symbol(CodeModel.Strip(target)) is IPropertySymbol { SetMethod: { } setter } property && code.IsOwn(property) && CodeModel.BodyOf(setter) is { } body
+        && body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any() && HasEffects(setter) ? setter : null;
+
+    private bool Calls(InvocationExpressionSyntax call, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
+    {
+        if (code.Symbol(call) is not IMethodSymbol target) return !IsNameOf(call);
+        if (target.MethodKind == MethodKind.DelegateInvoke) return target.ReturnsVoid || !(target.ContainingType.Name is "Func" or "Predicate" or "Comparison");
+        if (KnownCalls.Kind(target) is { } kind)
+            return kind switch
+            {
+                KnownCall.Pure or KnownCall.Wiring => false,
+                KnownCall.Mutation => Mutated(call, target) is not { } changed || !IsBeingBuilt(changed),
+                _ => true
+            };
+        if (!code.IsOwn(target)) return true;
+        var targets = code.Targets(target, CodeModel.Receiver(call), null);
+        return targets.Count == 0 || targets.Any(t => Search(t.Method, cache, counts));
+    }
+
+    // What a list call changes: its receiver, or the first argument of a static helper.
+    public static ExpressionSyntax? Mutated(InvocationExpressionSyntax call, IMethodSymbol method) =>
+        method is { IsStatic: true, IsExtensionMethod: false } ? Binding.Argument(call, 0) : CodeModel.Receiver(call);
+
+    public static bool IsNameOf(InvocationExpressionSyntax call) => call.Expression is IdentifierNameSyntax { Identifier.Text: "nameof" };
+
+    // Whether writing to this reaches anything that outlives the method.
+    public bool Changes(ExpressionSyntax target)
     {
         target = CodeModel.Strip(target);
-        return target switch
+        switch (target)
         {
-            ElementAccessExpressionSyntax e => Outside(e.Expression),
-            TupleExpressionSyntax t => t.Arguments.Any(a => Outside(a.Expression)),
-            MemberAccessExpressionSyntax m when code.Symbol(m) is IFieldSymbol or IPropertySymbol => !IsLocalValue(m.Expression),
-            _ => code.Symbol(target) is IFieldSymbol or IPropertySymbol or IEventSymbol
+            case ElementAccessExpressionSyntax e: return !IsBeingBuilt(e.Expression);
+            case TupleExpressionSyntax t: return t.Arguments.Any(a => Changes(a.Expression));
+            case DeclarationExpressionSyntax: return false;
+            case MemberAccessExpressionSyntax m when code.Symbol(m) is IFieldSymbol or IPropertySymbol: return !IsLocalValue(m.Expression) && !IsBeingBuilt(m.Expression);
+        }
+        return code.Symbol(target) switch
+        {
+            IDiscardSymbol => false,
+            ILocalSymbol local => local.RefKind != RefKind.None,
+            IParameterSymbol parameter => parameter.RefKind is RefKind.Ref or RefKind.Out,
+            _ => true
         };
     }
 
-    private bool IsLocalValue(ExpressionSyntax owner) =>
-        code.Symbol(CodeModel.Strip(owner)) is ILocalSymbol && code.Type(owner)?.IsValueType == true;
+    private bool IsLocalValue(ExpressionSyntax owner)
+    {
+        owner = CodeModel.Strip(owner);
+        if (owner is MemberAccessExpressionSyntax m && code.Type(m)?.IsValueType == true && code.Symbol(m) is IFieldSymbol) return IsLocalValue(m.Expression);
+        return code.Symbol(owner) is ILocalSymbol { RefKind: RefKind.None } or IParameterSymbol { RefKind: RefKind.None } && code.Type(owner)?.IsValueType == true;
+    }
+
+    // A list or array made in this method and not yet given to anything else is a scratch value.
+    public bool IsBeingBuilt(ExpressionSyntax owner)
+    {
+        if (code.Symbol(CodeModel.Strip(owner)) is not ILocalSymbol local) return false;
+        if (building.TryGetValue(local, out bool known)) return known;
+        building[local] = false;
+        if (code.Initializer(local) is not { } value) return false;
+        value = CodeModel.Strip(value);
+        bool made = value is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax or CollectionExpressionSyntax
+            || value is BaseObjectCreationExpressionSyntax created && code.Type(created) is { } type && !code.IsOwn(type) && KnownCalls.IsPlainValue(type)
+            || value is InvocationExpressionSyntax call && code.Symbol(call) is IMethodSymbol { Name: "ToList" or "ToArray" or "Split" or "ToDictionary" or "ToHashSet" };
+        if (!made) return false;
+        var body = value.FirstAncestorOrSelf<SyntaxNode>(n => n is MemberDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax);
+        return building[local] = body != null && body.DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Where(id => id.Identifier.Text == local.Name && SymbolEqualityComparer.Default.Equals(code.Symbol(id), local)).All(StaysHere);
+    }
+
+    private bool StaysHere(IdentifierNameSyntax id) => id.Parent switch
+    {
+        MemberAccessExpressionSyntax m => m.Expression == id,
+        ElementAccessExpressionSyntax e => e.Expression == id,
+        ForEachStatementSyntax or InterpolationSyntax or ReturnStatementSyntax => true,
+        ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } => code.Symbol(call) is IMethodSymbol method && KnownCalls.Kind(method) == KnownCall.Pure,
+        _ => false
+    };
 
     private bool IsLook(ExpressionSyntax target)
     {
@@ -78,18 +152,43 @@ internal sealed class EffectIndex(CodeModel code)
         method = method.OriginalDefinition;
         if (tags.TryGetValue(method, out var known)) return known;
         tags[method] = null;
-        foreach (var call in CodeModel.BodyOf(method)?.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>() ?? [])
-        {
-            if (code.Symbol(call) is not IMethodSymbol target) continue;
-            ExpressionSyntax? tag = IsCreateEntity(target) ? call.ArgumentList.Arguments[0].Expression
-                : code.IsOwn(target) && TagParameter(target) is { } inner
-                    ? Binding.Match(target, call.ArgumentList).FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.Parameter, inner)).Expression : null;
-            if (tag != null && code.Symbol(tag) is IParameterSymbol parameter && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, method)
-                && !method.ReturnsVoid)
-                return tags[method] = parameter;
-        }
-        return null;
+        if (method.ReturnsVoid || CodeModel.IsVirtual(method) || CodeModel.BodyOf(method) is not { } body) return null;
+        var created = body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Select(call => (Call: call, Method: code.Symbol(call) as IMethodSymbol))
+            .Where(c => c.Method != null && (IsCreateEntity(c.Method) || code.IsOwn(c.Method) && !SymbolEqualityComparer.Default.Equals(c.Method.OriginalDefinition, method) && TagParameter(c.Method) != null)).ToList();
+        // One entity, made every time: a helper that sometimes spawns, or spawns two, is a behaviour.
+        if (created.Count != 1 || !OnlyBuilds(body, created[0].Call)) return null;
+        var (single, target) = created[0];
+        var tag = IsCreateEntity(target!) ? Binding.Argument(single, 0)
+            : Binding.Match(target!, single.ArgumentList).FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.Parameter, TagParameter(target!))).Expression;
+        return tag != null && code.Symbol(tag) is IParameterSymbol parameter && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, method) && code.IsSettled(parameter)
+            ? tags[method] = parameter : null;
     }
+
+    // "Sprite(tag, ...)" may only make the entity and set it up; anything else it does to the
+    // game would be lost by showing the call as a plain spawn.
+    private bool OnlyBuilds(SyntaxNode body, InvocationExpressionSyntax spawn)
+    {
+        if (spawn.Ancestors().TakeWhile(a => a != body).Any(a => a is IfStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or SwitchStatementSyntax or ConditionalExpressionSyntax or AnonymousFunctionExpressionSyntax)) return false;
+        return !body.DescendantNodesAndSelf().Any(node => node switch
+        {
+            AssignmentExpressionSyntax a => Changes(a.Left) && !IsLook(a.Left) && !OnNewThing(a.Left),
+            PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand),
+            PrefixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand),
+            InvocationExpressionSyntax call when call != spawn => code.Symbol(call) is not IMethodSymbol target || KnownCalls.Kind(target) switch
+            {
+                KnownCall.Pure or KnownCall.AddComponent => false,
+                KnownCall.Mutation => !IsBookkeeping(call),
+                null when code.IsOwn(target) => HasEffects(target),
+                _ => true
+            },
+            _ => false
+        });
+    }
+
+    private bool IsBookkeeping(InvocationExpressionSyntax call) => call.ArgumentList.Arguments is [{ Expression: var added }] && code.Symbol(CodeModel.Strip(added)) is ILocalSymbol local && CodeModel.Is(local.Type, "Entity");
+
+    private bool OnNewThing(ExpressionSyntax target) => CodeModel.Strip(target) is MemberAccessExpressionSyntax { Expression: var owner }
+        && code.Symbol(CodeModel.Strip(owner) is MemberAccessExpressionSyntax inner ? CodeModel.Strip(inner.Expression) : CodeModel.Strip(owner)) is ILocalSymbol local && code.Initializer(local) is { } made && CodeModel.Strip(made) is BaseObjectCreationExpressionSyntax;
 
     public bool BuildsText(IMethodSymbol method) => CodeModel.Is(method.ReturnType, "CText")
         || CodeModel.BodyOf(method)!.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>().Any(c => CodeModel.Is(code.Type(c), "CText"));

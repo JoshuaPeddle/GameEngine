@@ -11,7 +11,8 @@ public sealed record PaintState
 
     // 0 to 1: how recently the code behind a site ran. Null when nothing is being traced.
     public Func<int, float>? Heat { get; init; }
-    public Func<int, long>? Count { get; init; }
+    // Null for a step whose runs cannot be counted.
+    public Func<int, long?>? Count { get; init; }
 
     // The stages a running scene is in now.
     public IReadOnlySet<string>? Current { get; init; }
@@ -43,7 +44,10 @@ public static class GraphPainter
         RowKind.Scene => ("GO TO", SKColor.Parse("#FF9BD2")),
         RowKind.Look => ("LOOK", SKColor.Parse("#8D98AB")),
         RowKind.Call => ("DO", SKColor.Parse("#86A8E8")),
-        RowKind.Code => ("CODE", SKColor.Parse("#6D7788")),
+        RowKind.Code => ("AS CODE", SKColor.Parse("#FFD166")),
+        RowKind.Detail => ("DETAIL", SKColor.Parse("#6D7788")),
+        RowKind.Else => ("OTHERWISE", SKColor.Parse("#F5B65A")),
+        RowKind.Try => ("TRY", SKColor.Parse("#F5B65A")),
         RowKind.OnlyIf => ("ONLY IF", SKColor.Parse("#F5B65A")),
         RowKind.If => ("IF", SKColor.Parse("#F5B65A")),
         RowKind.Stop => ("STOP", SKColor.Parse("#FF8A7A")),
@@ -64,6 +68,9 @@ public static class GraphPainter
     public static SKBitmap ToBitmap(GraphView view, float scale = 1.5f, PaintState? state = null, float margin = 40)
     {
         var bounds = view.Bounds;
+        string[] legend = state?.Count == null ? [RowsLegend] : [RowsLegend, CountsLegend];
+        var lines = legend.SelectMany(l => GraphMetrics.Wrap(l, GraphMetrics.SmallFont, Math.Max(520, bounds.Width), 8)).ToList();
+        bounds = new SKRect(bounds.Left, bounds.Top - lines.Count * 16 - 14, Math.Max(bounds.Right, bounds.Left + 520), bounds.Bottom);
         const float largest = 16000;
         scale = Math.Min(scale, largest / Math.Max(1, Math.Max(bounds.Width, bounds.Height) + margin * 2));
         var bitmap = new SKBitmap((int)Math.Ceiling((bounds.Width + margin * 2) * scale), (int)Math.Ceiling((bounds.Height + margin * 2) * scale));
@@ -71,6 +78,8 @@ public static class GraphPainter
         canvas.Clear(Background);
         canvas.Scale(scale);
         canvas.Translate(margin - bounds.Left, margin - bounds.Top);
+        using var quiet = Fill(Quiet);
+        for (int i = 0; i < lines.Count; i++) canvas.DrawText(lines[i], bounds.Left, bounds.Top + 12 + i * 16, SKTextAlign.Left, GraphMetrics.SmallFont, quiet);
         Paint(canvas, view, 1, bounds, state ?? new PaintState());
         return bitmap;
     }
@@ -250,15 +259,20 @@ public static class GraphPainter
         }
         if (zoom < TitleOnlyBelow) return;
         float x = left + GraphMetrics.Padding + GraphMetrics.ChipWidth, y = top;
-        using var lead = Fill(SKColor.Parse("#F2C987"));
         using var ink = Fill(row.Kind == RowKind.More ? Quiet : Ink);
-        if ((row.LeadLines.Count > 0 || row.Continues) && node.Style != NodeStyle.Table)
+        if (row.IsConditional)
         {
-            using var under = Fill(SKColor.Parse("#F5B65A").WithAlpha(110));
-            canvas.DrawRect(SKRect.Create(x - 7, top + (row.Continues ? -GraphMetrics.RowGap - 2 : 2), 2, row.Height - (row.Continues ? 0 : 5)), under);
+            // Everything that depends on the condition sits inside its bracket.
+            float from = row.Continues ? top - GraphMetrics.RowGap : top + row.LeadLines.Count * GraphMetrics.LineHeight;
+            using var under = Fill(SKColor.Parse("#F5B65A").WithAlpha(26));
+            using var bracket = Fill(SKColor.Parse("#F5B65A").WithAlpha(150));
+            canvas.DrawRect(new SKRect(x, from, node.Bounds.Right - 6, top + row.Height - 3), under);
+            canvas.DrawRect(SKRect.Create(x, from, 3, top + row.Height - 3 - from), bracket);
         }
+        using var lead = Fill(SKColor.Parse("#F2C987"));
         foreach (var line in row.LeadLines) { canvas.DrawText(line, x, y + 13.5f, SKTextAlign.Left, GraphMetrics.LeadFont, lead); y += GraphMetrics.LineHeight; }
-        foreach (var line in row.Lines) { canvas.DrawText(line, x, y + 13.5f, SKTextAlign.Left, GraphMetrics.TextFont, ink); y += GraphMetrics.LineHeight; }
+        x += row.Indent;
+        foreach (var line in row.Lines) { canvas.DrawText(line, x, y + 13.5f, SKTextAlign.Left, row.Kind is RowKind.Code or RowKind.Detail ? GraphMetrics.CodeFont : GraphMetrics.TextFont, ink); y += GraphMetrics.LineHeight; }
         if (row.Target != null && row.Lines.Count > 0)
         {
             float end = x + GraphMetrics.TextFont.MeasureText(row.Lines[^1]) + 8;
@@ -266,14 +280,18 @@ public static class GraphPainter
             canvas.DrawLine(end, y - 8.5f, end + 4, y - 5.5f + 0.5f, arrow);
             canvas.DrawLine(end + 4, y - 5, end, y - 1.5f, arrow);
         }
-        if (state.Count is { } count && row.Site >= 0)
+        if (state.Count is { } count && row.Kind is not RowKind.More && (row.Site >= 0 || row.Source != null && node.Style != NodeStyle.State))
         {
-            string times = count(row.Site) is var n && n == 0 ? "never" : "×" + (n < 1000 ? n.ToString() : n < 10_000 ? $"{n / 1000.0:0.0}k" : $"{n / 1000}k");
-            using var tint = Fill(n == 0 ? SKColor.Parse("#7B8698") : Hot);
-            float width = GraphMetrics.SmallFont.MeasureText(times);
-            canvas.DrawText(times, node.Bounds.Right - width - 9, top + 13, SKTextAlign.Left, GraphMetrics.SmallFont, tint);
+            long? runs = row.Site >= 0 ? count(row.Site) : null;
+            string times = runs switch { null => "?", 0 => "not yet", < 1000 => "×" + runs, < 10_000 => $"×{runs / 1000.0:0.0}k", < 1_000_000 => $"×{runs / 1000}k", _ => $"×{runs / 1_000_000.0:0.0}m" };
+            using var tint = Fill(runs is > 0 ? Hot : SKColor.Parse("#8A95A8"));
+            canvas.DrawText(times, node.Bounds.Right - 8, top + 13, SKTextAlign.Right, GraphMetrics.SmallFont, tint);
         }
     }
+
+    public static readonly string CountsLegend = "×12  ran 12 times in this run, from wherever it was called.   not yet  has not run in this run; it still might.   ?  cannot be counted here.";
+
+    public static readonly string RowsLegend = "A bracketed row runs only if the line above it holds. … stands for more conditions; open the card to see them all. AS CODE is shown as written because it could not be put into words.";
 
     private static SKColor Mix(SKColor a, SKColor b, float t) => new(
         (byte)(a.Red + (b.Red - a.Red) * t), (byte)(a.Green + (b.Green - a.Green) * t), (byte)(a.Blue + (b.Blue - a.Blue) * t), a.Alpha);

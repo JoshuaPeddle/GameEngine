@@ -13,8 +13,11 @@ public sealed class StageReader
 
     private readonly List<(StateMachine Machine, Func<object?> Read)> readers = [];
 
+    public Scene Scene { get; }
+
     public StageReader(Scene scene, SceneLogic logic)
     {
+        Scene = scene;
         foreach (var machine in logic.Machines)
         {
             if (Holder(scene, machine.Holder) is not { } holder) continue;

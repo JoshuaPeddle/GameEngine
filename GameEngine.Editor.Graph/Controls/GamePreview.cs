@@ -19,6 +19,8 @@ public sealed class GamePreview : Control, IDisposable
 {
     private Engine? engine;
     private LogicTrace? trace;
+    private SceneLogic? logic;
+    private StageReader? stages;
 
     public GamePreview()
     {
@@ -28,7 +30,7 @@ public sealed class GamePreview : Control, IDisposable
     }
 
     public HeatMap? Heat { get; private set; }
-    public StageReader? Stages { get; private set; }
+    public bool IsOnTracedScene => trace?.IsOnTracedScene != false;
     public Engine? Engine => engine;
     public string? Problem => engine?.Fault?.ToString();
 
@@ -36,7 +38,8 @@ public sealed class GamePreview : Control, IDisposable
     {
         Dispose();
         trace = next;
-        Heat = new HeatMap(next.Counts.Length);
+        this.logic = logic;
+        Heat = new HeatMap(next.Counts.Length, next.Unmeasured);
         engine = new Engine(audioEnabled: false, assetSource: Content(contentFolder));
         engine.RenderOptions.DrawFps = false;
         engine.SizeChanged(Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
@@ -44,8 +47,15 @@ public sealed class GamePreview : Control, IDisposable
         engine.ChangeScene(scene);
         engine.Tick(0);
         engine.NotifyFirstPresent();
-        Stages = new StageReader(scene, logic);
         InvalidateVisual();
+    }
+
+    // A restarted scene is a new object, so the stage is always read from the one playing now.
+    public IReadOnlySet<string>? CurrentStages()
+    {
+        if (trace is not { IsOnTracedScene: true, Current: { } playing } || logic == null) return null;
+        if (stages?.Scene != playing) stages = new StageReader(playing, logic);
+        return stages.Current();
     }
 
     public void Step(double seconds)
@@ -116,7 +126,7 @@ public sealed class GamePreview : Control, IDisposable
         engine = null;
         trace = null;
         Heat = null;
-        Stages = null;
+        stages = null;
         InvalidateVisual();
     }
 

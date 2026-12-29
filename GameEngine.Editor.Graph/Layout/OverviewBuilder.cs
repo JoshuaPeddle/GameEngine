@@ -66,7 +66,7 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         {
             var collisions = new List<(LoopStep Loop, string? When)>();
             var rows = Rules(item.Body, collisions);
-            if (rows.Count > 0) roots.Add(Card(item.Id, NodeStyle.Event, item.Title, item.Note, rows, item.Source, null));
+            if (rows.Count > 0) roots.Add(Card(item.Id, NodeStyle.Event, item.Title, Note(item.Note, Hidden(item.Body)), rows, item.Source, null));
             for (int i = 0; i < collisions.Count; i++)
                 if (Rules(collisions[i].Loop.Body, []) is { Count: > 0 } touching)
                     roots.Add(Card($"{item.Id}/touch{i}", NodeStyle.Event, "When things touch", "each collision, every frame" + (collisions[i].When is { } when ? ", " + when : ""),
@@ -79,10 +79,25 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
 
     private bool Shared(string id) => callers.GetValueOrDefault(id) >= SharedHelper;
 
+    private static string? Note(params string?[] parts) => string.Join("  ·  ", parts.OfType<string>()) is { Length: > 0 } note ? note : null;
+
+    // What a card leaves out, so a summary never passes for the whole of a behaviour.
+    private string? Hidden(LogicBlock body)
+    {
+        var all = body.Descendants().ToList();
+        int code = all.Count(s => s is ActionStep { Kind: StepKind.Detail } && !options.Shows(s)), looks = all.Count(s => s is ActionStep { Kind: StepKind.Visual } && !options.Shows(s));
+        int timers = all.Count(s => s is ActionStep { Kind: StepKind.Timer });
+        int checks = all.Count(s => s is GuardStep { IsSafety: true }) + all.OfType<DecisionStep>().SelectMany(d => d.Branches).Count(b => b.IsSafety);
+        var parts = new[] { Count(timers, "timer"), Count(checks, "check that something exists", "checks that something exists"), Count(looks, "visual"), Count(code, "code detail") }.OfType<string>().ToList();
+        return parts.Count == 0 ? null : "Not shown: " + string.Join(", ", parts);
+
+        static string? Count(int n, string one, string? many = null) => n == 0 ? null : $"{n} {(n == 1 ? one : many ?? one + "s")}";
+    }
+
     private GraphNode MethodCard(LogicMethod method)
     {
-        string note = string.Join("  ·  ", new[] { method.Owner.Length > 0 ? "in " + method.Owner : null, Shared(method.Id) ? $"used in {callers[method.Id]} places" : null }.OfType<string>());
-        return Card(method.Id, NodeStyle.Method, method.Title, note.Length > 0 ? note : null, Rules(method.Body, null), method.Source, method.Id);
+        return Card(method.Id, NodeStyle.Method, method.Title, Note(method.Owner.Length > 0 ? "in " + method.Owner : null, Shared(method.Id) ? $"used in {callers[method.Id]} places" : null, Hidden(method.Body)),
+            Rules(method.Body, null), method.Source, method.Id);
     }
 
     private GraphView Map(List<GraphNode> roots)
@@ -194,11 +209,13 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         }
         Part("spawns", steps.Where(s => s.Kind == StepKind.Spawn).Select(s => s.Subject), 3);
         Part("changes", steps.Where(s => s.Kind == StepKind.State).Select(s => s.Subject), 4);
-        Part("goes to", steps.Where(s => s.Kind == StepKind.Scene).Select(s => s.Text.Replace("Go to ", "").ToLowerInvariant()), 2);
+        Part("may", steps.Where(s => s.Kind == StepKind.Scene).Select(s => s.Text.ToLowerInvariant()), 2);
         Part("runs", steps.Where(s => s.Kind == StepKind.Call && s.Target != null && scene.Methods.ContainsKey(s.Target)).Select(s => scene.Methods[s.Target!].Title.ToLowerInvariant()), 3);
         if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Motion)) parts.Add("moves things");
         if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Say)) parts.Add("tells the player something");
-        return parts.Count == 0 ? "small helper" : string.Join("; ", parts);
+        if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Code)) parts.Add("runs code shown as written");
+        if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Call)) parts.Add("asks something else to act");
+        return parts.Count == 0 ? $"only bookkeeping ({steps.Count} {(steps.Count == 1 ? "step" : "steps")})" : string.Join("; ", parts);
     }
 
     private GraphNode Card(string id, NodeStyle style, string title, string? note, List<GraphRow> rows, SourceSpan source, string? method, int site = -1)
@@ -239,8 +256,10 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         }
     }
 
-    // Flattens a flow into "if this: that" lines. Conditions pile up as the code nests; the last
-    // two are shown and an ellipsis says when there were more.
+    private sealed record When(string Text, bool IsEach, bool IsSafety);
+
+    // Flattens a flow into rows, each under every condition it needs. The last two conditions are
+    // written out and an ellipsis stands for more, so a row never looks freer than it is.
     private List<GraphRow> Rules(LogicBlock body, List<(LoopStep Loop, string? When)>? collisions)
     {
         var rows = new List<GraphRow>();
@@ -248,44 +267,46 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         Walk(body, []);
         return rows;
 
-        void Walk(LogicBlock block, IReadOnlyList<string> when)
+        void Walk(LogicBlock block, IReadOnlyList<When> when)
         {
             foreach (var step in block.Steps.Where(options.Shows))
                 switch (step)
                 {
                     case ActionStep { Kind: StepKind.Timer }: break;
                     case ActionStep action: Add(action, Lead(when)); break;
-                    case GuardStep guard: when = [.. when, guard.Condition]; break;
+                    case GuardStep guard: when = [.. when, new When(guard.Condition, false, guard.IsSafety)]; break;
                     case LoopStep { IsCollision: true } touching when collisions != null: collisions.Add((touching, Lead(when))); break;
-                    case LoopStep loop: Walk(loop.Body, loop.IsCollision ? [.. when, "things touch"] : loop.Text.StartsWith("For each", StringComparison.Ordinal) ? [.. when, "for each" + loop.Text[8..]] : when); break;
+                    case LoopStep loop: Walk(loop.Body, [.. when, new When(loop.IsCollision ? "for each thing touched" : char.ToLowerInvariant(loop.Text[0]) + loop.Text[1..], true, false)]); break;
+                    case CallbackStep later: Walk(later.Body, [.. when, new When(later.Text, true, false)]); break;
+                    case TryStep attempt:
+                        Walk(attempt.Body, when);
+                        foreach (var handler in attempt.Handlers) Walk(handler.Body, [.. when, new When(handler.Condition, true, false)]);
+                        if (attempt.Finally != null) Walk(attempt.Finally, [.. when, new When(TryStep.AfterwardsText, true, false)]);
+                        break;
                     case DecisionStep decision:
-                        foreach (var branch in decision.Branches) Walk(branch.Body, [.. when, When(decision, branch)]);
-                        if (decision.Rest != null) when = [.. when, decision.Rest];
+                        foreach (var branch in decision.Branches) Walk(branch.Body, [.. when, new When(branch.Meaning ?? branch.Condition, false, branch.IsSafety)]);
                         break;
                 }
         }
 
-        static string When(DecisionStep decision, LogicBranch branch) =>
-            decision.Question != null ? $"{decision.Question.Replace("Which ", "").TrimEnd('?')} is {branch.Condition}"
-            : branch.IsOtherwise ? branch.Meaning ?? "none of those" : branch.Condition;
-
-        static string? Lead(IReadOnlyList<string> when)
+        // Conditions are checked one after another, and the game can change in between, so they are
+        // joined with "then" and never merged into one test.
+        static string? Lead(IReadOnlyList<When> when)
         {
-            if (when.Count == 0) return null;
-            var last = when.TakeLast(2).ToList();
-            var each = last.Where(w => w.StartsWith("for each", StringComparison.Ordinal)).Select(w => Words.Clip(w, 80)).ToList();
-            string tests = Words.All(last.Where(w => !w.StartsWith("for each", StringComparison.Ordinal)).Select(w => Words.Clip(w, 110)));
-            return (when.Count > 2 ? "… " : "") + string.Join(", ", each.Append(tests.Length > 0 ? "if " + tests : "").Where(t => t.Length > 0));
+            var told = when.Where(w => !w.IsSafety).ToList();
+            if (told.Count == 0) return when.Count == 0 ? null : "if " + Words.Clip(when[^1].Text, 110);
+            var last = told.TakeLast(2).Select(w => (w.IsEach ? "" : "if ") + Words.Clip(w.Text, 110));
+            return (told.Count > 2 ? "… then " : "") + string.Join(", then ", last);
         }
 
         void Add(ActionStep action, string? lead)
         {
             var kind = FlowBuilder.Kind(action.Kind);
-            string words = Words.Clip(action.Text, 70);
+            string words = Words.Clip(action.Text, 90);
             bool same = rows.Count > 0 && lead == current;
-            if (same && rows[^1] is { Target: null } last && action.Target == null && last.Kind == kind && last.Text.Length + words.Length < 100)
-                rows[^1] = new GraphRow { Kind = kind, Lead = last.Lead, Continues = last.Continues, Text = last.Text + ";  " + words, Source = last.Source, Site = last.Site };
-            else rows.Add(new GraphRow { Kind = kind, Lead = same ? null : lead, Continues = same && lead != null, Text = words, Source = action.Source, Site = action.Site, Target = action.Target });
+            if (same && rows[^1] is { Target: null } last && action.Target == null && last.Kind == kind && kind != RowKind.Code && last.Text.Length + words.Length < 100 && (last.Site < 0) == (action.Site < 0))
+                rows[^1] = new GraphRow { Kind = kind, Lead = last.Lead, IsConditional = last.IsConditional, Continues = last.Continues, Text = last.Text + ";  " + words, Source = last.Source, Site = last.Site };
+            else rows.Add(new GraphRow { Kind = kind, Lead = same ? null : lead, IsConditional = lead != null, Continues = same && lead != null, Text = words, Source = action.Source, Site = action.Site, Target = action.Target });
             current = lead;
         }
     }

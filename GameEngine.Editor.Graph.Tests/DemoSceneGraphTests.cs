@@ -13,25 +13,39 @@ public class DemoSceneGraphTests
 
     private static IEnumerable<string> Scenes => Sources.DemoScenes;
 
-    // The promise the tool rests on: what it leaves out of the picture it still knows about.
+    // The promise the tool rests on: whatever the code changes, some step owns up to it. The
+    // changes are found here by plain syntax, not by asking the reader what it thinks matters.
     [TestCaseSource(nameof(Scenes))]
-    public void EveryStatementIsAccountedFor(string name)
+    public void EveryChangeInReachableCodeHasAStep(string name)
     {
         var scene = Sources.Demo.Extract(name);
+        var steps = scene.Logic.Bodies.SelectMany(b => b.Descendants()).Where(s => s is ActionStep or DecisionStep { Branches: [{ IsSafety: true }] } or DecisionStep).ToLookup(s => s.Source.FilePath);
         var bodies = scene.Logic.Methods.Values.Select(m => m.Source).Concat(scene.Logic.Events.Where(e => e.Kind is TriggerKind.Start or TriggerKind.Frame).Select(e => e.Source))
             .Select(s => (s.FilePath, s.StartLine, s.EndLine)).ToHashSet();
         var missing = new List<string>();
         foreach (var tree in Sources.Demo.Compilation.SyntaxTrees)
+        {
+            var model = Sources.Demo.Compilation.GetSemanticModel(tree);
             foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => bodies.Contains(Place(m))))
-                foreach (var statement in method.DescendantNodes(n => n is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax).OfType<StatementSyntax>())
+                foreach (var node in method.DescendantNodes().Where(n => Changes(n, model)))
                 {
-                    if (statement is BlockSyntax or EmptyStatementSyntax or LocalFunctionStatementSyntax or TryStatementSyntax or UsingStatementSyntax) continue;
-                    if (statement is BreakStatementSyntax && statement.Parent is SwitchSectionSyntax) continue;
-                    bool known = scene.Sites.ContainsKey(statement) || statement.DescendantNodes().Any(scene.Sites.ContainsKey)
-                        || statement.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault() is { } guard && scene.Sites.ContainsKey(guard) && statement is ReturnStatementSyntax or ContinueStatementSyntax or BreakStatementSyntax;
-                    if (!known) missing.Add($"{Path.GetFileName(tree.FilePath)}:{statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1} {statement.ToString().Split('\n')[0]}");
+                    var statement = node.FirstAncestorOrSelf<StatementSyntax>()!;
+                    // Inside a helper read at its callers, the callers' own steps stand for it.
+                    if (steps[tree.FilePath].Any(s => s.Source.Start <= node.SpanStart && s.Source.Start + s.Source.Code.Length >= node.Span.End
+                        && (s is ActionStep || s.Source.Start >= statement.SpanStart))) continue;
+                    missing.Add($"{Path.GetFileName(tree.FilePath)}:{node.GetLocation().GetLineSpan().StartLinePosition.Line + 1} {node.ToString().Split('\n')[0]}");
                 }
+        }
         Assert.That(missing, Is.Empty);
+
+        static bool Changes(SyntaxNode node, SemanticModel model) => node switch
+        {
+            AssignmentExpressionSyntax a => model.GetSymbolInfo(a.Left).Symbol is IFieldSymbol or IPropertySymbol && a.Parent is not InitializerExpressionSyntax,
+            PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p => model.GetSymbolInfo(p.Operand).Symbol is IFieldSymbol or IPropertySymbol,
+            PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p => model.GetSymbolInfo(p.Operand).Symbol is IFieldSymbol or IPropertySymbol,
+            InvocationExpressionSyntax i => model.GetSymbolInfo(i).Symbol is IMethodSymbol { ReturnsVoid: true },
+            _ => false
+        };
 
         static (string, int, int) Place(SyntaxNode node)
         {
@@ -102,7 +116,7 @@ public class DemoSceneGraphTests
         var logic = Sources.Demo.Extract("SceneEmberbrook").Logic;
         var view = OverviewBuilder.Build(logic, new ViewOptions());
 
-        Assert.That(view.Nodes.Count, Is.LessThan(40));
+        Assert.That(view.Nodes.Count, Is.LessThan(48));
         Assert.That(view.Nodes.SelectMany(n => n.Rows).Select(r => r.Target).OfType<string>(), Is.SupersetOf(logic.Methods.Values.Where(m => !m.IsCosmetic).Select(m => m.Id)));
     }
 

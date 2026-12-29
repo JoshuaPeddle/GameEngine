@@ -21,16 +21,17 @@ internal static class Sources
     private static LogicProject OpenDemo() =>
         Task.Run(() => LogicProject.OpenAsync(Path.Combine(Root(), "GameEngine.Demo", "GameEngine.Demo.csproj"))).GetAwaiter().GetResult();
 
+    public static IReadOnlyList<MetadataReference> References { get; } = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+        .Where(p => Path.GetFileNameWithoutExtension(p) != "GameEngine.Demo").Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
+
     private static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees, string name)
     {
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileNameWithoutExtension(p) != "GameEngine.Demo").Select(p => MetadataReference.CreateFromFile(p));
-        var compilation = CSharpCompilation.Create(name, trees, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var compilation = CSharpCompilation.Create(name, trees, References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         return compilation;
     }
 
-    public static (Compilation Compilation, ExtractedScene Scene) Scene(string members, string outside = "")
+    public static (Compilation Compilation, ExtractedScene Scene) Scene(string members, string outside = "", string from = "Scene")
     {
         var compilation = Compile([CSharpSyntaxTree.ParseText($$"""
             using System;
@@ -39,7 +40,7 @@ internal static class Sources
             using GameEngine.Core.Components;
             using GameEngine.Core.Systems;
             {{outside}}
-            public class Probe : Scene
+            public class Probe : {{from}}
             {
             {{members}}
             }
@@ -60,5 +61,5 @@ internal static class Sources
 
     public static IEnumerable<LogicStep> Frame(this SceneLogic scene) => scene.Events.Single(e => e.Id == "frame").Body.Descendants();
 
-    public static IEnumerable<string> Texts(this IEnumerable<LogicStep> steps) => steps.OfType<ActionStep>().Where(s => s.Kind != StepKind.Setup).Select(s => s.Text);
+    public static IEnumerable<string> Texts(this IEnumerable<LogicStep> steps) => steps.OfType<ActionStep>().Where(s => s.Kind != StepKind.Detail).Select(s => s.Text);
 }

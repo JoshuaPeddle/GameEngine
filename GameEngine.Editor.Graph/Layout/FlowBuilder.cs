@@ -14,10 +14,9 @@ public sealed record ViewOptions
 
     public bool Shows(LogicStep step) => step switch
     {
-        ActionStep { Kind: StepKind.Setup } => ShowCode,
+        ActionStep { Kind: StepKind.Detail } => ShowCode,
         ActionStep { Kind: StepKind.Visual } => ShowLooks,
-        DecisionStep decision => decision.Branches.Any(b => Any(b.Body)),
-        LoopStep loop => Any(loop.Body),
+        DecisionStep or LoopStep or CallbackStep or TryStep => step.Children.Any(Any),
         _ => true
     };
 
@@ -105,7 +104,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         item.Body.Steps.Where(options.Shows).ToList() switch
         {
             [ActionStep only] => new(only, null),
-            [DecisionStep { Branches: [var branch] }] when branch.Body.Steps.Where(options.Shows).ToList() is [ActionStep only] => new(only, branch.Condition),
+            [DecisionStep { Subject: null, Branches: [var branch] }] when branch.Body.Steps.Where(options.Shows).ToList() is [ActionStep only] => new(only, branch.Condition),
             _ => null
         };
 
@@ -192,29 +191,42 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
                     rows.Add(Row(action));
                     break;
                 case GuardStep guard:
-                    rows.Add(new GraphRow { Kind = RowKind.OnlyIf, Text = guard.Condition, Source = guard.Source, Site = guard.Site });
+                    rows.Add(new GraphRow { Kind = RowKind.OnlyIf, Text = guard.Condition + (guard.Otherwise == null ? "" : $" (otherwise {guard.Otherwise})"), Source = guard.Source, Site = guard.Site });
                     break;
                 case StopStep stop:
                     rows.Add(new GraphRow { Kind = RowKind.Stop, Text = stop.Text, Source = stop.Source, Site = stop.Site });
                     break;
                 case DecisionStep decision:
                     Flush();
-                    Fork(id, NodeStyle.Decision, decision.Question ?? "", decision.Branches.Where(b => options.Any(b.Body)).ToList(), decision);
+                    Fork(id, NodeStyle.Decision, "", decision.Branches, decision, decision.Branches.Select((b, i) => (b.IsOtherwise && decision.Subject == null ? RowKind.Else : RowKind.If,
+                        b.IsOtherwise && decision.Subject == null ? "" : i > 0 && decision.Subject == null ? "otherwise, if " + b.Condition : b.Condition)).ToList());
+                    break;
+                case TryStep attempt:
+                    Flush();
+                    var parts = new List<LogicBranch> { new("", false, attempt.Body, attempt.Source, attempt.Site) };
+                    parts.AddRange(attempt.Handlers);
+                    if (attempt.Finally != null) parts.Add(new LogicBranch("", false, attempt.Finally, attempt.Source, -1));
+                    Fork(id, NodeStyle.Decision, "", parts, attempt, parts.Select((p, i) => (RowKind.Try, i == 0 ? "this" : i <= attempt.Handlers.Count ? p.Condition : TryStep.AfterwardsText)).ToList());
+                    break;
+                case CallbackStep later:
+                    Flush();
+                    Fork(id, NodeStyle.Loop, Extraction.Words.Sentence(later.Text), [new LogicBranch("", false, later.Body, later.Source, later.Site)], later, null);
                     break;
                 case LoopStep loop:
                     Flush();
                     Fork(id, loop.IsCollision ? NodeStyle.Event : NodeStyle.Loop, loop.IsCollision ? "When things touch" : loop.Text,
-                        [new LogicBranch("", false, loop.Body, loop.Source, loop.Site)], loop);
+                        [new LogicBranch("", false, loop.Body, loop.Source, loop.Site)], loop, null);
                     break;
             }
         }
         Flush();
         return first == null ? null : new Placed(first, right, bottom);
 
-        void Fork(string id, NodeStyle style, string title, IReadOnlyList<LogicBranch> branches, LogicStep step)
+        void Fork(string id, NodeStyle style, string title, IReadOnlyList<LogicBranch> branches, LogicStep step, IReadOnlyList<(RowKind Kind, string Text)>? labels)
         {
-            bool loop = step is LoopStep;
-            var forkRows = loop ? [] : branches.Select(b => new GraphRow { Kind = RowKind.If, Text = b.Condition, Source = b.Source, Site = b.Site }).ToList();
+            bool loop = labels == null;
+            // A branch with nothing to draw keeps its row: "otherwise" means nothing without it.
+            var forkRows = labels == null ? [] : branches.Select((b, i) => new GraphRow { Kind = labels[i].Kind, Text = labels[i].Text + (options.Any(b.Body) ? "" : " (nothing shown)"), Source = b.Source, Site = b.Site }).ToList();
             var node = new GraphNode { Id = id, Style = style, Title = title, Subtitle = style == NodeStyle.Event ? "each collision, every frame" : null, Rows = forkRows, Source = step.Source, Site = step.Site };
             GraphMetrics.Measure(node, x, y);
             view.Nodes.Add(node);
@@ -262,12 +274,13 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         StepKind.Scene => RowKind.Scene,
         StepKind.Visual => RowKind.Look,
         StepKind.Call => RowKind.Call,
-        _ => RowKind.Code
+        StepKind.Code => RowKind.Code,
+        _ => RowKind.Detail
     };
 
     private static GraphRow Row(ActionStep step) => new()
     {
-        Kind = Kind(step.Kind), Text = step.Detail == null ? step.Text : $"{step.Text} ({step.Detail})", Source = step.Source, Site = step.Site, Target = step.Target
+        Kind = Kind(step.Kind), Text = step.Extra == null ? step.Text : $"{step.Text} ({step.Extra})", Source = step.Source, Site = step.Site, Target = step.Target
     };
 
     // Runs of the same routine work ("count down a, count down b") collapse into one row.
@@ -292,7 +305,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         return merged;
 
         static string Name(string text) => text.Contains(" (", StringComparison.Ordinal) ? text[..text.IndexOf(" (", StringComparison.Ordinal)] : text;
-        static string? Shared(GraphRow row) => new[] { "Count down ", "Count up ", "Spawn ", "Show label ", "Show ", "Hide " }
+        static string? Shared(GraphRow row) => new[] { "Count down ", "Count up ", "Spawn ", "Put up text: ", "Show ", "Hide " }
             .FirstOrDefault(p => row.Kind is RowKind.Timer or RowKind.Spawn or RowKind.Look && row.Text.StartsWith(p, StringComparison.Ordinal));
     }
 }

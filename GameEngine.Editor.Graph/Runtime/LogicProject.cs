@@ -15,12 +15,16 @@ public sealed class LogicProject
 
     public string Folder => Path.GetDirectoryName(ProjectPath)!;
 
-    public ExtractedScene Extract(string sceneName)
+    public ExtractedScene Extract(string sceneName, CancellationToken cancel = default)
     {
         var scene = Scenes.FirstOrDefault(s => s.Name == sceneName || s.ToDisplayString() == sceneName)
             ?? throw new ArgumentException($"No scene called '{sceneName}'. Scenes: {string.Join(", ", Scenes.Select(s => s.Name))}.", nameof(sceneName));
-        return SceneLogicExtractor.Extract(Compilation, scene);
+        return SceneLogicExtractor.Extract(Compilation, scene, cancel);
     }
+
+    // For a host that already compiles the game as it is edited.
+    public static LogicProject From(string projectPath, Compilation compilation, CancellationToken cancel = default) =>
+        new() { ProjectPath = Path.GetFullPath(projectPath), Compilation = compilation, Scenes = SceneLogicExtractor.FindScenes(compilation, cancel) };
 
     public static async Task<LogicProject> OpenAsync(string projectPath, CancellationToken cancel = default)
     {
@@ -36,6 +40,6 @@ public sealed class LogicProject
         using var workspace = MSBuildWorkspace.Create();
         var project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancel);
         var compilation = await project.GetCompilationAsync(cancel) ?? throw new InvalidOperationException("The project could not be compiled.");
-        return new LogicProject { ProjectPath = projectPath, Compilation = compilation, Scenes = SceneLogicExtractor.FindScenes(compilation) };
+        return From(projectPath, compilation, cancel);
     }
 }

@@ -23,13 +23,13 @@ public class TraceTests
         return engine;
     }
 
-    private static IEnumerable<string> Scenes => Sources.DemoScenes.Where(n => n != "SceneEmberbrook");
+    private static IEnumerable<string> Scenes => Sources.DemoScenes;
 
     [TestCaseSource(nameof(Scenes))]
     public void EveryDemoSceneRunsWithItsStepsCounted(string name)
     {
         var scene = Sources.Demo.Extract(name);
-        using var trace = LogicTrace.Compile(Sources.Demo.Compilation, scene);
+        using var trace = TracedScene.Compile(Sources.Demo.Compilation, scene, Sources.Demo.Folder).Start();
         using var engine = Start(trace.CreateScene());
         for (int i = 0; i < 60; i++) engine.Tick(Frame);
 
@@ -40,7 +40,7 @@ public class TraceTests
     [Test]
     public void CountingDoesNotChangeTheGame()
     {
-        using var trace = LogicTrace.Compile(Sources.Demo.Compilation, Sources.Demo.Extract("SceneVoidSiege"));
+        using var trace = TracedScene.Compile(Sources.Demo.Compilation, Sources.Demo.Extract("SceneVoidSiege"), Sources.Demo.Folder).Start();
         using var traced = Start(trace.CreateScene());
         using var plain = Start(new SceneVoidSiege());
         foreach (var engine in new[] { traced, plain })
@@ -60,7 +60,7 @@ public class TraceTests
     {
         var extracted = Sources.Demo.Extract("SceneVoidSiege");
         var known = extracted.Logic.Machines.Single().Transitions.Select(t => (t.From, t.To)).ToHashSet();
-        using var trace = LogicTrace.Compile(Sources.Demo.Compilation, extracted);
+        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
         var scene = trace.CreateScene();
         using var engine = Start(scene);
         var input = engine.Systems.Get<InputSystem>();
@@ -91,7 +91,7 @@ public class TraceTests
     public void ARunningSceneSaysWhichStageItIsIn(string name, string expected)
     {
         var extracted = Sources.Demo.Extract(name);
-        using var trace = LogicTrace.Compile(Sources.Demo.Compilation, extracted);
+        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
         var scene = trace.CreateScene();
         using var engine = Start(scene);
 
@@ -103,7 +103,7 @@ public class TraceTests
     {
         var extracted = Sources.Demo.Extract("SceneVoidSiege");
         var start = extracted.Logic.Methods.Values.Single(m => m.Title == "Start wave").Body.Steps.OfType<ActionStep>().First(s => s.Kind == StepKind.State);
-        using var trace = LogicTrace.Compile(Sources.Demo.Compilation, extracted);
+        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
         using var engine = Start(trace.CreateScene());
         var heat = new HeatMap(trace.Counts.Length);
         for (int i = 0; i < 30; i++) { engine.Tick(Frame); heat.Update(trace.Counts, Frame); }

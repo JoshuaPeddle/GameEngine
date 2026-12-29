@@ -28,6 +28,19 @@ internal static class Words
 
     public static string Title(string identifier) => Sentence(Lower(identifier));
 
+    // Tags are written for code ("siegeEnemy", "paddle1"); a shared first word is only a namespace.
+    public static string Tag(string tag, string? prefix)
+    {
+        if (prefix != null && tag.Length > prefix.Length && tag.StartsWith(prefix, StringComparison.Ordinal) && !char.IsLower(tag[prefix.Length])) tag = tag[prefix.Length..];
+        var text = new StringBuilder();
+        foreach (char c in Split(tag))
+        {
+            if (char.IsDigit(c) && text.Length > 0 && char.IsLetter(text[^1])) text.Append(' ');
+            text.Append(char.ToLowerInvariant(c));
+        }
+        return text.Length == 0 ? tag : text.ToString();
+    }
+
     public static string Clip(string text, int length) =>
         text.Length <= length ? text : text[..(length - 1)].TrimEnd(' ', ',', '(') + "…";
 
@@ -38,6 +51,7 @@ internal static class Words
     {
         foreach (var (found, replaced) in new[] { ("is ", "not "), ("has ", "has no "), ("can ", "cannot ") })
             if (claim.StartsWith(found, StringComparison.Ordinal)) return replaced + claim[found.Length..];
+        if (claim.Contains(" and ", StringComparison.Ordinal) || claim.Contains(" or ", StringComparison.Ordinal)) return $"not ({claim})";
         foreach (var (found, replaced) in new[] { (" is ", " is not "), (" has ", " has no "), (" can ", " cannot ") })
             if (claim.IndexOf(found, StringComparison.Ordinal) is > 0 and var at) return claim[..at] + replaced + claim[(at + found.Length)..];
         return "not " + claim;

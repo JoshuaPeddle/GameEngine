@@ -5,7 +5,7 @@ namespace GameEngine.Editor.Graph.Layout;
 
 public enum NodeStyle { Event, Table, Card, Decision, Loop, Method, State, Note }
 
-public enum RowKind { Set, Move, Timer, Spawn, Remove, Sound, Say, Scene, Look, Call, Code, OnlyIf, If, Stop, More }
+public enum RowKind { Set, Move, Timer, Spawn, Remove, Sound, Say, Scene, Look, Call, Code, Detail, OnlyIf, If, Else, Try, Stop, More }
 
 public enum WireStyle { Next, Branch, Call, Transition }
 
@@ -18,8 +18,10 @@ public sealed class GraphRow
     public int Site { get; init; } = -1;
     public string? Target { get; init; }
 
-    // Still under the condition named by an earlier row.
+    // Runs only under the condition above it, named on this row or an earlier one.
+    public bool IsConditional { get; init; }
     public bool Continues { get; init; }
+    public float Indent => IsConditional ? GraphMetrics.Indent : 0;
 
     internal IReadOnlyList<string> LeadLines { get; set; } = [];
     internal IReadOnlyList<string> Lines { get; set; } = [];

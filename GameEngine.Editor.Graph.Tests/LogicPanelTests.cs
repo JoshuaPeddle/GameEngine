@@ -30,9 +30,15 @@ public class LogicPanelTests
         var panel = new LogicPanel();
         var window = new Window { Width = 1500, Height = 900, Content = panel };
         window.Show();
-        panel.OpenProject(Sources.Demo, scene);
-        Dispatcher.UIThread.RunJobs();
+        Wait(panel.OpenAsync(Sources.Demo, scene));
         return (window, panel);
+    }
+
+    private static void Wait(Task task)
+    {
+        while (!task.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+        Dispatcher.UIThread.RunJobs();
+        task.GetAwaiter().GetResult();
     }
 
     private static Point On(Window window, LogicPanel panel, SkiaSharp.SKPoint graph)
@@ -77,12 +83,12 @@ public class LogicPanelTests
     public void PlayingFeedsTheGraph()
     {
         var (window, panel) = Open("ScenePong");
-        panel.StartPlaying(selfDriven: false);
+        Wait(panel.StartPlayingAsync(selfDriven: false));
         for (int i = 0; i < 120; i++) panel.Step(1 / 60.0);
         Dispatcher.UIThread.RunJobs();
 
         Assert.That(panel.Canvas.State.Count, Is.Not.Null);
-        Assert.That(panel.Canvas.Graph!.Nodes.SelectMany(n => n.Rows).Any(r => r.Site >= 0 && panel.Canvas.State.Count!(r.Site) > 0), Is.True);
+        Assert.That(panel.Canvas.Graph!.Nodes.SelectMany(n => n.Rows).Any(r => r.Site >= 0 && panel.Canvas.State.Count!(r.Site) is > 0), Is.True);
         using var frame = window.CaptureRenderedFrame();
         Assert.That(frame, Is.Not.Null);
 

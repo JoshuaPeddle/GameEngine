@@ -19,7 +19,7 @@ internal static class Exporter
     public static async Task<int> RunAsync(string[] args)
     {
         try { return await ExportAsync(args); }
-        catch (Exception problem) when (problem is ArgumentException or FormatException or IOException or InvalidOperationException)
+        catch (Exception problem) when (problem is ArgumentException or TraceException or FormatException or IOException or InvalidOperationException)
         {
             Console.Error.WriteLine(problem.Message);
             return 1;
@@ -51,10 +51,10 @@ internal static class Exporter
             var state = new PaintState();
             if (Value("--play") is { } seconds)
             {
-                using var trace = LogicTrace.Compile(project.Compilation, extracted);
+                using var trace = TracedScene.Compile(project.Compilation, extracted, project.Folder).Start();
                 var stages = Play(trace, logic, project.Folder, double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture), Value("--hold"));
                 var counts = trace.Counts.ToArray();
-                state = new PaintState { Count = site => counts[site], Heat = site => counts[site] > 0 ? 0.35f : 0, Current = stages };
+                state = new PaintState { Count = site => trace.Unmeasured.Contains(site) ? null : counts[site], Heat = site => counts[site] > 0 ? 0.35f : 0, Current = stages };
             }
             using var bitmap = GraphPainter.ToBitmap(graph, scale, state);
             string file = Path.Combine(folder, $"{name}-{string.Concat(view.Split(Path.GetInvalidFileNameChars())).Replace(' ', '-').ToLowerInvariant()}{(state.Count == null ? "" : "-played")}.png");
@@ -82,6 +82,6 @@ internal static class Exporter
             engine.Tick(1 / 60.0);
             if (engine.Fault is { } fault) throw new InvalidOperationException($"{fault}");
         }
-        return new StageReader(scene, logic).Current();
+        return trace.Current is { } playing && trace.IsOnTracedScene ? new StageReader(playing, logic).Current() : new HashSet<string>();
     }
 }

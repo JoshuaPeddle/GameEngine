@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using GameEngine.Editor.Graph.Extraction;
 using GameEngine.Editor.Graph.Layout;
 using GameEngine.Editor.Graph.Model;
+using GameEngine.Editor.Graph.Rendering;
 using GameEngine.Editor.Graph.Runtime;
 
 namespace GameEngine.Editor.Graph.Controls;
@@ -46,12 +47,19 @@ public sealed class LogicPanel : UserControl
 
     private readonly Stack<LogicPage> history = new();
     private readonly HashSet<string> toggled = [];
+    private readonly LogicWorkspace workspace;
+    private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
     private LogicProject? project;
     private ExtractedScene? scene;
+    private CancellationTokenSource? reading;
+    private CancellationTokenSource? starting;
     private bool filling;
 
-    public LogicPanel()
+    public LogicPanel() : this(new LogicWorkspace()) { }
+
+    public LogicPanel(LogicWorkspace workspace)
     {
+        this.workspace = workspace;
         Background = Back;
         sourceScroll = new ScrollViewer { Content = source, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         previewFrame = new Border { Child = Preview, Height = 270, Background = Brushes.Black, IsVisible = false };
@@ -59,10 +67,10 @@ public sealed class LogicPanel : UserControl
         var fit = new Button { Content = "Fit" };
         fit.Click += (_, _) => Canvas.Fit();
         back.Click += (_, _) => { if (history.Count > 0) Open(history.Pop(), remember: false); };
-        play.Click += (_, _) => { if (IsPlaying) StopPlaying(); else StartPlaying(); };
+        play.Click += (_, _) => { if (IsPlaying || starting != null) StopPlaying(); else _ = StartPlayingAsync(); };
         looks.IsCheckedChanged += (_, _) => Refresh(keepPlace: true);
         details.IsCheckedChanged += (_, _) => Refresh(keepPlace: true);
-        scenes.SelectionChanged += (_, _) => { if (!filling && scenes.SelectedItem is string name) OpenScene(name); };
+        scenes.SelectionChanged += (_, _) => { if (!filling && scenes.SelectedItem is string name) _ = OpenSceneAsync(name); };
         contents.SelectionChanged += (_, _) => { if (!filling && contents.SelectedItem is ListBoxItem { Tag: LogicPage page }) Open(page); };
         clock.Tick += (_, _) => { double seconds = Math.Min(elapsed.Elapsed.TotalSeconds, 1 / 20.0); elapsed.Restart(); Step(seconds); };
         Canvas.Selected += (node, row) => ShowSource(row?.Source ?? node?.Source);
@@ -88,7 +96,8 @@ public sealed class LogicPanel : UserControl
 
         var middle = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
-        middle.Children.AddRange([bar, Canvas]);
+        DockPanel.SetDock(legend, Dock.Bottom);
+        middle.Children.AddRange([bar, legend, Canvas]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -97,6 +106,7 @@ public sealed class LogicPanel : UserControl
         Grid.SetColumn(right, 3);
         grid.Children.AddRange([left, middle, splitter, right]);
         Content = grid;
+        DetachedFromVisualTree += (_, _) => { reading?.Cancel(); StopPlaying(); };
         ShowSource(null);
     }
 
@@ -109,33 +119,78 @@ public sealed class LogicPanel : UserControl
     // Raised when the reader picks a step, so an editor can move its own caret there.
     public event Action<SourceSpan>? SourcePicked;
 
-    public void OpenProject(LogicProject opened, string? sceneName = null)
+    // Shows a game, starting with one of its scenes. Never throws: a problem is told in the panel.
+    public Task OpenAsync(LogicProject opened, string? sceneName = null)
     {
         project = opened;
-        filling = true;
-        scenes.ItemsSource = opened.Scenes.Select(s => s.Name).ToList();
         sceneName ??= opened.Scenes.FirstOrDefault()?.Name;
-        scenes.SelectedItem = sceneName;
-        filling = false;
-        if (sceneName != null) OpenScene(sceneName);
-        else status.Text = "This project has no scenes.";
+        ListScenes(sceneName);
+        if (sceneName != null) return OpenSceneAsync(sceneName);
+        status.Text = "This project has no scenes.";
+        return Task.CompletedTask;
     }
 
-    public void OpenScene(string name)
+    // The same game after an edit. The page, the place on it and the last graph that could be
+    // read all stay until the new one is ready.
+    public Task UpdateAsync(LogicProject edited)
     {
-        if (project == null) return;
-        StopPlaying();
-        scene = project.Extract(name);
-        history.Clear();
-        toggled.Clear();
-        filling = true;
-        scenes.SelectedItem = name;
-        FillContents(scene.Logic);
-        filling = false;
-        var logic = scene.Logic;
-        status.Text = $"{logic.Events.Count} triggers, {logic.Methods.Count} behaviours, read from {logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count()} source files";
-        Open(new LogicPage.Overview(), remember: false);
+        string? name = scene?.Logic.Name ?? scenes.SelectedItem as string;
+        project = edited;
+        if (name == null || edited.Scenes.All(s => s.Name != name))
+        {
+            if (name != null) { status.Text = $"{name} is not in the code right now. This is how it last was."; return Task.CompletedTask; }
+            return OpenAsync(edited);
+        }
+        ListScenes(name);
+        return ReadAsync(name, isEdit: true);
     }
+
+    public Task OpenSceneAsync(string name)
+    {
+        StopPlaying();
+        return ReadAsync(name, isEdit: false);
+    }
+
+    private void ListScenes(string? selected)
+    {
+        filling = true;
+        scenes.ItemsSource = project?.Scenes.Select(s => s.Name).ToList();
+        scenes.SelectedItem = selected;
+        filling = false;
+    }
+
+    private async Task ReadAsync(string name, bool isEdit)
+    {
+        if (project is not { } from) return;
+        reading?.Cancel();
+        var cancel = reading = new CancellationTokenSource();
+        try
+        {
+            status.Text = "Reading " + name + "…";
+            if (isEdit) await Task.Delay(250, cancel.Token);
+            var (read, problem) = await workspace.ReadAsync(from, name, cancel.Token);
+            if (cancel.IsCancellationRequested) return;
+            if (read == null) { status.Text = problem + (scene != null ? " Showing the last version that could be read." : ""); return; }
+            bool samePlace = isEdit && scene != null;
+            scene = read;
+            if (!samePlace) { history.Clear(); toggled.Clear(); }
+            filling = true;
+            scenes.SelectedItem = name;
+            FillContents(read.Logic);
+            filling = false;
+            var logic = read.Logic;
+            int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
+            status.Text = $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
+                + (logic.ErrorCount > 0 ? $" The code has {logic.ErrorCount} error{(logic.ErrorCount == 1 ? "" : "s")} right now, so parts may be missing or shown as code." : "");
+            if (samePlace) Refresh(keepPlace: true);
+            else Open(new LogicPage.Overview(), remember: false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception problem) { Tell(problem); }
+        finally { if (reading == cancel) reading = null; cancel.Dispose(); }
+    }
+
+    private void Tell(Exception problem) => status.Text = "The graph could not be drawn: " + problem.Message;
 
     private void FillContents(SceneLogic logic)
     {
@@ -170,6 +225,12 @@ public sealed class LogicPanel : UserControl
     }
 
     private void Refresh(bool keepPlace)
+    {
+        try { Draw(keepPlace); }
+        catch (Exception problem) { Tell(problem); }
+    }
+
+    private void Draw(bool keepPlace)
     {
         if (scene == null) return;
         var logic = scene.Logic;
@@ -216,38 +277,62 @@ public sealed class LogicPanel : UserControl
         Refresh(keepPlace: true);
     }
 
-    public void StartPlaying(bool selfDriven = true)
+    // Plays the scene from a traced copy of its code, with its files kept in a temporary folder.
+    public async Task StartPlayingAsync(bool selfDriven = true)
     {
-        if (project == null || scene == null) return;
+        if (project is not { } from || scene is not { } read) return;
+        starting?.Cancel();
+        var cancel = starting = new CancellationTokenSource();
         try
         {
-            Preview.Play(LogicTrace.Compile(project.Compilation, scene), scene.Logic, project.Folder);
+            play.Content = "Cancel";
+            status.Text = "Getting " + read.Logic.Name + " ready to play…";
+            var (traced, problem) = await workspace.CompileAsync(from, read.Logic.Name, cancel.Token);
+            if (cancel.IsCancellationRequested) return;
+            if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
+            Preview.Play(traced.Start(), read.Logic, from.Folder);
+            status.Text = "Playing. Saves go to a temporary folder, so your own are safe.";
+            legend.Text = GraphPainter.CountsLegend + "\n" + GraphPainter.RowsLegend;
+            play.Content = "Stop";
+            previewFrame.IsVisible = true;
+            RevealSide();
+            Preview.Focus();
+            if (!selfDriven) return;
+            elapsed.Restart();
+            clock.Start();
         }
-        catch (InvalidOperationException problem) { status.Text = problem.Message; return; }
-        play.Content = "Stop";
-        previewFrame.IsVisible = true;
-        RevealSide();
-        Preview.Focus();
-        if (!selfDriven) return;
-        elapsed.Restart();
-        clock.Start();
+        catch (OperationCanceledException) { }
+        catch (Exception problem)
+        {
+            StopPlaying();
+            status.Text = "The scene could not be played: " + (problem.InnerException ?? problem).Message;
+        }
+        finally { if (starting == cancel) starting = null; cancel.Dispose(); }
     }
 
     public void StopPlaying()
     {
+        starting?.Cancel();
+        starting = null;
         clock.Stop();
         Preview.Dispose();
         play.Content = "Play and trace";
+        legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
     }
 
     public void Step(double seconds)
     {
-        Preview.Step(seconds);
-        if (Preview.Heat is not { } heat) return;
-        Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = Preview.Stages?.Current() };
-        if (Preview.Problem is { } problem) { status.Text = problem; clock.Stop(); }
+        try
+        {
+            Preview.Step(seconds);
+            if (Preview.Heat is not { } heat) return;
+            Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = Preview.CurrentStages() };
+            if (Preview.Problem is { } fault) { status.Text = "The game stopped: " + fault; clock.Stop(); }
+            else if (!Preview.IsOnTracedScene) status.Text = "The game has moved to another scene. Counts here stay as they were.";
+        }
+        catch (Exception problem) { clock.Stop(); status.Text = "The game stopped: " + problem.Message; }
     }
 
     // The side column takes room from the graph, so it waits until there is something in it.

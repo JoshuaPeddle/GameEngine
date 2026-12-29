@@ -5,359 +5,374 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace GameEngine.Editor.Graph.Extraction;
 
-public sealed record ExtractedScene(SceneLogic Logic, IReadOnlyDictionary<SyntaxNode, int> Sites);
+public sealed record ExtractedScene(SceneLogic Logic, IReadOnlyDictionary<SiteKey, int> Sites);
 
-// Reads a scene's C# into events, conditions and effects. C# is the only input, so the result
-// cannot drift from the game; whatever is not recognised is kept as a Setup step and counted.
-public sealed class SceneLogicExtractor
+// Reads a scene's C# into triggers, conditions and effects. Three rules keep it honest: the
+// step tree has the shape of the code, a call shows the code it really reaches, and anything not
+// positively recognised is shown as written.
+public sealed partial class SceneLogicExtractor
 {
     private readonly CodeModel code;
     private readonly INamedTypeSymbol scene;
     private readonly ExpressionText text;
     private readonly TimerIndex timers;
     private readonly EffectIndex effects;
-    private readonly Dictionary<SyntaxNode, int> sites = [];
+    private readonly SiteMap sites = new();
     private readonly Dictionary<string, LogicMethod> methods = [];
-    private readonly Dictionary<string, List<string>> keysByAction = [];
-    private readonly List<PendingEvent> events = [];
+    private readonly Dictionary<ISymbol, string> spawnNames = new(SymbolEqualityComparer.Default);
 
-    private sealed record PendingEvent(TriggerKind Kind, string Title, string? Action, string? Note, LogicBlock Body, SourceSpan Source, string Key);
-
-    private SceneLogicExtractor(Compilation compilation, INamedTypeSymbol scene)
+    private SceneLogicExtractor(Compilation compilation, INamedTypeSymbol scene, CancellationToken cancel)
     {
-        code = new CodeModel(compilation);
-        timers = new TimerIndex(code);
-        text = new ExpressionText(code, timers);
-        effects = new EffectIndex(code);
+        code = new CodeModel(compilation, cancel);
         this.scene = scene;
+        timers = new TimerIndex(code);
+        text = new ExpressionText(code, timers, TagPrefix());
+        effects = new EffectIndex(code);
     }
 
-    public static IReadOnlyList<INamedTypeSymbol> FindScenes(Compilation compilation)
+    public static IReadOnlyList<INamedTypeSymbol> FindScenes(Compilation compilation, CancellationToken cancel = default)
     {
         var found = new List<INamedTypeSymbol>();
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var model = compilation.GetSemanticModel(tree);
-            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
-                if (declaration.BaseList != null && model.GetDeclaredSymbol(declaration) is INamedTypeSymbol { IsAbstract: false } type
+            cancel.ThrowIfCancellationRequested();
+            SemanticModel? model = null;
+            foreach (var declaration in tree.GetRoot(cancel).DescendantNodes(n => n is not MemberDeclarationSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax).OfType<ClassDeclarationSyntax>())
+                if (declaration.BaseList != null && (model ??= compilation.GetSemanticModel(tree)).GetDeclaredSymbol(declaration, cancel) is INamedTypeSymbol { IsAbstract: false } type
                     && CodeModel.Is(type.BaseType, "Scene") && seen.Add(type)) found.Add(type);
         }
         return found.OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
     }
 
-    public static ExtractedScene Extract(Compilation compilation, INamedTypeSymbol scene) =>
-        new SceneLogicExtractor(compilation, scene).Run();
+    public static ExtractedScene Extract(Compilation compilation, INamedTypeSymbol scene, CancellationToken cancel = default) =>
+        new SceneLogicExtractor(compilation, scene, cancel).Run();
 
     private ExtractedScene Run()
     {
-        var initialize = SceneMethod("Initialize");
-        var update = SceneMethod("Update");
-        LogicEvent? start = initialize == null ? null
-            : new("start", TriggerKind.Start, "Scene starts", null, Body(initialize, Binding.None), Span(Declaration(initialize)));
-        LogicEvent? frame = update == null ? null
-            : new("frame", TriggerKind.Frame, "Every frame", null, Body(update, Binding.None), Span(Declaration(update)));
-
-        var all = new List<LogicEvent>();
-        if (start != null) all.Add(start);
-        all.AddRange(Finish(events));
-        if (frame != null) all.Add(frame);
-        var machines = new StateMachineAnalyzer(code, text, effects, scene, sites, Span).Find(all.Zip(Entries(initialize, update)).ToList());
-        var declaration = scene.DeclaringSyntaxReferences[0].GetSyntax();
-        var logic = new SceneLogic(scene.Name, scene.ToDisplayString(), Span(declaration), all, methods, machines, sites.Count);
-        return new ExtractedScene(logic, sites);
-    }
-
-    private readonly List<EventEntry> entries = [];
-
-    private IEnumerable<EventEntry> Entries(IMethodSymbol? initialize, IMethodSymbol? update)
-    {
-        if (initialize != null && CodeModel.BodyOf(initialize) is { } i) yield return new EventEntry(i, Binding.None);
-        foreach (var entry in entries) yield return entry;
-        if (update != null && CodeModel.BodyOf(update) is { } u) yield return new EventEntry(u, Binding.None);
-    }
-
-    private IMethodSymbol? SceneMethod(string name)
-    {
-        for (var type = scene; type != null && code.IsOwn(type); type = type.BaseType)
-            if (type.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault(m => m.IsOverride && CodeModel.BodyOf(m) != null) is { } method) return method;
-        return null;
-    }
-
-    private static SyntaxNode Declaration(IMethodSymbol method) => method.DeclaringSyntaxReferences[0].GetSyntax();
-
-    private IEnumerable<LogicEvent> Finish(List<PendingEvent> pending)
-    {
-        var used = new Dictionary<string, int>();
-        foreach (var item in pending)
+        var self = Binding.None.For(scene);
+        var before = new List<(LogicEvent Event, EventEntry Entry)>();
+        var after = new List<(LogicEvent Event, EventEntry Entry)>();
+        foreach (var constructor in scene.InstanceConstructors.Where(c => CodeModel.BodyOf(c) != null && effects.HasEffects(CodeModel.BodyOf(c)!)))
+            before.Add(Entry("created", "Scene is made", TriggerKind.Start, constructor));
+        foreach (var method in EngineMethods())
         {
-            var keys = item.Action != null && keysByAction.TryGetValue(item.Action, out var bound) ? bound : null;
-            string title = item.Kind != TriggerKind.Key ? item.Title
-                : keys != null ? string.Join(" / ", keys) + " " + item.Title : $"\"{item.Action}\" {item.Title}";
-            string id = item.Key + ":" + (item.Action ?? item.Title);
-            used[id] = used.GetValueOrDefault(id) + 1;
-            if (used[id] > 1) id += "#" + used[id];
-            yield return new LogicEvent(id, item.Kind, title, item.Note, item.Body, item.Source);
+            var (id, title, kind) = method.Name switch
+            {
+                "Initialize" => ("start", "Scene starts", TriggerKind.Start),
+                "Update" => ("frame", "Every frame", TriggerKind.Frame),
+                "Unload" => ("left", "Scene is left", TriggerKind.Signal),
+                var name => ("engine:" + name, "The engine calls " + Words.Lower(name), TriggerKind.Signal)
+            };
+            (id == "start" ? before : after).Add(Entry(id, title, kind, method));
+        }
+        while (waiting.TryDequeue(out var read)) read();
+
+        var all = before.Concat(Finish()).Concat(after).ToList();
+        var machines = new StateMachineAnalyzer(code, text, effects, scene, sites, Span, handled).Find(all);
+        var declaration = scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel);
+        var logic = new SceneLogic(scene.Name, scene.ToDisplayString(), Span(declaration), all.Select(e => e.Event).ToList(), methods, machines, sites.All.Count, sites.Shared, Errors(all));
+        return new ExtractedScene(logic, sites.All);
+
+        (LogicEvent, EventEntry) Entry(string id, string title, TriggerKind kind, IMethodSymbol method)
+        {
+            var body = CodeModel.BodyOf(method)!;
+            return (new LogicEvent(id, kind, title, null, Block(body, self, method), Span(method.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel))), new EventEntry(body, self));
         }
     }
 
-    private int Site(SyntaxNode node)
+    // What the engine calls on a scene, taking the most derived override of each.
+    private IEnumerable<IMethodSymbol> EngineMethods()
     {
-        if (!sites.TryGetValue(node, out int id)) sites[node] = id = sites.Count;
-        return id;
+        var seen = new HashSet<string>();
+        for (var type = scene; type != null && code.IsOwn(type); type = type.BaseType)
+            foreach (var method in type.GetMembers().OfType<IMethodSymbol>().Where(m => m is { IsOverride: true, MethodKind: MethodKind.Ordinary }))
+            {
+                var root = method;
+                while (root.OverriddenMethod != null) root = root.OverriddenMethod;
+                if (CodeModel.InEngine(root) && CodeModel.BodyOf(method) != null && seen.Add(method.Name)) yield return method;
+            }
+    }
+
+    private int Errors(IEnumerable<(LogicEvent Event, EventEntry Entry)> events) =>
+        events.Select(e => e.Entry.Body.SyntaxTree).Concat(scene.DeclaringSyntaxReferences.Select(r => r.SyntaxTree)).Distinct()
+            .Sum(tree => code.Compilation.GetSemanticModel(tree).GetDiagnostics(null, code.Cancel).Count(d => d.Severity == DiagnosticSeverity.Error));
+
+    // The first word most of a scene's tags share, such as "siege" in siegeEnemy and siegeShot.
+    private string? TagPrefix()
+    {
+        var tags = scene.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax(code.Cancel).DescendantNodes().OfType<InvocationExpressionSyntax>())
+            .Select(call => call.ArgumentList.Arguments.FirstOrDefault()?.Expression).OfType<LiteralExpressionSyntax>().Select(l => l.Token.Value as string)
+            .Where(t => t != null && t.Length > 2 && char.IsLetter(t[0]) && t.All(char.IsLetterOrDigit)).Distinct().Select(t => t!).ToList();
+        var first = tags.Select(t => Words.Split(t).Split(' ')[0]).GroupBy(w => w).MaxBy(g => g.Count());
+        return first != null && first.Count() >= 4 && first.Count() * 10 >= tags.Count * 6 && tags.Where(t => t.StartsWith(first.Key, StringComparison.Ordinal)).All(t => t.Length > first.Key.Length) ? first.Key : null;
     }
 
     internal static SourceSpan Span(SyntaxNode node)
     {
         var lines = node.GetLocation().GetLineSpan();
-        return new SourceSpan(node.SyntaxTree.FilePath, lines.StartLinePosition.Line + 1, lines.EndLinePosition.Line + 1, node.ToString());
+        return new SourceSpan(node.SyntaxTree.FilePath, lines.StartLinePosition.Line + 1, lines.EndLinePosition.Line + 1, node.ToString(), node.SpanStart);
     }
-
-    private LogicBlock Body(IMethodSymbol method, Binding scope) =>
-        CodeModel.BodyOf(method) is { } body ? Block(body, scope, method.ReturnsVoid) : LogicBlock.Empty;
-
-    private LogicBlock Block(SyntaxNode body, Binding scope, bool statementOnly = true)
-    {
-        var steps = new List<LogicStep>();
-        switch (body)
-        {
-            case BlockSyntax block:
-                foreach (var statement in block.Statements) Statement(statement, scope, steps);
-                break;
-            case StatementSyntax single: Statement(single, scope, steps); break;
-            case ExpressionSyntax expression:
-                if (statementOnly || expression is AssignmentExpressionSyntax) Expression(expression, expression, scope, steps);
-                else Calls(expression, expression, scope, steps);
-                break;
-        }
-        return new LogicBlock(steps);
-    }
-
-    private LogicBlock Block(IEnumerable<StatementSyntax> statements, Binding scope)
-    {
-        var steps = new List<LogicStep>();
-        foreach (var statement in statements) Statement(statement, scope, steps);
-        return new LogicBlock(steps);
-    }
-
-    private void Setup(SyntaxNode node, List<LogicStep> steps, string? words = null) =>
-        steps.Add(new ActionStep(StepKind.Setup, words ?? Words.Clip(Flat(node), 90), Span(node), Site(node)));
 
     private static string Flat(SyntaxNode node) => string.Join(' ', node.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    private void Statement(StatementSyntax statement, Binding scope, List<LogicStep> steps)
+    private LogicBlock Block(SyntaxNode body, Binding scope, IMethodSymbol? method = null)
     {
-        switch (statement)
+        var steps = new StepList();
+        if (body is StatementSyntax statement) Statement(statement, scope, steps);
+        else if (body is ExpressionSyntax expression)
         {
-            case BlockSyntax block:
-                foreach (var inner in block.Statements) Statement(inner, scope, steps);
-                break;
-            case ExpressionStatementSyntax expression: Expression(expression.Expression, statement, scope, steps); break;
-            case LocalDeclarationStatementSyntax local: Local(local, scope, steps); break;
-            case IfStatementSyntax choice: If(choice, scope, steps); break;
-            case SwitchStatementSyntax choice: Switch(choice, scope, steps); break;
-            case ForEachStatementSyntax loop: ForEach(loop, loop.Expression, loop.Statement, code.Declared(loop), scope, steps); break;
-            case ForEachVariableStatementSyntax loop: ForEach(loop, loop.Expression, loop.Statement, null, scope, steps); break;
-            case ForStatementSyntax loop:
-                Calls(loop.Condition, loop, scope, steps);
-                steps.Add(new LoopStep(ForText(loop, scope), Block(loop.Statement, scope), false, Span(loop), Site(loop)));
-                break;
-            case WhileStatementSyntax loop:
-                Calls(loop.Condition, loop, scope, steps);
-                steps.Add(new LoopStep("Repeat while " + text.Condition(loop.Condition, scope), Block(loop.Statement, scope), false, Span(loop), Site(loop)));
-                break;
-            case DoStatementSyntax loop:
-                steps.Add(new LoopStep("Repeat until " + text.Condition(loop.Condition, scope, negated: true), Block(loop.Statement, scope), false, Span(loop), Site(loop)));
-                break;
-            case ReturnStatementSyntax result:
-                if (result.Expression == null) steps.Add(new StopStep("Stop here", Span(result), Site(result)));
-                else
-                {
-                    Calls(result.Expression, result, scope, steps);
-                    steps.Add(new StopStep("Answer: " + Words.Clip(text.Describe(result.Expression, scope), 60), Span(result), Site(result)));
-                }
-                break;
-            case ContinueStatementSyntax: steps.Add(new StopStep("Next one", Span(statement), Site(statement))); break;
-            case BreakStatementSyntax: steps.Add(new StopStep("Leave the loop", Span(statement), Site(statement))); break;
-            case ThrowStatementSyntax: steps.Add(new StopStep("Fail with an error", Span(statement), Site(statement))); break;
-            case TryStatementSyntax attempt:
-                foreach (var inner in attempt.Block.Statements) Statement(inner, scope, steps);
-                if (attempt.Catches.Count > 0)
-                    steps.Add(new DecisionStep(null, attempt.Catches.Select(c => new LogicBranch("that failed", false, Block(c.Block, scope), Span(c), Site(c.Block))).ToList(),
-                        Span(attempt.Catches[0]), Site(attempt)));
-                if (attempt.Finally != null) foreach (var inner in attempt.Finally.Block.Statements) Statement(inner, scope, steps);
-                break;
-            case UsingStatementSyntax use: Statement(use.Statement, scope, steps); break;
-            case LockStatementSyntax use: Statement(use.Statement, scope, steps); break;
-            case EmptyStatementSyntax or LocalFunctionStatementSyntax: break;
-            default: Setup(statement, steps); break;
+            // An arrow body is one statement with no statement around it.
+            Evaluate(expression, expression, Place.Body, scope, steps);
+            if (method is { ReturnsVoid: false, IsAsync: false } && steps.Count > 0 && steps.FindLast(s => s is not ActionStep { Kind: StepKind.Detail }) >= 0)
+                steps.Add(new StopStep("Answer: " + Words.Clip(text.Describe(expression, scope), 80), Span(expression), -1));
+        }
+        return steps.ToBlock();
+    }
+
+    private void Detail(SyntaxNode node, int site, StepList steps, string? words = null) =>
+        steps.Add(new ActionStep(StepKind.Detail, words ?? Words.Clip(Flat(node), 110), Span(node), site));
+
+    private void AsCode(SyntaxNode node, int site, StepList steps) =>
+        steps.Add(new ActionStep(StepKind.Code, Words.Clip(Flat(node), 160), Span(node), site));
+
+    // One statement that cannot be read must not cost the reader the rest of the scene.
+    private void Statement(StatementSyntax statement, Binding scope, StepList steps)
+    {
+        try { Read(statement, scope, steps); }
+        catch (Exception problem) when (problem is ArgumentException or InvalidOperationException or NullReferenceException or InvalidCastException or FormatException or IndexOutOfRangeException or KeyNotFoundException)
+        {
+            AsCode(statement, sites.Get(statement, Place.Before, scope), steps);
         }
     }
 
-    private void Local(LocalDeclarationStatementSyntax local, Binding scope, List<LogicStep> steps)
+    private void Read(StatementSyntax statement, Binding scope, StepList steps)
+    {
+        switch (statement)
+        {
+            case BlockSyntax block: All(block.Statements, scope, steps); return;
+            case EmptyStatementSyntax or LocalFunctionStatementSyntax: return;
+            case CheckedStatementSyntax { Block: var block }: All(block.Statements, scope, steps); return;
+            case UnsafeStatementSyntax { Block: var block }: All(block.Statements, scope, steps); return;
+            case LockStatementSyntax held: Evaluate(held.Expression, null, Place.Value, scope, steps); Statement(held.Statement, scope, steps); return;
+            case LabeledStatementSyntax labelled: Statement(labelled.Statement, scope, steps); return;
+            case UsingStatementSyntax use:
+                foreach (var variable in use.Declaration?.Variables ?? []) Evaluate(variable.Initializer?.Value, null, Place.Value, scope, steps);
+                Evaluate(use.Expression, null, Place.Value, scope, steps);
+                Statement(use.Statement, scope, steps);
+                return;
+            case ExpressionStatementSyntax expression: Evaluate(expression.Expression, statement, Place.Before, scope, steps); break;
+            case LocalDeclarationStatementSyntax local: Local(local, scope, steps); break;
+            case IfStatementSyntax choice: If(choice, scope, steps); return;
+            case SwitchStatementSyntax choice: Switch(choice, scope, steps); break;
+            case ForEachStatementSyntax loop: ForEach(loop, code.Declared(loop), scope, steps); break;
+            case ForEachVariableStatementSyntax loop: ForEach(loop, null, scope, steps); break;
+            case ForStatementSyntax loop: For(loop, scope, steps); break;
+            case WhileStatementSyntax loop:
+                steps.Add(new LoopStep(code.Constant(loop.Condition) is true ? "Repeat until something below leaves the loop" : "Repeat while " + text.Condition(loop.Condition, scope),
+                    LoopBody(loop.Condition, loop.Statement, null, scope), false, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
+                break;
+            case DoStatementSyntax loop:
+                steps.Add(new LoopStep("Do once, then repeat while " + text.Condition(loop.Condition, scope), LoopBody(null, loop.Statement, loop.Condition, scope), false, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
+                break;
+            case TryStatementSyntax attempt: Try(attempt, scope, steps); break;
+            case ReturnStatementSyntax result:
+                Evaluate(result.Expression, null, Place.Value, scope, steps);
+                if (result.Expression != null && CodeModel.Strip(result.Expression) is AnonymousFunctionExpressionSyntax handedBack && effects.HasEffects(handedBack.Body)) Later(handedBack, "code handed back, to run when that is called", scope, steps);
+                steps.Add(new StopStep(result.Expression != null ? "Answer: " + Words.Clip(text.Describe(result.Expression, scope), 80) : Exits.IsInLoop(result) ? "Stop everything here" : "Stop here", Span(result), Site(result)));
+                return;
+            case ContinueStatementSyntax: steps.Add(new StopStep("On to the next one", Span(statement), Site(statement))); return;
+            case BreakStatementSyntax: steps.Add(new StopStep(Exits.Breaks(statement) == Leaves.Choice ? "Leave this choice" : "Leave the loop", Span(statement), Site(statement))); return;
+            case ThrowStatementSyntax fail:
+                Evaluate(fail.Expression, null, Place.Value, scope, steps);
+                steps.Add(new StopStep("Fail with an error", Span(statement), Site(statement)));
+                return;
+            case YieldStatementSyntax give:
+                Evaluate(give.Expression, null, Place.Value, scope, steps);
+                if (give.Expression == null) steps.Add(new StopStep("Stop here", Span(statement), Site(statement)));
+                else Detail(statement, Site(statement), steps);
+                return;
+            default: AsCode(statement, Site(statement), steps); break;
+        }
+        Gate(statement, scope, steps);
+
+        int Site(StatementSyntax node) => sites.Get(node, Place.Before, scope);
+    }
+
+    private void All(IEnumerable<StatementSyntax> statements, Binding scope, StepList steps)
+    {
+        foreach (var statement in statements)
+        {
+            Statement(statement, scope, steps);
+            if (Exits.Always(statement)) return;
+        }
+    }
+
+    // Records what must hold for the code after this statement to run at all.
+    private void Gate(StatementSyntax statement, Binding scope, StepList steps, string? exact = null, bool safety = false)
+    {
+        var leaves = Exits.Of(statement);
+        if (leaves == Leaves.None || Exits.Always(statement)) return;
+        steps.OnlyIfPast(() =>
+        {
+            string condition = exact ?? Vague(statement, leaves, scope);
+            return new GuardStep(Words.Clip(condition, 200), null, safety, Span(statement), sites.Get(statement, Place.After, scope));
+        });
+    }
+
+    private string Vague(StatementSyntax statement, Leaves leaves, Binding scope)
+    {
+        bool loop = statement is CommonForEachStatementSyntax or ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax;
+        if (loop) return "it did not stop inside the loop above";
+        string verb = leaves switch
+        {
+            Leaves.Behaviour => "stop",
+            Leaves.Iteration => "move on to the next one",
+            Leaves.Loop => Exits.Breaks(statement) == Leaves.Choice ? "leave this choice" : "leave the loop",
+            _ => "stop or move on"
+        };
+        var reasons = new List<string>();
+        bool complete = Reasons(statement, scope, [], reasons) && reasons.Count is > 0 and <= 3;
+        string why = string.Join(", or if ", reasons);
+        return $"it did not {verb} above" + (complete && why.Length <= 130 ? $" (it {(verb.Contains(' ') ? "does" : verb + "s")} if {why})" : "");
+    }
+
+    private bool Reasons(StatementSyntax? statement, Binding scope, List<string> path, List<string> reasons)
+    {
+        switch (statement)
+        {
+            case null: return true;
+            case ReturnStatementSyntax or ContinueStatementSyntax or BreakStatementSyntax or ThrowStatementSyntax:
+                reasons.Add(Words.All(path));
+                return path.Count > 0;
+            case BlockSyntax block: return block.Statements.All(s => Reasons(s, scope, path, reasons));
+            case IfStatementSyntax choice:
+                return Reasons(choice.Statement, scope, [.. path, text.Condition(choice.Condition, scope)], reasons)
+                    && Reasons(choice.Else?.Statement, scope, [.. path, text.Condition(choice.Condition, scope, negated: true)], reasons);
+            default: return Exits.Of(statement) == Leaves.None;
+        }
+    }
+
+    private void Local(LocalDeclarationStatementSyntax local, Binding scope, StepList steps)
     {
         int before = steps.Count;
         foreach (var variable in local.Declaration.Variables)
         {
             if (variable.Initializer == null) continue;
-            if (CodeModel.Strip(variable.Initializer.Value) is InvocationExpressionSyntax call && Spawn(call, scope) is { } spawned)
-            {
-                AddSpawn(spawned, local, code.Declared(variable), steps);
-                continue;
-            }
-            Calls(variable.Initializer.Value, local, scope, steps);
+            var value = CodeModel.Strip(variable.Initializer.Value);
+            if (value is InvocationExpressionSyntax call && Spawn(call, scope) is { } spawned) AddSpawn(call, spawned, call, Place.Value, code.Declared(variable), scope, steps);
+            else if (value is AnonymousFunctionExpressionSyntax held && !(code.Declared(variable) is ILocalSymbol symbol && code.IsSettled(symbol)) && effects.HasEffects(held.Body)) Later(held, "code kept in " + Words.Lower(variable.Identifier.Text), scope, steps);
+            else Evaluate(value, null, Place.Value, scope, steps);
         }
-        if (steps.Count == before) Setup(local, steps);
+        if (steps.Count == before) Detail(local, sites.Get(local, Place.Before, scope), steps);
     }
 
-    private void AddSpawn(SpawnedEntity spawned, SyntaxNode node, ISymbol? handle, List<LogicStep> steps)
+    private void If(IfStatementSyntax choice, Binding scope, StepList steps)
     {
-        if (handle != null) spawnNames[handle] = spawned.Tag;
-        steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn,
-            spawned.IsLabel ? "Show label " + spawned.Tag : "Spawn " + spawned.Tag, Span(node), Site(node), Subject: spawned.Tag));
-    }
-
-    private readonly Dictionary<ISymbol, string> spawnNames = new(SymbolEqualityComparer.Default);
-
-    private sealed record SpawnedEntity(string Tag, bool IsLabel);
-
-    private SpawnedEntity? Spawn(InvocationExpressionSyntax call, Binding scope)
-    {
-        if (code.Symbol(call) is not IMethodSymbol method) return null;
-        if (EffectIndex.IsCreateEntity(method)) return new(TagText(call.ArgumentList.Arguments[0].Expression, scope), false);
-        if (!code.IsOwn(method) || effects.TagParameter(method) is not { } parameter) return null;
-        foreach (var (candidate, value) in Binding.Match(method, call.ArgumentList))
-            if (SymbolEqualityComparer.Default.Equals(candidate, parameter)) return new(TagText(value, scope), effects.BuildsText(method));
-        return null;
-    }
-
-    private string TagText(ExpressionSyntax value, Binding scope)
-    {
-        var (argument, symbol) = code.Resolve(value, scope);
-        if (code.Constant(argument.Expression) is string tag) return tag;
-        if (symbol is IParameterSymbol) return Words.Lower(symbol.Name);
-        return argument.Expression switch
+        if (text.Known(choice.Condition, scope) is { } known)
         {
-            BinaryExpressionSyntax { Left: var left } when code.Constant(left) is string prefix => prefix + "…",
-            InterpolatedStringExpressionSyntax s => string.Concat(s.Contents.Select(c => c is InterpolatedStringTextSyntax ? c.ToString() : "…")),
-            _ => text.Describe(argument.Expression, argument.Scope)
-        };
-    }
-
-    private void If(IfStatementSyntax choice, Binding scope, List<LogicStep> steps)
-    {
-        Calls(choice.Condition, choice, scope, steps);
-        var condition = Meaningful(choice.Condition, scope);
-        if (condition == null)
-        {
-            if (IsBareExit(choice.Statement)) { Setup(choice, steps); return; }
-            Statement(choice.Statement, scope, steps);
-            if (choice.Else != null && !IsHandlerFlag(choice.Condition, scope)) Statement(choice.Else.Statement, scope, steps);
+            // The caller already decided this one, so only one side can run from here.
+            if (known) Statement(choice.Statement, scope, steps);
+            else if (choice.Else != null) Statement(choice.Else.Statement, scope, steps);
             return;
         }
-        if (choice.Else == null && IsBareExit(choice.Statement))
+        Evaluate(choice.Condition, null, Place.Value, scope, steps);
+        bool safety = IsSafetyCheck(choice.Condition);
+        if (choice.Else == null && Exits.IsBare(choice.Statement))
         {
-            steps.Add(new GuardStep(Conjunction(condition, scope, negated: true), Span(choice), Site(choice)));
+            string condition = text.Condition(choice.Condition, scope, negated: true);
+            string? otherwise = Exits.Only(choice.Statement) switch
+            {
+                ThrowStatementSyntax => "it fails with an error",
+                ContinueStatementSyntax => "on to the next one",
+                BreakStatementSyntax stop => Exits.Breaks(stop) == Leaves.Choice ? "leave this choice" : "leave the loop",
+                _ => Exits.IsInLoop(choice) ? "everything here stops" : null
+            };
+            steps.Add(new GuardStep(Words.Clip(condition, 200), otherwise, safety, Span(choice), sites.Get(choice, Place.After, scope)));
             return;
         }
         var branches = new List<LogicBranch>();
+        var refused = new List<string>();
         var current = choice;
+        StatementSyntax? last;
         while (true)
         {
-            var terms = Meaningful(current.Condition, scope);
-            branches.Add(new LogicBranch(terms == null ? text.Condition(current.Condition, scope) : Conjunction(terms, scope, false), false,
-                Block(current.Statement, scope), Span(current), Site(current.Statement)));
-            if (current.Else?.Statement is IfStatementSyntax next) { current = next; continue; }
-            if (current.Else != null)
-                branches.Add(new LogicBranch("otherwise", true, Block(current.Else.Statement, scope), Span(current.Else), Site(current.Else.Statement),
-                    branches.Count == 1 ? Conjunction(condition, scope, negated: true) : null));
+            string condition = text.Condition(current.Condition, scope);
+            branches.Add(new LogicBranch(Words.Clip(condition, 200), false, Block(current.Statement, scope), Span(current), sites.Get(current.Statement, Place.Body, scope), IsSafetyCheck(current.Condition),
+                refused.Count == 0 ? null : Words.All([.. refused, condition])));
+            refused.Add(text.Condition(current.Condition, scope, negated: true));
+            last = current.Else?.Statement;
+            if (last is IfStatementSyntax next && !effects.HasEffects(next.Condition) && text.Known(next.Condition, scope) == null) { current = next; continue; }
+            if (last != null) branches.Add(new LogicBranch("otherwise", true, Block(last, scope), Span(last), sites.Get(last, Place.Body, scope), Meaning: Words.All(refused)));
             break;
         }
-        bool leaves = branches.Count == 1 && branches[0].Body.Steps.LastOrDefault() is StopStep;
-        steps.Add(new DecisionStep(null, branches, Span(choice), Site(choice), leaves ? Conjunction(condition, scope, negated: true) : null));
+        steps.Add(new DecisionStep(null, branches, Span(choice), sites.Get(choice, Place.Before, scope)));
+        Gate(choice, scope, steps, Exact(choice, scope), safety);
     }
 
-    private static bool IsBareExit(StatementSyntax statement) => statement switch
+    // When the branches that leave come first and always leave, what follows needs exactly that
+    // none of them was taken.
+    private string? Exact(IfStatementSyntax choice, Binding scope)
     {
-        ReturnStatementSyntax { Expression: null } or ContinueStatementSyntax or BreakStatementSyntax => true,
-        BlockSyntax { Statements: [var only] } => IsBareExit(only),
-        _ => false
-    };
-
-    // Null checks on locals and "is it still there" checks keep C# safe; they are not rules of
-    // the game. They are dropped here and the statement itself stays reachable as a Setup step.
-    private List<ExpressionSyntax>? Meaningful(ExpressionSyntax condition, Binding scope)
-    {
-        bool either = CodeModel.Strip(condition).IsKind(SyntaxKind.LogicalOrExpression);
-        var kept = ExpressionText.Flatten(condition, either ? SyntaxKind.LogicalOrExpression : SyntaxKind.LogicalAndExpression)
-            .Where(term => !IsSafetyCheck(term) && !IsHandlerFlag(term, scope) && text.Known(term, scope) != true).ToList();
-        if (kept.Count == 0 || text.Known(condition, scope) == true) return null;
-        return either ? kept.Count == ExpressionText.Flatten(condition, SyntaxKind.LogicalOrExpression).Count() ? [condition] : [Or(kept)] : kept;
-
-        static ExpressionSyntax Or(List<ExpressionSyntax> terms) => terms[0].Parent is BinaryExpressionSyntax && terms.Count > 1
-            ? (ExpressionSyntax)terms[0].Parent! : terms[0];
-    }
-
-    private string Conjunction(List<ExpressionSyntax> terms, Binding scope, bool negated) =>
-        terms.Count == 1 ? text.Condition(terms[0], scope, negated)
-        : string.Join(negated ? " or " : " and ", terms.Select(t =>
+        var refused = new List<string>();
+        StatementSyntax? current = choice;
+        while (current is IfStatementSyntax test && Exits.Always(test.Statement))
         {
-            string words = text.Condition(t, scope, negated);
-            return !negated && CodeModel.Strip(t).IsKind(SyntaxKind.LogicalOrExpression) && words.Contains(" or ", StringComparison.Ordinal) ? $"({words})" : words;
-        }));
+            refused.Add(text.Condition(test.Condition, scope, negated: true));
+            current = test.Else?.Statement;
+        }
+        if (refused.Count > 0 && Exits.Of(current) == Leaves.None) return Words.All(refused);
+        return refused.Count == 0 && choice is { Else.Statement: var otherwise } && Exits.Always(otherwise) && Exits.Of(choice.Statement) == Leaves.None ? text.Condition(choice.Condition, scope) : null;
+    }
 
-    private bool IsSafetyCheck(ExpressionSyntax term)
+    // Checks that something is there at all. They are real conditions and always shown; marking
+    // them lets a summary say "and it exists" more quietly than a rule of the game.
+    private bool IsSafetyCheck(ExpressionSyntax condition) => ExpressionText.Flatten(condition, CodeModel.Strip(condition).Kind()).All(term =>
     {
-        term = CodeModel.Strip(term);
         if (term is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } not) term = CodeModel.Strip(not.Operand);
         if (term is MemberAccessExpressionSyntax { Name.Identifier.Text: "Active" } active) return CodeModel.Is(code.Type(active.Expression), "Entity");
-        var (left, isNullTest) = term switch
+        var subject = term switch
         {
-            BinaryExpressionSyntax b when ExpressionText.IsNull(b.Right) => (b.Left, true),
-            IsPatternExpressionSyntax p when p.Pattern is ConstantPatternSyntax c && ExpressionText.IsNull(c.Expression)
-                || p.Pattern is UnaryPatternSyntax { Pattern: ConstantPatternSyntax n } && ExpressionText.IsNull(n.Expression) => (p.Expression, true),
-            _ => (term, false)
+            BinaryExpressionSyntax b when (b.IsKind(SyntaxKind.EqualsExpression) || b.IsKind(SyntaxKind.NotEqualsExpression)) && ExpressionText.IsNull(b.Right) => b.Left,
+            IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax { Expression: var c } } p when ExpressionText.IsNull(c) => p.Expression,
+            IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: var c } } } p when ExpressionText.IsNull(c) => p.Expression,
+            _ => null
         };
-        return isNullTest && code.Symbol(CodeModel.Strip(left)) is ILocalSymbol or IParameterSymbol;
-    }
+        return subject != null && code.Symbol(CodeModel.Strip(subject)) is ILocalSymbol or IParameterSymbol;
+    });
 
-    private bool IsHandlerFlag(ExpressionSyntax term, Binding scope) =>
-        code.Symbol(CodeModel.Strip(term)) is { } symbol && scope.Names.TryGetValue(symbol, out var name) && name == HeldName;
-
-    private const string HeldName = "held";
-
-    private void Switch(SwitchStatementSyntax choice, Binding scope, List<LogicStep> steps)
+    private void Switch(SwitchStatementSyntax choice, Binding scope, StepList steps)
     {
-        Calls(choice.Expression, choice, scope, steps);
+        Evaluate(choice.Expression, null, Place.Value, scope, steps);
+        string subject = text.Describe(choice.Expression, scope);
         var branches = choice.Sections.Select(section =>
         {
-            var labels = section.Labels.Select(label => label switch
+            var cases = section.Labels.Select(label => label switch
             {
                 CaseSwitchLabelSyntax c => text.Describe(c.Value, scope).Trim('"'),
-                CasePatternSwitchLabelSyntax p => Flat(p.Pattern),
+                CasePatternSwitchLabelSyntax p => text.PatternWords(p.Pattern, scope) + (p.WhenClause == null ? "" : " when " + text.Condition(p.WhenClause.Condition, scope)),
                 _ => "anything else"
             }).ToList();
-            var body = section.Statements.LastOrDefault() is BreakStatementSyntax ? section.Statements.Take(section.Statements.Count - 1) : section.Statements;
-            return new LogicBranch(Words.List(labels), section.Labels.Any(l => l is DefaultSwitchLabelSyntax), Block(body, scope), Span(section), Site(section));
+            var body = new StepList();
+            All(section.Statements is [.., BreakStatementSyntax] ? section.Statements.Take(section.Statements.Count - 1) : section.Statements, scope, body);
+            return new LogicBranch(Words.Clip($"{subject} is {Words.List(cases)}", 200), section.Labels.Any(l => l is DefaultSwitchLabelSyntax), body.ToBlock(), Span(section), sites.Get(section, Place.Body, scope));
         }).ToList();
-        steps.Add(new DecisionStep("Which " + text.Describe(choice.Expression, scope) + "?", branches, Span(choice), Site(choice)));
+        steps.Add(new DecisionStep(subject, branches, Span(choice), sites.Get(choice, Place.Before, scope)));
     }
 
-    private void ForEach(CommonForEachStatementSyntax loop, ExpressionSyntax source, StatementSyntax body, ISymbol? item, Binding scope, List<LogicStep> steps)
+    private void ForEach(CommonForEachStatementSyntax loop, ISymbol? item, Binding scope, StepList steps)
     {
-        Calls(source, loop, scope, steps);
-        bool collisions = ElementType(code.Type(source))?.Name == "CollisionEvent";
-        string each = collisions ? "For each collision" : "For each " + Each(source, item, scope);
-        steps.Add(new LoopStep(each, Block(body, scope), collisions, Span(loop), Site(loop)));
+        Evaluate(loop.Expression, null, Place.Value, scope, steps);
+        bool collisions = ElementType(code.Type(loop.Expression))?.Name == "CollisionEvent";
+        steps.Add(new LoopStep(collisions ? "For each collision" : "For each " + Each(loop.Expression, item, scope), Block(loop.Statement, scope), collisions, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
     }
 
-    private static ITypeSymbol? ElementType(ITypeSymbol? type) => type is INamedTypeSymbol { TypeArguments.Length: 1 } generic ? generic.TypeArguments[0]
-        : (type as IArrayTypeSymbol)?.ElementType;
+    private static ITypeSymbol? ElementType(ITypeSymbol? type) => type is INamedTypeSymbol { TypeArguments.Length: 1 } generic ? generic.TypeArguments[0] : (type as IArrayTypeSymbol)?.ElementType;
 
     private string Each(ExpressionSyntax source, ISymbol? item, Binding scope)
     {
         source = CodeModel.Strip(source);
-        if (source is InvocationExpressionSyntax call && code.Symbol(call) is IMethodSymbol method)
+        if (source is InvocationExpressionSyntax call && code.Symbol(call) is IMethodSymbol method && CodeModel.InEngine(method))
         {
             if (method.Name == "GetEntitiesWithTag") return text.Describe(source, scope);
             if (method.Name.StartsWith("GetEntitiesWith", StringComparison.Ordinal) && method.TypeArguments.Length > 0)
@@ -366,440 +381,94 @@ public sealed class SceneLogicExtractor
         return item == null ? "item in " + text.Describe(source, scope) : $"{Words.Lower(item.Name)} in {text.Describe(source, scope)}";
     }
 
-    private string ForText(ForStatementSyntax loop, Binding scope)
+    private void For(ForStatementSyntax loop, Binding scope, StepList steps)
     {
-        if (loop.Condition is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LessThanExpression } limit
-            && loop.Declaration?.Variables is [{ Initializer.Value: var start }] && code.Constant(start) is 0)
-            return CodeModel.Strip(limit.Right) is MemberAccessExpressionSyntax { Name.Identifier.Text: "Count" or "Length" } sized
-                ? "For each of " + text.Describe(sized.Expression, scope) : $"Repeat {text.Describe(limit.Right, scope)} times";
-        return loop.Condition == null ? "Repeat" : "Repeat while " + text.Condition(loop.Condition, scope);
+        foreach (var variable in loop.Declaration?.Variables ?? []) Evaluate(variable.Initializer?.Value, null, Place.Value, scope, steps);
+        foreach (var first in loop.Initializers) Evaluate(first, null, Place.Value, scope, steps);
+        string? count = PlainCount(loop, scope);
+        var body = new StepList();
+        AddChecks(loop.Condition, scope, body, " (to check, every round)");
+        Statement(loop.Statement, scope, body);
+        if (count == null) foreach (var next in loop.Incrementors) AddChecks(next, scope, body, " (after every round)");
+        steps.Add(new LoopStep(count ?? Words.Clip("Loop: for (" + Header(loop) + ")", 160), body.ToBlock(), false, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
+
+        static string Header(ForStatementSyntax loop) =>
+            $"{(loop.Declaration != null ? Flat(loop.Declaration) : string.Join(", ", loop.Initializers.Select(Flat)))}; {(loop.Condition == null ? "" : Flat(loop.Condition))}; {string.Join(", ", loop.Incrementors.Select(Flat))}";
     }
 
-    private void Expression(ExpressionSyntax expression, SyntaxNode node, Binding scope, List<LogicStep> steps)
+    // Only a counter that starts at zero, goes up by one and is touched nowhere else counts rounds.
+    private string? PlainCount(ForStatementSyntax loop, Binding scope)
     {
-        expression = CodeModel.Strip(expression);
-        switch (expression)
+        if (loop.Declaration?.Variables is not [{ Initializer.Value: var start } variable] || code.Constant(start) is not 0 || code.Declared(variable) is not ILocalSymbol counter) return null;
+        if (loop.Condition is not BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LessThanExpression } limit || !IsCounter(limit.Left)) return null;
+        if (loop.Incrementors is not [var next] || !(next switch
         {
-            case AssignmentExpressionSyntax assignment: Assign(assignment, node, scope, steps); break;
-            case PostfixUnaryExpressionSyntax or PrefixUnaryExpressionSyntax when Operand(expression) is { } operand:
-                if (IsLocal(operand)) Setup(node, steps);
-                else Add(StepKind.State, $"{text.Describe(operand, scope)} {(expression.ToString().Contains("++", StringComparison.Ordinal) ? "+1" : "-1")}", node, steps, subject: text.Describe(operand, scope));
-                break;
-            case InvocationExpressionSyntax call: Invoke(call, node, scope, steps); break;
-            case ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax call }: Invoke(call, node, scope, steps); break;
-            default: Setup(node, steps); break;
-        }
+            PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" } p => IsCounter(p.Operand),
+            PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" } p => IsCounter(p.Operand),
+            AssignmentExpressionSyntax { OperatorToken.Text: "+=" } a => IsCounter(a.Left) && code.Constant(a.Right) is 1,
+            _ => false
+        })) return null;
+        if (loop.Statement.DescendantNodes().OfType<IdentifierNameSyntax>().Where(IsCounter).Any(id => id.Parent is AssignmentExpressionSyntax a && a.Left == id
+            || id.Parent is PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } or PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } || id.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })) return null;
+        return CodeModel.Strip(limit.Right) is MemberAccessExpressionSyntax { Name.Identifier.Text: "Count" or "Length" } sized && !code.IsOwn(code.Symbol(sized))
+            ? "For each of " + text.Describe(sized.Expression, scope) : $"Repeat {text.Describe(limit.Right, scope)} times";
 
-        static ExpressionSyntax? Operand(ExpressionSyntax e) => e switch
+        bool IsCounter(ExpressionSyntax e) => SymbolEqualityComparer.Default.Equals(code.Symbol(CodeModel.Strip(e)), counter);
+    }
+
+    private LogicBlock LoopBody(ExpressionSyntax? before, StatementSyntax body, ExpressionSyntax? after, Binding scope)
+    {
+        var steps = new StepList();
+        AddChecks(before, scope, steps, " (to check, every round)");
+        Statement(body, scope, steps);
+        AddChecks(after, scope, steps, " (to check, every round)");
+        return steps.ToBlock();
+    }
+
+    private void AddChecks(ExpressionSyntax? expression, Binding scope, StepList steps, string note)
+    {
+        var checks = new StepList();
+        Evaluate(expression, null, Place.Value, scope, checks);
+        foreach (var step in checks.ToBlock().Steps) steps.Add(step is ActionStep action ? action with { Text = action.Text + note } : step);
+    }
+
+    private void Try(TryStatementSyntax attempt, Binding scope, StepList steps)
+    {
+        var handlers = attempt.Catches.Select(c =>
         {
-            PostfixUnaryExpressionSyntax p => p.Operand,
-            PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p => p.Operand,
-            _ => null
-        };
+            string words = "if that fails" + (c.Declaration == null ? "" : " with " + Words.Lower(c.Declaration.Type.ToString().Split('.')[^1])) + (c.Filter == null ? "" : ", when " + text.Condition(c.Filter.FilterExpression, scope));
+            return new LogicBranch(Words.Clip(words, 200), false, Block(c.Block, scope), Span(c), sites.Get(c.Block, Place.Body, scope));
+        }).ToList();
+        steps.Add(new TryStep(Block(attempt.Block, scope), handlers, attempt.Finally == null ? null : Block(attempt.Finally.Block, scope), Span(attempt), sites.Get(attempt, Place.Before, scope)));
     }
 
-    private void Add(StepKind kind, string words, SyntaxNode node, List<LogicStep> steps, string? target = null, string? subject = null) =>
-        steps.Add(new ActionStep(kind, Words.Sentence(Words.Clip(words, 96)), Span(node), Site(node), target, subject));
-
-    private bool IsLocal(ExpressionSyntax target)
-    {
-        target = CodeModel.Strip(target);
-        return target switch
-        {
-            ElementAccessExpressionSyntax e => IsLocal(e.Expression),
-            TupleExpressionSyntax or DeclarationExpressionSyntax => true,
-            _ => code.Symbol(target) is ILocalSymbol or IParameterSymbol or null or IDiscardSymbol
-        };
-    }
-
-    private void Assign(AssignmentExpressionSyntax a, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        if (a.IsKind(SyntaxKind.AddAssignmentExpression) && code.Symbol(a.Left) is IEventSymbol signal) { Subscribe(a, signal, node, scope, steps); return; }
-        if (a.IsKind(SyntaxKind.AddAssignmentExpression) && a.Left is MemberAccessExpressionSyntax { Name.Identifier.Text: var name } && code.ConvertedType(a.Right)?.TypeKind == TypeKind.Delegate)
-        { Handler(a.Right, scope, TriggerKind.Signal, "When " + Words.Lower(name), null, null, a); Setup(node, steps); return; }
-
-        int before = steps.Count;
-        Calls(a.Left, node, scope, steps, separateSite: true);
-        if (CodeModel.Strip(a.Right) is InvocationExpressionSyntax call && Spawn(call, scope) is { } spawned)
-        {
-            AddSpawn(spawned, node, code.Symbol(a.Left), steps);
-            return;
-        }
-        Calls(a.Right, node, scope, steps, separateSite: true);
-        var targets = new List<ExpressionSyntax> { a.Left };
-        var value = a.Right;
-        while (CodeModel.Strip(value) is AssignmentExpressionSyntax inner && a.IsKind(SyntaxKind.SimpleAssignmentExpression)) { targets.Add(inner.Left); value = inner.Right; }
-        if (IsLocal(a.Left)) { if (steps.Count == before) Setup(node, steps); return; }
-
-        if (a.Left is MemberAccessExpressionSyntax { Name.Identifier.Text: "Active" } active && CodeModel.Is(code.Type(active.Expression), "Entity"))
-        {
-            bool gone = code.Constant(value) is not true;
-            Add(gone ? StepKind.Remove : StepKind.State, (gone ? "Remove " : "Bring back ") + text.Describe(active.Expression, scope)
-                + (code.Constant(value) is null ? " unless " + text.Condition(value, scope) : ""), node, steps);
-            return;
-        }
-        string subject = string.Join(", ", targets.Select(t => text.Describe(t, scope)));
-        var symbol = code.Symbol(a.Left);
-        int winds = TimerIndex.Winds(a);
-        if (winds != 0 && timers.IsTimer(symbol)) { steps.Add(new ActionStep(StepKind.Timer, (winds < 0 ? "Count down " : "Count up ") + subject, Span(node), Site(node), Subject: subject)); return; }
-        var kind = KindOf(symbol, a.Left);
-        if (kind == StepKind.State && !IsGameValue(code.Type(a.Left)) && !(code.IsOwn(code.Type(a.Left)) && code.Symbol(CodeModel.Strip(value)) is not IParameterSymbol { ContainingSymbol.Name: "Initialize" }))
-        { Setup(node, steps); return; }
-        if (kind == StepKind.State && IsMessage(a, value)) Add(StepKind.Say, text.Describe(value, scope), node, steps);
-        else Add(kind, AssignText(a, kind, subject, symbol, value, scope), node, steps, subject: subject);
-    }
-
-    // Text with a space in it, given to a string member, is written for the player to read.
-    private bool IsMessage(AssignmentExpressionSyntax a, ExpressionSyntax value) =>
-        a.IsKind(SyntaxKind.SimpleAssignmentExpression) && code.Type(a.Left)?.SpecialType == SpecialType.System_String
-        && value.DescendantNodesAndSelf().Any(n => n is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } s && s.Token.ValueText.Contains(' ')
-            || n is InterpolatedStringTextSyntax t && t.TextToken.ValueText.Contains(' '));
-
-    private string AssignText(AssignmentExpressionSyntax a, StepKind kind, string subject, ISymbol? symbol, ExpressionSyntax value, Binding scope)
-    {
-        if (!a.IsKind(SyntaxKind.SimpleAssignmentExpression))
-            return Change(subject, a.OperatorToken.Text[..^1], text.Describe(value, scope), CodeModel.Strip(value) is LiteralExpressionSyntax, kind == StepKind.Motion && symbol?.Name == "Position");
-        if (symbol?.Name == "ShouldDraw") return code.Constant(value) switch
-        {
-            true => "Show " + Owner(),
-            false => "Hide " + Owner(),
-            _ => $"Show {Owner()} while {text.Condition(value, scope)}"
-        };
-        if (symbol?.Name == "Tag" && CodeModel.Is(symbol.ContainingType, "Entity")) return $"{Owner()} becomes a {text.Describe(value, scope).Trim('"')}";
-        if (symbol?.Name == "Position" && kind == StepKind.Motion) return $"Move {Owner()} to {text.Describe(value, scope)}";
-        if (CodeModel.Strip(value) is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "Min" or "Max" } } clamp
-            && code.Symbol(clamp)?.ContainingType?.Name == "Math" && clamp.ArgumentList.Arguments is [var first, var second])
-        {
-            bool atMost = code.Symbol(clamp)!.Name == "Min";
-            foreach (var (own, limit) in new[] { (first, second), (second, first) })
-            {
-                var inner = CodeModel.Strip(own.Expression);
-                if (inner is BinaryExpressionSyntax step && step.Left.ToString() == a.Left.ToString())
-                    return $"{subject} {step.OperatorToken.Text}{text.Describe(step.Right, scope)} ({(atMost ? "at most" : "at least")} {text.Describe(limit.Expression, scope)})";
-                if (inner.ToString() == a.Left.ToString())
-                    return $"Keep {subject} {(atMost ? "at most" : "at least")} {text.Describe(limit.Expression, scope)}";
-            }
-        }
-        if (code.Type(a.Left)?.TypeKind == TypeKind.Enum) return $"{subject} becomes {Given(text.Describe(value, scope))}";
-        return $"{subject} = {Given(text.Describe(value, scope))}";
-
-        string Given(string words) => words == subject ? "the one it is given" : words;
-
-        string Owner() => a.Left is MemberAccessExpressionSyntax m ? text.Describe(m.Expression, scope) : subject;
-    }
-
-    private static string Change(string subject, string sign, string amount, bool plain, bool moves) => sign switch
-    {
-        "+" when moves && subject.EndsWith(" position", StringComparison.Ordinal) => $"Move {subject[..^" position".Length]} by {amount}",
-        "+" or "-" when plain => $"{subject} {sign}{amount}",
-        "+" when amount.Contains(" if ", StringComparison.Ordinal) => $"{subject}: add {amount}",
-        "+" => $"Add {amount} to {subject}",
-        "-" => $"Take {amount} from {subject}",
-        "*" => $"{subject} × {amount}",
-        "|" => $"{subject} = yes if {amount}",
-        _ => $"{subject} {sign} {amount}"
-    };
-
-    private static StepKind KindOf(ISymbol? symbol, ExpressionSyntax target)
-    {
-        var owner = symbol?.ContainingType;
-        if (symbol == null || owner == null) return StepKind.State;
-        if (CodeModel.Is(owner, "CText") && CodeModel.InEngine(symbol) || CodeModel.Is(owner, "CAnimation") || owner.Name is "SKPaint" or "SKFont") return StepKind.Visual;
-        if (symbol.Name == "Text" && symbol is IPropertySymbol { Type.SpecialType: SpecialType.System_String }) return StepKind.Visual;
-        if (CodeModel.Is(owner, "CTransform")) return symbol.Name is "Scale" or "Rotation" or "Layer" ? StepKind.Visual : StepKind.Motion;
-        if (symbol.Name is "X" or "Y" && target is MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "Position" or "Velocity" } }) return StepKind.Motion;
-        return CodeModel.Is(owner, "InputManager") || CodeModel.Is(owner, "Engine") ? StepKind.Setup : StepKind.State;
-    }
-
-    private static bool IsGameValue(ITypeSymbol? type) =>
-        type != null && (type.TypeKind == TypeKind.Enum || type.IsValueType || type.SpecialType == SpecialType.System_String);
-
-    private void Invoke(InvocationExpressionSyntax call, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        var method = code.Symbol(call) as IMethodSymbol;
-        if (Spawn(call, scope) is { } spawned) { AddSpawn(spawned, node, null, steps); return; }
-        if (method == null) { Setup(node, steps); return; }
-        if (method.MethodKind == MethodKind.DelegateInvoke) { InvokeDelegate(call, node, scope, steps); return; }
-        if (Bind(call, method, node, scope, steps)) return;
-
-        string owner = method.ContainingType?.Name ?? "";
-        if (CodeModel.Is(method.ContainingType, "AudioSystem") && method.Name == "Play")
-        { Add(StepKind.Sound, "Play " + text.Describe(call.ArgumentList.Arguments[0].Expression, scope), node, steps); return; }
-        if (owner == "Engine" && method.Name is "ChangeScene" or "ResetScene") { GoToScene(call, node, scope, steps); return; }
-        if (method.Name is "AddComponent" && CodeModel.Is(method.ContainingType, "Entity")) { AddComponent(call, method, node, scope, steps); return; }
-
-        foreach (var argument in call.ArgumentList.Arguments) Calls(argument.Expression, node, scope, steps, separateSite: true);
-        if (code.IsOwn(method)) { CallMethod(call, method, node, scope, steps); return; }
-
-        var receiver = call.Expression switch
-        {
-            MemberAccessExpressionSyntax m => m.Expression,
-            MemberBindingExpressionSyntax => call.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()?.Expression,
-            _ => null
-        };
-        if (receiver != null && !CodeModel.InEngine(method) && code.Symbol(CodeModel.Strip(receiver)) is { Kind: SymbolKind.Field or SymbolKind.Property })
-        {
-            string name = text.Describe(receiver, scope);
-            string? change = method.Name switch
-            {
-                "Add" or "Enqueue" or "Push" or "Insert" => $"Add {Argument()} to {name}",
-                "Remove" or "RemoveAt" => $"Take {Argument()} out of {name}",
-                "Clear" => $"Empty {name}",
-                "Dequeue" or "Pop" or "TryDequeue" => $"Take the next {name}",
-                _ => null
-            };
-            if (change != null) { Add(StepKind.State, change, node, steps); return; }
-        }
-        Setup(node, steps);
-
-        string Argument() => call.ArgumentList.Arguments.Count == 0 ? "an item"
-            : CodeModel.Strip(call.ArgumentList.Arguments[^1].Expression) is InvocationExpressionSyntax made && Spawn(made, scope) is { } spawnedHere ? spawnedHere.Tag : Words.Clip(text.Describe(call.ArgumentList.Arguments[^1].Expression, scope), 40);
-    }
-
-    private void AddComponent(InvocationExpressionSyntax call, IMethodSymbol method, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        var receiver = (call.Expression as MemberAccessExpressionSyntax)?.Expression;
-        string component = Words.ComponentName(method.TypeArguments.Length > 0 && call.ArgumentList.Arguments.Count == 0 ? method.TypeArguments[0].Name
-            : call.ArgumentList.Arguments.Count > 0 ? code.Type(call.ArgumentList.Arguments[0].Expression)?.Name ?? "component" : "component");
-        string? tag = receiver != null && code.Symbol(CodeModel.Strip(receiver)) is { } handle ? spawnNames.GetValueOrDefault(handle) : null;
-        int index = steps.FindLastIndex(s => s is ActionStep { Kind: StepKind.Spawn } spawn && spawn.Subject == tag);
-        if (tag != null && index >= 0)
-        {
-            var spawn = (ActionStep)steps[index];
-            steps[index] = spawn with { Detail = spawn.Detail == null ? "with " + component : spawn.Detail + ", " + component };
-            Site(node);
-            return;
-        }
-        Setup(node, steps, $"Give {(receiver == null ? "it" : text.Describe(receiver, scope))} {component}");
-    }
-
-    private void InvokeDelegate(InvocationExpressionSyntax call, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        var target = call.Expression is MemberBindingExpressionSyntax && call.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>() is { } conditional
-            ? conditional.Expression
-            : call.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Invoke" } invoke ? invoke.Expression : call.Expression;
-        if (CodeModel.ChangesScene(code.Type(target))) { GoToScene(call, node, scope, steps); return; }
-        var (argument, _) = code.Resolve(target, scope);
-        if (argument.Expression is LambdaExpressionSyntax lambda)
-        {
-            steps.AddRange(Block(lambda.Body, argument.Scope with { Names = argument.Scope.Names.SetItems(scope.Names) }).Steps);
-            return;
-        }
-        if (code.Symbol(argument.Expression) is IMethodSymbol method && code.IsOwn(method)) { CallMethod(null, method, node, scope, steps); return; }
-        Add(StepKind.Call, "Run " + text.Describe(target, scope), node, steps);
-    }
-
-    private void GoToScene(InvocationExpressionSyntax call, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        var next = call.ArgumentList.Arguments.FirstOrDefault()?.Expression;
-        var type = next == null ? null : code.Type(next);
-        bool same = next == null || ExpressionText.IsNull(next) || next is ThisExpressionSyntax || SymbolEqualityComparer.Default.Equals(type, scene);
-        Add(StepKind.Scene, same ? "Restart this scene" : next is BaseObjectCreationExpressionSyntax ? "Go to " + type?.Name : "Go to the chosen scene", node, steps);
-    }
-
-    private void CallMethod(InvocationExpressionSyntax? call, IMethodSymbol method, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        if (CodeModel.BodyOf(method) == null) { Add(StepKind.Call, CallText(call, method, scope), node, steps); return; }
-        if (!effects.HasEffects(method)) { Setup(node, steps); return; }
-        string id = MethodNode(method);
-        steps.Add(new ActionStep(methods.TryGetValue(id, out var known) && known.IsCosmetic ? StepKind.Visual : StepKind.Call,
-            Words.Clip(CallText(call, method, scope), 80), Span(node), Site(node), id));
-    }
-
-    private string CallText(InvocationExpressionSyntax? call, IMethodSymbol method, Binding scope)
-    {
-        string name = Words.Title(method.Name);
-        if (call == null) return name;
-        var given = Binding.Match(method, call.ArgumentList)
-            .Where(a => !IsPlumbing(a.Parameter.Type) && a.Parameter.Type.TypeKind != TypeKind.Delegate
-                && a.Expression is not DeclarationExpressionSyntax && !(a.Expression is IdentifierNameSyntax id && id.Identifier.Text is "dt" or "deltaSeconds" or "delta"))
-            .Select(a => a.Expression.IsKind(SyntaxKind.TrueLiteralExpression) ? Words.Lower(a.Parameter.Name)
-                : a.Expression.IsKind(SyntaxKind.FalseLiteralExpression) ? ""
-                : a.Parameter.Type.SpecialType == SpecialType.System_String && text.Describe(a.Expression, scope).Trim('"') is { Length: > 28 } sentence ? $"\"{Words.Clip(sentence, 28)}\""
-                : text.Describe(a.Expression, scope))
-            .Where(t => t.Length > 0).ToList();
-        var shown = given.Where(t => t.Length <= 30).Take(3).ToList();
-        if (shown.Count < given.Count) shown.Add("…");
-        return shown.Count == 0 ? name : $"{name} ({string.Join(", ", shown)})";
-    }
-
-    private static bool IsPlumbing(ITypeSymbol type) =>
-        type.Name is "EntityManager" or "InputManager" or "SystemContainer" or "AudioSystem" or "Assets" or "CollisionEvent";
-
-    private string MethodNode(IMethodSymbol method)
+    private string MethodNode(IMethodSymbol method, INamedTypeSymbol? self)
     {
         method = method.OriginalDefinition;
+        // A scene's own methods, inherited ones included, always run on this scene.
+        bool ofScene = Inherits(scene, method.ContainingType);
         string id = method.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
+        var body = CodeModel.BodyOf(method)!;
+        if (method.MethodKind == MethodKind.LocalFunction) id += "@" + body.SpanStart;
+        if (method.MethodKind == MethodKind.PropertySet) id += " set";
         if (methods.ContainsKey(id)) return id;
-        var declaration = Span(CodeModel.BodyOf(method)!.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? CodeModel.BodyOf(method)!);
-        string owner = SymbolEqualityComparer.Default.Equals(method.ContainingType, scene) ? "" : Words.Title(method.ContainingType.Name);
-        bool cosmetic = effects.IsCosmetic(method);
-        methods[id] = new LogicMethod(id, Words.Title(method.Name), owner, LogicBlock.Empty, declaration, cosmetic);
-        methods[id] = methods[id] with { Body = Body(method, Binding.None) };
+        var declaration = body.FirstAncestorOrSelf<SyntaxNode>(n => n is MemberDeclarationSyntax or LocalFunctionStatementSyntax) ?? body;
+        string name = method.MethodKind switch
+        {
+            MethodKind.PropertySet => "When " + Words.Lower(method.AssociatedSymbol!.Name) + " changes",
+            MethodKind.PropertyGet => "Work out " + Words.Lower(method.AssociatedSymbol!.Name),
+            MethodKind.Constructor => "Make a " + Words.Lower(method.ContainingType.Name),
+            _ => Words.Title(method.Name)
+        };
+        methods[id] = new LogicMethod(id, name, ofScene ? "" : Words.Title(method.ContainingType.Name), LogicBlock.Empty, Span(declaration), effects.IsCosmetic(method));
+        methods[id] = methods[id] with { Body = Block(body, Binding.None.For(ofScene ? scene : null), method) };
         return id;
     }
 
-    // Effects can hide inside a condition or an argument: `if (!Give(Item.Ore))` both changes the
-    // pack and asks a question. They are listed as their own step just before it.
-    private void Calls(ExpressionSyntax? expression, SyntaxNode node, Binding scope, List<LogicStep> steps, bool separateSite = false)
+    private static bool Inherits(INamedTypeSymbol? type, INamedTypeSymbol wanted)
     {
-        if (expression == null) return;
-        foreach (var call in expression.DescendantNodesAndSelf(n => n is not AnonymousFunctionExpressionSyntax).OfType<InvocationExpressionSyntax>())
-        {
-            if (code.Symbol(call) is not IMethodSymbol method || method.MethodKind == MethodKind.DelegateInvoke) continue;
-            var where = separateSite || node is not LocalDeclarationStatementSyntax ? (SyntaxNode)call : node;
-            if (Spawn(call, scope) is { } spawned) AddSpawn(spawned, where, null, steps);
-            else if (code.IsOwn(method) && CodeModel.BodyOf(method) != null && effects.HasEffects(method)) CallMethod(call, method, where, scope, steps);
-        }
-    }
-
-    private void Subscribe(AssignmentExpressionSyntax a, IEventSymbol signal, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        string who = a.Left is MemberAccessExpressionSyntax m ? text.Describe(m.Expression, scope) + " " : "";
-        Handler(a.Right, scope, TriggerKind.Signal, $"When {who}{Words.Lower(signal.Name)}", null, null, a);
-        Setup(node, steps);
-    }
-
-    private bool Bind(InvocationExpressionSyntax call, IMethodSymbol method, SyntaxNode node, Binding scope, List<LogicStep> steps)
-    {
-        if (CodeModel.InEngine(method) && method.ContainingType.Name is "InputManager" or "ActionMapper")
-        {
-            BindEngine(call, method, scope);
-            Setup(node, steps);
-            return true;
-        }
-        if (!code.IsOwn(method) || CodeModel.BodyOf(method) is not { } body) return false;
-        var callbacks = Binding.Match(method, call.ArgumentList)
-            .Where(a => a.Parameter.Type is INamedTypeSymbol { DelegateInvokeMethod.ReturnsVoid: true } && !CodeModel.ChangesScene(a.Parameter.Type)).ToList();
-        if (callbacks.Count == 0) return false;
-        var inner = scope.Enter(method, call.ArgumentList);
-        int before = events.Count;
-        foreach (var nested in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
-            if (code.Symbol(nested) is IMethodSymbol api && CodeModel.InEngine(api) && api.ContainingType.Name is "InputManager" or "ActionMapper")
-                BindEngine(nested, api, inner);
-        if (events.Count == before)
-        {
-            if (body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(i => code.Symbol(i.Expression) is IParameterSymbol)) return false;
-            foreach (var (parameter, callback) in callbacks) Stored(call, method, parameter, callback, scope);
-        }
-        Setup(node, steps);
-        return true;
-    }
-
-    // A callback handed to a helper that keeps it for later: usually an on-screen button.
-    private void Stored(InvocationExpressionSyntax call, IMethodSymbol method, IParameterSymbol parameter, ExpressionSyntax callback, Binding scope)
-    {
-        string? caption = null, note = null, tag = null;
-        foreach (var (other, value) in Binding.Match(method, call.ArgumentList))
-        {
-            var returned = (other.Type as INamedTypeSymbol)?.DelegateInvokeMethod?.ReturnType.SpecialType;
-            var body = value is LambdaExpressionSyntax { ExpressionBody: { } e } ? e : null;
-            if (returned == SpecialType.System_String) caption ??= body == null ? text.Describe(value, scope) : text.Describe(body, scope);
-            else if (returned == SpecialType.System_Boolean && !ExpressionText.IsNull(value))
-                note = $"{Words.Lower(other.Name)} when {(body == null ? text.Describe(value, scope) : text.Condition(body, scope))}";
-            else if (other.Type.SpecialType == SpecialType.System_String) tag ??= TagText(value, scope);
-        }
-        bool button = method.Name.Contains("Button", StringComparison.OrdinalIgnoreCase);
-        if (caption is null or "\"\"" || tag != null && (caption.Contains(" if ", StringComparison.Ordinal) || !caption.StartsWith('"'))) caption = tag == null ? Words.Lower(parameter.Name) : Words.Title(tag);
-        Handler(callback, scope, button ? TriggerKind.Button : TriggerKind.Signal, Words.Clip(caption.Trim('"'), 48), null, note, call);
-    }
-
-    private void BindEngine(InvocationExpressionSyntax call, IMethodSymbol method, Binding scope)
-    {
-        var arguments = call.ArgumentList.Arguments;
-        if (method.Name == "AddAction" && arguments.Count == 2)
-        {
-            var (key, symbol) = code.Resolve(arguments[0].Expression, scope);
-            string name = ActionName(arguments[1].Expression, scope);
-            if (!keysByAction.TryGetValue(name, out var keys)) keysByAction[name] = keys = [];
-            string label = symbol is IFieldSymbol field ? Words.Split(field.Name) : text.Describe(key.Expression, key.Scope);
-            if (!keys.Contains(label)) keys.Add(label);
-            return;
-        }
-        if (method.Parameters.LastOrDefault(p => p.Type.TypeKind == TypeKind.Delegate) is not { } last) return;
-        var callback = Binding.Match(method, call.ArgumentList).FirstOrDefault(a => a.Parameter.Name == last.Name).Expression;
-        if (callback == null) return;
-        if (method.Name is "BindPointerAction" or "MapPointerActionToComponent")
-        {
-            var (kind, _) = code.Resolve(arguments[0].Expression, scope);
-            string what = text.Describe(kind.Expression, kind.Scope).ToLowerInvariant();
-            Handler(callback, method.Name == "MapPointerActionToComponent" ? NameComponent(callback, arguments[1].Expression, scope) : scope,
-                TriggerKind.Pointer, "Pointer " + (what switch { "press" => "pressed", "move" => "moved", "release" => "released", _ => what }), null, null, call);
-        }
-        else if (method.Name is "BindAction" or "MapActionToComponent")
-            Handler(callback, method.Name == "MapActionToComponent" ? NameComponent(callback, arguments[1].Expression, scope) : scope,
-                TriggerKind.Key, "", ActionName(arguments[0].Expression, scope), null, call);
-    }
-
-    // `(c, held) => c.Up = held` is about the entity it was mapped to, not about "c".
-    private Binding NameComponent(ExpressionSyntax callback, ExpressionSyntax entity, Binding scope)
-    {
-        var (argument, _) = code.Resolve(callback, scope);
-        var first = (argument.Expression as ParenthesizedLambdaExpressionSyntax)?.ParameterList.Parameters.FirstOrDefault();
-        return first != null && code.Declared(first) is { } parameter ? scope.Name(parameter, text.Describe(entity, scope)) : scope;
-    }
-
-    private string ActionName(ExpressionSyntax value, Binding scope)
-    {
-        var (argument, symbol) = code.Resolve(value, scope);
-        if (symbol is ILocalSymbol local && ExpressionText.Initializer(local) is { } built) return ActionName(built, argument.Scope);
-        return code.Constant(argument.Expression) as string ?? text.Describe(argument.Expression, argument.Scope);
-    }
-
-    private void Handler(ExpressionSyntax callback, Binding scope, TriggerKind kind, string title, string? action, string? note, SyntaxNode origin)
-    {
-        var (argument, symbol) = code.Resolve(callback, scope);
-        LogicBlock body;
-        Binding inner = argument.Scope with { Names = argument.Scope.Names.SetItems(scope.Names) };
-        SyntaxNode source = argument.Expression;
-        bool held = false;
-        if (argument.Expression is LambdaExpressionSyntax lambda)
-        {
-            if (kind == TriggerKind.Key && FlagParameter(lambda) is { } flag)
-            {
-                inner = inner.Name(flag, HeldName);
-                held = lambda.Body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-                    .Any(id => SymbolEqualityComparer.Default.Equals(code.Symbol(id), flag) && !IsOnlyATest(id));
-            }
-            body = Block(lambda.Body, inner);
-            entries.Add(new EventEntry(lambda.Body, inner));
-        }
-        else if (symbol is IMethodSymbol method && code.IsOwn(method) && CodeModel.BodyOf(method) is { } methodBody)
-        {
-            var steps = new List<LogicStep>();
-            CallMethod(null, method, argument.Expression, scope, steps);
-            body = new LogicBlock(steps);
-            entries.Add(new EventEntry(methodBody, Binding.None));
-        }
-        else return;
-        if (kind == TriggerKind.Key) title = held ? "held or let go" : "pressed";
-        // A wrapper's own lambda is only the adapter; the caller's line is the interesting source.
-        var where = scope.Arguments.Count > 0 && origin.SyntaxTree == source.SyntaxTree && source.Parent is not null && OutermostCaller(scope) is { } caller ? caller : source;
-        events.Add(new PendingEvent(kind, title, action, note, body, Span(where), kind.ToString().ToLowerInvariant()));
-    }
-
-    private static SyntaxNode? OutermostCaller(Binding scope)
-    {
-        var argument = scope.Arguments.Values.FirstOrDefault(a => a.Expression.Parent is ArgumentSyntax);
-        return argument?.Expression.FirstAncestorOrSelf<InvocationExpressionSyntax>();
-    }
-
-    private static bool IsOnlyATest(IdentifierNameSyntax id)
-    {
-        SyntaxNode node = id;
-        while (node.Parent is BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or ParenthesizedExpressionSyntax) node = node.Parent;
-        return node.Parent is IfStatementSyntax;
-    }
-
-    private ISymbol? FlagParameter(LambdaExpressionSyntax lambda)
-    {
-        var last = lambda switch
-        {
-            ParenthesizedLambdaExpressionSyntax p => p.ParameterList.Parameters.LastOrDefault(),
-            SimpleLambdaExpressionSyntax s => s.Parameter,
-            _ => null
-        };
-        return last != null && code.Declared(last) is IParameterSymbol { Type.SpecialType: SpecialType.System_Boolean } flag ? flag : null;
+        for (; type != null; type = type.BaseType) if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, wanted.OriginalDefinition)) return true;
+        return false;
     }
 }
 

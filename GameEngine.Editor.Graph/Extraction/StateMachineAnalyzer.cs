@@ -9,17 +9,22 @@ namespace GameEngine.Editor.Graph.Extraction;
 // keeping track of which phases are still possible. An assignment met on the way is a
 // transition from each of those phases, labelled with the event and the last conditions passed.
 internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, EffectIndex effects,
-    INamedTypeSymbol scene, Dictionary<SyntaxNode, int> sites, Func<SyntaxNode, SourceSpan> span)
+    INamedTypeSymbol scene, SiteMap sites, Func<SyntaxNode, SourceSpan> span, IReadOnlySet<SyntaxNode> triggers)
 {
     private const int MaximumStates = 8;
-    private const int MaximumDepth = 12;
+    private const int MaximumDepth = 40;
 
     private sealed record Variable(ISymbol Symbol, IReadOnlyList<object> Values, IReadOnlyList<string> Names, int? Initial);
     private sealed record Found(int From, int To, bool Anywhere, string Trigger, string? Condition, SyntaxNode Node);
 
     private Variable variable = null!;
     private string trigger = "";
+    private bool recording;
+    private int assigned;
+    private int breaks;
+    private int continues;
     private List<Found> found = [];
+    private readonly List<SyntaxNode> notFollowed = [];
     private readonly List<string> passed = [];
     private readonly HashSet<ISymbol> stack = new(SymbolEqualityComparer.Default);
     private Dictionary<ISymbol, bool> relevant = new(SymbolEqualityComparer.Default);
@@ -33,30 +38,38 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         {
             variable = candidate;
             found = [];
+            notFollowed.Clear();
             relevant = new(SymbolEqualityComparer.Default);
+            // What runs before play decides the first stage; it is not a move between stages.
+            int first = 1 << (candidate.Initial ?? 0);
             foreach (var (item, entry) in events)
             {
                 trigger = item.Title;
                 passed.Clear();
                 stack.Clear();
-                if (item.Kind == TriggerKind.Start) continue;
-                Walk(entry.Body, All, entry.Scope);
+                recording = item.Kind != TriggerKind.Start;
+                if (recording) Walk(entry.Body, All, entry.Scope);
+                else first = Walk(entry.Body, first, entry.Scope) is > 0 and var left ? left : first;
             }
             // Set from anywhere to anything is a setting, not a sequence of stages.
             if (found.All(f => f.Anywhere)) continue;
+            string? initial = System.Numerics.BitOperations.PopCount((uint)first) == 1 ? variable.Names[System.Numerics.BitOperations.TrailingZeroCount(first)] : null;
             var transitions = found
-                .Select(f => new StateTransition(f.Anywhere ? null : variable.Names[f.From], variable.Names[f.To], f.Trigger, f.Condition, span(f.Node), sites.GetValueOrDefault(f.Node, -1)))
+                .Select(f => new StateTransition(f.Anywhere ? null : variable.Names[f.From], variable.Names[f.To], f.Trigger, f.Condition, span(f.Node), Site(f.Node)))
                 .DistinctBy(t => (t.From, t.To, t.Trigger, t.Condition)).ToList();
-            machines.Add(new StateMachine(Words.Title(variable.Symbol.Name), variable.Initial is { } i ? variable.Names[i] : null, variable.Names, transitions,
-                variable.Symbol.ContainingType.ToDisplayString(), variable.Symbol.Name, variable.Values.Select(Convert.ToInt64).ToList()));
+            machines.Add(new StateMachine(Words.Title(variable.Symbol.Name), initial, variable.Names, transitions,
+                variable.Symbol.ContainingType.ToDisplayString(), variable.Symbol.Name, variable.Values.Select(Convert.ToInt64).ToList(), notFollowed.Distinct().Select(span).ToList()));
         }
         return machines.OrderByDescending(m => m.Transitions.Count(t => t.From != null)).ThenBy(m => m.Name, StringComparer.Ordinal).ToList();
     }
+
+    private int Site(SyntaxNode node) => new[] { Place.Before, Place.Value, Place.Body }.Select(p => sites.All.TryGetValue(new SiteKey(node, p), out int id) ? id : -1).FirstOrDefault(id => id >= 0, -1);
 
     private IEnumerable<Variable> Candidates()
     {
         var written = new Dictionary<ISymbol, List<ExpressionSyntax?>>(SymbolEqualityComparer.Default);
         var compared = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var asked = new Dictionary<ISymbol, HashSet<int>>(SymbolEqualityComparer.Default);
         foreach (var body in Reachable())
             foreach (var node in body.DescendantNodesAndSelf())
                 switch (node)
@@ -67,7 +80,11 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                     case PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p when Held(p.Operand) is { } target: Values(target).Add(null); break;
                     case PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p when Held(p.Operand) is { } target: Values(target).Add(null); break;
                     case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.EqualsExpression) || b.IsKind(SyntaxKind.IsExpression) || b.IsKind(SyntaxKind.NotEqualsExpression) || b.IsKind(SyntaxKind.LessThanExpression) || b.IsKind(SyntaxKind.GreaterThanOrEqualExpression):
-                        if (Held(b.Left) is { } left && code.Constant(b.Right) != null) compared.Add(left);
+                        if (Held(b.Left) is { } left && code.Constant(b.Right) is { } against)
+                        {
+                            compared.Add(left);
+                            if (against is int stage) (asked.TryGetValue(left, out var known) ? known : asked[left] = []).Add(stage);
+                        }
                         break;
                     case IsPatternExpressionSyntax p when Held(p.Expression) is { } matched: compared.Add(matched); break;
                     case SwitchStatementSyntax s when Held(s.Expression) is { } switched: compared.Add(switched); break;
@@ -84,7 +101,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                 var constants = members.Select(m => m.ConstantValue!).ToList();
                 yield return new Variable(symbol, constants, members.Select(m => Words.Split(m.Name)).ToList(), Math.Max(0, constants.FindIndex(c => c.Equals(StartValue(symbol)))));
             }
-            else if (type?.SpecialType == SpecialType.System_Int32 && values.All(v => v == null || code.Constant(v) is int || code.Constant(v) == null) && Stages(symbol, values) is { } stages)
+            else if (type?.SpecialType == SpecialType.System_Int32 && values.All(v => v == null || code.Constant(v) is int || code.Constant(v) == null) && Stages(symbol, values, asked.GetValueOrDefault(symbol, [])) is { } stages)
                 yield return new Variable(symbol, stages.Cast<object>().ToList(), stages.Select(s => "Stage " + s).ToList(), Math.Max(0, stages.IndexOf(StartValue(symbol) as int? ?? 0)));
         }
 
@@ -96,10 +113,10 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     }
 
     // An integer counts as a set of stages when the game only ever sets it to a few constants.
-    private List<int>? Stages(ISymbol symbol, List<ExpressionSyntax?> values)
+    private List<int>? Stages(ISymbol symbol, List<ExpressionSyntax?> values, IReadOnlySet<int> asked)
     {
         if (!symbol.Name.Contains("Stage", StringComparison.Ordinal) && values.Any(v => v == null || code.Constant(v) is not int)) return null;
-        var stages = values.Select(v => v == null ? null : code.Constant(v)).OfType<int>().Append(StartValue(symbol) as int? ?? 0).Distinct().Order().ToList();
+        var stages = values.Select(v => v == null ? null : code.Constant(v)).OfType<int>().Concat(asked).Append(StartValue(symbol) as int? ?? 0).Distinct().Order().ToList();
         return stages.Count is >= 3 and <= MaximumStates ? stages : null;
     }
 
@@ -116,7 +133,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
 
     private ISymbol? Held(ExpressionSyntax e) =>
         code.Symbol(CodeModel.Strip(e)) is { Kind: SymbolKind.Field or SymbolKind.Property, IsStatic: false } symbol && code.IsOwn(symbol)
-        && symbol.ContainingType is { IsRecord: false, IsValueType: false } owner && !CodeModel.Is(owner, "Component") ? symbol.OriginalDefinition : null;
+        && symbol.ContainingType is { IsValueType: false } owner && !CodeModel.Is(owner, "Component") ? symbol.OriginalDefinition : null;
 
     private IEnumerable<SyntaxNode> Reachable()
     {
@@ -138,15 +155,30 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         method = method.OriginalDefinition;
         if (relevant.TryGetValue(method, out bool known)) return known;
         relevant[method] = false;
-        if (CodeModel.BodyOf(method) is not { } body || !effects.HasEffects(method)) return false;
-        bool touches = body.DescendantNodesAndSelf().Any(node => node switch
+        return CodeModel.BodyOf(method) is { } body && (relevant[method] = Touches(body));
+    }
+
+    private bool Touches(SyntaxNode body) => body.DescendantNodesAndSelf().Any(node => node switch
+    {
+        AssignmentExpressionSyntax a => a.Left.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(IsVariable),
+        PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => IsVariable(p.Operand),
+        PrefixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => IsVariable(p.Operand),
+        ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword } a => IsVariable(a.Expression),
+        SimpleNameSyntax name => code.Symbol(name) switch
         {
-            AssignmentExpressionSyntax a => IsVariable(a.Left),
-            PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => IsVariable(p.Operand),
-            SimpleNameSyntax name => code.Symbol(name) is IMethodSymbol called && code.IsOwn(called) && Touches(called),
+            IMethodSymbol called when code.IsOwn(called) => Reached(called).Any(Touches),
+            IPropertySymbol { SetMethod: { } setter } property when code.IsOwn(property) && !SymbolEqualityComparer.Default.Equals(property.OriginalDefinition, variable.Symbol) => Touches(setter),
             _ => false
-        });
-        return relevant[method] = touches;
+        },
+        _ => false
+    });
+
+    private IEnumerable<IMethodSymbol> Reached(IMethodSymbol method) => CodeModel.IsVirtual(method) ? code.Targets(method, null, Inherits(method.ContainingType) ? scene : null).Select(t => t.Method) : [method];
+
+    private bool Inherits(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? current = scene; current != null; current = current.BaseType) if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, type.OriginalDefinition)) return true;
+        return false;
     }
 
     private bool IsVariable(ExpressionSyntax e) =>
@@ -173,6 +205,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             case BlockSyntax block: return Sequence(block.Statements, states, scope, ref left);
             case IfStatementSyntax choice:
             {
+                if (text.Known(choice.Condition, scope) is { } known) return known ? Statement(choice.Statement, states, scope, ref left) : choice.Else != null ? Statement(choice.Else.Statement, states, scope, ref left) : states;
                 states = Effects(choice.Condition, states, scope);
                 var (yes, no) = Split(choice.Condition, states, scope);
                 int mark = passed.Count;
@@ -191,7 +224,8 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             case SwitchStatementSyntax choice:
             {
                 states = Effects(choice.Expression, states, scope);
-                int result = 0, unmatched = states;
+                int result = 0, unmatched = states, outer = breaks;
+                breaks = 0;
                 bool onVariable = IsVariable(choice.Expression);
                 foreach (var section in choice.Sections)
                 {
@@ -206,6 +240,8 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                     result |= Sequence(section.Statements, entering, scope, ref left);
                     Restore(mark);
                 }
+                result |= breaks;
+                breaks = outer;
                 return result | (onVariable ? unmatched : states);
             }
             case ForEachStatementSyntax loop: return Loop(loop.Statement, Effects(loop.Expression, states, scope), scope, ref left);
@@ -215,14 +251,30 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             case DoStatementSyntax loop: return Loop(loop.Statement, states, scope, ref left);
             case TryStatementSyntax attempt:
             {
-                int after = Statement(attempt.Block, states, scope, ref left);
-                foreach (var handler in attempt.Catches) after |= Statement(handler.Block, states | after, scope, ref left);
-                return after;
+                // The failure can come after any change the body makes, not only before or after all of them.
+                int earlier = assigned;
+                assigned = 0;
+                int after = Statement(attempt.Block, states, scope, ref left), entering = states | after | assigned;
+                foreach (var handler in attempt.Catches) after |= Statement(handler.Block, entering, scope, ref left);
+                assigned |= earlier;
+                if (attempt.Finally == null) return after;
+                int stopped = left == 0 ? 0 : Statement(attempt.Finally.Block, left, scope, ref left);
+                int ended = Statement(attempt.Finally.Block, after | (after == 0 ? entering : 0), scope, ref left);
+                left |= stopped;
+                return after == 0 ? 0 : ended;
             }
             case ReturnStatementSyntax result:
                 left |= result.Expression == null ? states : Effects(result.Expression, states, scope);
                 return 0;
             case ThrowStatementSyntax: return 0;
+            case BreakStatementSyntax: breaks |= states; return 0;
+            case ContinueStatementSyntax: continues |= states; return 0;
+            case UsingStatementSyntax use: return Statement(use.Statement, use.Expression == null ? states : Effects(use.Expression, states, scope), scope, ref left);
+            case LockStatementSyntax held: return Statement(held.Statement, states, scope, ref left);
+            case CheckedStatementSyntax held: return Statement(held.Block, states, scope, ref left);
+            case UnsafeStatementSyntax held: return Statement(held.Block, states, scope, ref left);
+            case LabeledStatementSyntax held: return Statement(held.Statement, states, scope, ref left);
+            case GotoStatementSyntax: if (Touches(statement.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? (SyntaxNode)statement)) notFollowed.Add(statement); return states;
             case ExpressionStatementSyntax expression: return Effects(expression.Expression, states, scope);
             case LocalDeclarationStatementSyntax local:
                 foreach (var v in local.Declaration.Variables) if (v.Initializer != null) states = Effects(v.Initializer.Value, states, scope);
@@ -253,8 +305,17 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
 
     private int Loop(StatementSyntax body, int states, Binding scope, ref int left)
     {
-        states |= Statement(body, states, scope, ref left);
-        return states | Statement(body, states, scope, ref left);
+        int outerBreaks = breaks, outerContinues = continues;
+        for (int seen = 0; seen != states;)
+        {
+            seen = states;
+            breaks = continues = 0;
+            states |= Statement(body, states, scope, ref left);
+            states |= breaks | continues;
+        }
+        breaks = outerBreaks;
+        continues = outerContinues;
+        return states;
     }
 
     private void Restore(int mark) => passed.RemoveRange(mark, passed.Count - mark);
@@ -277,17 +338,74 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             || e is MemberAccessExpressionSyntax { Name.Identifier.Text: "Active" };
     }
 
+    // Follows an expression in the order it runs. A part that only sometimes runs adds its result
+    // to the stages that were possible without it.
     private int Effects(ExpressionSyntax expression, int states, Binding scope)
     {
-        foreach (var node in expression.DescendantNodesAndSelf(n => n is not AnonymousFunctionExpressionSyntax))
-            switch (node)
+        expression = CodeModel.Strip(expression);
+        switch (expression)
+        {
+            case AnonymousFunctionExpressionSyntax: return states;
+            case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalAndExpression or (int)SyntaxKind.LogicalOrExpression } b:
             {
-                case AssignmentExpressionSyntax a when IsVariable(a.Left): states = Assign(a.Right, a, states, scope); break;
-                case PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } step when IsVariable(step.Operand):
-                    states = Step(step, states, step.OperatorToken.Text == "++" ? 1 : -1); break;
-                case InvocationExpressionSyntax call: states = Call(call, states, scope); break;
+                states = Effects(b.Left, states, scope);
+                var (yes, no) = Split(b.Left, states, scope);
+                bool and = b.IsKind(SyntaxKind.LogicalAndExpression);
+                int mark = passed.Count;
+                Pass(b.Left, scope, negated: !and);
+                int right = Effects(b.Right, and ? yes : no, scope);
+                Restore(mark);
+                return right | (and ? no : yes);
             }
+            case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } b:
+                states = Effects(b.Left, states, scope);
+                return states | Effects(b.Right, states, scope);
+            case ConditionalExpressionSyntax c:
+            {
+                states = Effects(c.Condition, states, scope);
+                var (yes, no) = Split(c.Condition, states, scope);
+                int mark = passed.Count;
+                Pass(c.Condition, scope, negated: false);
+                int first = Effects(c.WhenTrue, yes, scope);
+                Restore(mark);
+                Pass(c.Condition, scope, negated: true);
+                int second = Effects(c.WhenFalse, no, scope);
+                Restore(mark);
+                return first | second;
+            }
+            case SwitchExpressionSyntax c:
+                states = Effects(c.GoverningExpression, states, scope);
+                return c.Arms.Aggregate(states, (all, arm) => all | Effects(arm.Expression, states, scope));
+            case ConditionalAccessExpressionSyntax c:
+                states = Effects(c.Expression, states, scope);
+                return states | Effects(c.WhenNotNull, states, scope);
+            case AssignmentExpressionSyntax a when IsVariable(a.Left): return Set(a, states, scope);
+            case AssignmentExpressionSyntax a when a.Left is TupleExpressionSyntax into && into.Arguments.Any(x => IsVariable(x.Expression)):
+                if (CodeModel.Strip(a.Right) is TupleExpressionSyntax from && from.Arguments.Count == into.Arguments.Count)
+                    return Assign(from.Arguments[into.Arguments.ToList().FindIndex(x => IsVariable(x.Expression))].Expression, a, states, scope);
+                return Lost(a);
+            case PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } step when IsVariable(step.Operand): return Step(step, states, step.OperatorToken.Text == "++" ? 1 : -1);
+            case PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } step when IsVariable(step.Operand): return Step(step, states, step.OperatorToken.Text == "++" ? 1 : -1);
+            case InvocationExpressionSyntax call: return Call(call, states, scope);
+        }
+        foreach (var part in SceneLogicExtractor.Parts(expression)) states = Effects(part, states, scope);
+        if (expression is AssignmentExpressionSyntax { Left: var target } && effects.Setter(target) is { } setter && Touches(setter)) states = Enter(setter, states, Binding.None.For(scope.Self));
         return states;
+    }
+
+    private int Lost(SyntaxNode node)
+    {
+        notFollowed.Add(node.FirstAncestorOrSelf<StatementSyntax>() ?? node);
+        assigned |= All;
+        return All;
+    }
+
+    private int Set(AssignmentExpressionSyntax a, int states, Binding scope)
+    {
+        if (a.IsKind(SyntaxKind.SimpleAssignmentExpression)) return Assign(a.Right, a, Effects(a.Right, states, scope), scope);
+        if (a.OperatorToken.Text is "+=" or "-=" && code.Constant(code.Resolve(a.Right, scope).Argument.Expression) is { } by && variable.Values.All(v => v is int))
+            return Step(a, states, Convert.ToInt32(by) * (a.OperatorToken.Text == "+=" ? 1 : -1));
+        return Lost(a);
     }
 
     private int Step(SyntaxNode node, int states, int by)
@@ -295,12 +413,14 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         int result = 0;
         for (int i = 0; i < variable.Values.Count; i++)
         {
-            int to = i + by;
-            if ((states & 1 << i) == 0 || to < 0 || to >= variable.Values.Count) continue;
+            if ((states & 1 << i) == 0) continue;
+            int to = variable.Values.ToList().FindIndex(v => Convert.ToInt64(v) == Convert.ToInt64(variable.Values[i]) + by);
+            if (to < 0) { if (System.Numerics.BitOperations.PopCount((uint)states) == 1) return Lost(node); continue; }
             Record(i, to, false, null, node);
             result |= 1 << to;
         }
-        return result;
+        assigned |= result;
+        return result == 0 ? Lost(node) : result;
     }
 
     private int Assign(ExpressionSyntax value, SyntaxNode node, int states, Binding scope)
@@ -322,7 +442,8 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         var (argument, _) = code.Resolve(value, scope);
         if (CodeModel.Strip(argument.Expression) is ConditionalExpressionSyntax) return Assign(argument.Expression, node, states, argument.Scope);
         int bit = Bit(value, scope);
-        if (bit == 0) return All;
+        if (bit == 0) return IsVariable(value) ? states : Lost(node);
+        assigned |= bit;
         int to = System.Numerics.BitOperations.TrailingZeroCount(bit);
         if (states == All && variable.Values.Count > 2) Record(-1, to, true, Label(), node);
         else for (int i = 0; i < variable.Values.Count; i++) if ((states & 1 << i) != 0) Record(i, to, false, Label(), node);
@@ -331,33 +452,74 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
 
     private string? Label()
     {
-        var last = passed.Distinct().TakeLast(2).ToList();
-        if (last.Count == 0) return null;
-        string both = Words.All(last);
-        return both.Length <= 90 ? both : last[^1];
+        var all = passed.Distinct().ToList();
+        if (all.Count == 0) return null;
+        // An ellipsis stands for conditions left out, so a label never claims to be the whole rule.
+        string both = Words.All(all.TakeLast(2));
+        return both.Length <= 90 ? (all.Count > 2 ? "… " : "") + both : (all.Count > 1 ? "… " : "") + Words.Clip(all[^1], 110);
     }
 
     private void Record(int from, int to, bool anywhere, string? condition, SyntaxNode node)
     {
-        if (from == to) return;
-        var statement = node.FirstAncestorOrSelf<StatementSyntax>();
-        found.Add(new Found(Math.Max(0, from), to, anywhere, trigger, condition ?? Label(), statement != null && sites.ContainsKey(statement) ? statement : node));
+        if (from == to || !recording) return;
+        var statement = node.FirstAncestorOrSelf<StatementSyntax>(n => n is not BlockSyntax);
+        found.Add(new Found(Math.Max(0, from), to, anywhere, trigger, condition ?? Label(), statement != null && Site(statement) >= 0 ? statement : node));
     }
 
     private int Call(InvocationExpressionSyntax call, int states, Binding scope)
     {
-        if (code.Symbol(call) is not IMethodSymbol method || stack.Count > MaximumDepth) return states;
+        foreach (var part in SceneLogicExtractor.Parts(call)) states = Effects(part, states, scope);
+        foreach (var argument in call.ArgumentList.Arguments)
+            if (argument.RefKindKeyword.RawKind is (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword && IsVariable(argument.Expression)) states = Lost(call);
+        if (code.Symbol(call) is not IMethodSymbol method) return states;
         if (method.MethodKind == MethodKind.DelegateInvoke)
         {
-            var (argument, symbol) = code.Resolve(call.Expression, scope);
-            if (argument.Expression is LambdaExpressionSyntax lambda) return Walk(lambda.Body, states, argument.Scope);
-            if (symbol is not IMethodSymbol target) return states;
-            method = target;
+            var target = CodeModel.Receiver(call) is { } owner && call.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Invoke" } or MemberBindingExpressionSyntax ? owner : call.Expression;
+            var (argument, symbol) = code.Resolve(target, scope);
+            if (argument.Expression is AnonymousFunctionExpressionSyntax lambda) return Walk(lambda.Body, states, argument.Scope.With(scope));
+            return symbol is IMethodSymbol { MethodKind: not MethodKind.DelegateInvoke } named && code.IsOwn(named) ? Enter(named, states, scope) : states;
         }
-        if (!code.IsOwn(method) || !Touches(method) || CodeModel.BodyOf(method) is not { } body || !stack.Add(method.OriginalDefinition)) return states;
-        int result = Walk(body, states, scope.Enter(method, call.ArgumentList));
-        stack.Remove(method.OriginalDefinition);
+        bool runsHere = code.IsOwn(method) && CodeModel.BodyOf(method) is { } body && body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(i => code.Symbol(i.Expression) is IParameterSymbol);
+        if (!runsHere) foreach (var argument in call.ArgumentList.Arguments) Later(argument.Expression, scope);
+        if (!code.IsOwn(method)) return states;
+        var targets = code.Targets(method, CodeModel.Receiver(call), scope.Self).Where(t => Touches(t.Method)).ToList();
+        if (targets.Count == 0) return states;
+        var inner = scope.Enter(code, method, call.ArgumentList);
+        int result = targets.Count < code.Targets(method, CodeModel.Receiver(call), scope.Self).Count ? states : 0;
+        foreach (var (target, _) in targets) result |= Enter(target, states, inner);
+        return result;
+    }
+
+    private int Enter(IMethodSymbol method, int states, Binding scope)
+    {
+        method = method.OriginalDefinition;
+        if (!Touches(method) || CodeModel.BodyOf(method) is not { } body) return states;
+        if (stack.Count > MaximumDepth || !stack.Add(method)) { notFollowed.Add(body.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? body); return All; }
+        int result = Walk(body, states, scope);
+        stack.Remove(method);
         return result == 0 ? states : result;
+    }
+
+    // Code handed over runs at some later moment, when any stage may hold.
+    private void Later(ExpressionSyntax argument, Binding scope)
+    {
+        var value = CodeModel.Strip(argument);
+        // A callback that is a trigger of its own is followed there.
+        if (triggers.Contains(value)) return;
+        SyntaxNode? body = value is AnonymousFunctionExpressionSyntax lambda ? lambda.Body
+            : code.ConvertedType(value)?.TypeKind == TypeKind.Delegate && code.Symbol(value) is IMethodSymbol { MethodKind: not MethodKind.DelegateInvoke } named && code.IsOwn(named) ? CodeModel.BodyOf(named) : null;
+        if (body == null || !Touches(body)) return;
+        string before = trigger;
+        bool recorded = recording;
+        var conditions = passed.ToList();
+        trigger = "Later, after: " + before;
+        recording = true;
+        passed.Clear();
+        Walk(body, All, scope);
+        passed.Clear();
+        passed.AddRange(conditions);
+        trigger = before;
+        recording = recorded;
     }
 
     private int Bit(ExpressionSyntax value, Binding scope)

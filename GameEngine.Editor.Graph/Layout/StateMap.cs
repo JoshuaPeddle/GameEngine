@@ -17,12 +17,23 @@ internal static class StateMap
         var moves = machine.Transitions.Where(t => t.From != null).ToList();
         var used = machine.States.Where(s => s == machine.Initial || machine.Transitions.Any(t => t.From == s || t.To == s)).ToList();
         var level = Levels(machine, moves, used);
-        var title = new GraphNode { Id = "machine:" + machine.Name, Style = NodeStyle.Note, Title = machine.Name, Subtitle = "What moves the game from one stage to the next" };
+        var title = new GraphNode { Id = "machine:" + machine.Name, Style = NodeStyle.Note, Title = machine.Name, Subtitle = "What moves the game from one stage to the next" + (machine.Initial == null ? ". The first stage depends on the code" : "") };
         GraphMetrics.Measure(title, 0, 0);
         view.Nodes.Add(title);
 
+        if (machine.NotFollowed.Count > 0)
+        {
+            var gaps = new GraphNode
+            {
+                Id = "machine:" + machine.Name + ":gaps", Style = NodeStyle.Note, Title = "This map may be missing moves", Subtitle = "The code below also sets it, in a way that could not be followed",
+                Rows = machine.NotFollowed.Take(5).Select(g => new GraphRow { Kind = RowKind.Code, Text = Words.Clip(string.Join(' ', g.Code.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), 120), Source = g }).ToList()
+            };
+            GraphMetrics.Measure(gaps, title.Bounds.Right + 40, 0);
+            view.Nodes.Add(gaps);
+        }
+
         var nodes = new Dictionary<string, GraphNode>();
-        float x = 0, top = title.Bounds.Bottom + 34;
+        float x = 0, top = view.Nodes.Max(n => n.Bounds.Bottom) + 34;
         var jumps = machine.Transitions.Where(t => t.From == null).ToLookup(t => t.To);
         foreach (var group in used.GroupBy(s => level[s]).OrderBy(g => g.Key))
         {
