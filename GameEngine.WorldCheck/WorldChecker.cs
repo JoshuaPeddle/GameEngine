@@ -1,0 +1,84 @@
+using System.Diagnostics;
+using System.Text.Json;
+using GameEngine.WorldCheck.Checks;
+
+namespace GameEngine.WorldCheck;
+
+public sealed class CheckConfig
+{
+    public string Name { get; init; } = "World";
+    public string Package { get; init; } = "";
+    public string? Sources { get; init; }
+    public string[] References { get; init; } = [];
+    public string[]? CaptureCommand { get; init; }
+    public double[]? Area { get; init; }
+    public int Seed { get; init; } = 1;
+    public int QuickTiles { get; init; } = 40;
+    public int FullTiles { get; init; } = 240;
+
+    public static CheckConfig Load(string path)
+    {
+        var config = JsonSerializer.Deserialize<CheckConfig>(File.ReadAllBytes(path), Json.Options) ?? throw new InvalidDataException($"{path} is empty.");
+        string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string At(string p) => Path.GetFullPath(Path.Combine(folder, p));
+        return new CheckConfig
+        {
+            Name = config.Name, Package = At(config.Package), Sources = config.Sources is { } s ? At(s) : null, References = [.. config.References.Select(At)], CaptureCommand = config.CaptureCommand, Area = config.Area,
+            Seed = config.Seed, QuickTiles = config.QuickTiles, FullTiles = config.FullTiles
+        };
+    }
+
+    public CheckContext Open(bool quick = false, int? seed = null, IReadOnlyCollection<string>? only = null) => new(LayerSet.Load(Package), Sources is null ? null : LayerSet.Load(Sources), References.Select(LayerSet.Load),
+        new CheckOptions { Seed = seed ?? Seed, Quick = quick, Only = only ?? [], Area = Area is { Length: 4 } a ? new Box(a[0], a[1], a[2], a[3]) : null });
+}
+
+public static class WorldChecker
+{
+    public static IReadOnlyList<IWorldCheck> Checks { get; } =
+        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6)];
+
+    public static void Capture(string[] command, string requests, string output)
+    {
+        Directory.CreateDirectory(output);
+        var start = new ProcessStartInfo(command[0]) { WorkingDirectory = Path.GetDirectoryName(command[0]) is { Length: > 0 } d ? d : Environment.CurrentDirectory, RedirectStandardOutput = true };
+        foreach (string a in command[1..].Concat(["--requests", Path.GetFullPath(requests), "--out", Path.GetFullPath(output)])) start.ArgumentList.Add(a);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"{command[0]} did not start.");
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new InvalidOperationException($"The capture command ended with code {process.ExitCode}.");
+    }
+
+    public static void LoadTops(CheckContext c, RequestFile requests, string folder)
+    {
+        var loaded = requests.Requests.Where(r => r.Kind == "top").AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(r => { var notes = new List<string>(); return (Frame: CaptureFrame.Load(folder, r, notes), Notes: notes); }).ToArray();
+        c.Tops = [.. loaded.Select(l => l.Frame).OfType<CaptureFrame>()];
+        c.Notes.AddRange(loaded.SelectMany(l => l.Notes));
+        if (requests.Requests.Select(r => Path.Combine(folder, r.Id + ".json")).FirstOrDefault(File.Exists) is not { } first) return;
+        using var d = JsonDocument.Parse(File.ReadAllBytes(first));
+        c.Build = string.Join(", ", new[] { "build", "package", "quality" }.Where(k => d.RootElement.TryGetProperty(k, out _)).Select(k => $"{k} {d.RootElement.GetProperty(k)}"));
+    }
+
+    public static Report Run(CheckContext c, string name, Action<IReadOnlyList<Measurement>>? inspect = null)
+    {
+        Registration.Estimate(c);
+        var measurements = new List<Measurement>();
+        var seconds = new Dictionary<string, double>();
+        foreach (var check in Checks.Where(k => c.Options.Only.Count == 0 || c.Options.Only.Contains(k.Theme)))
+        {
+            long start = Stopwatch.GetTimestamp();
+            measurements.AddRange(check.Run(c));
+            seconds[check.Theme] = Math.Round(Stopwatch.GetElapsedTime(start).TotalSeconds, 1);
+        }
+        inspect?.Invoke(measurements);
+        return Report.From(c, name, measurements, seconds);
+    }
+
+    public static void SaveTable(IReadOnlyList<Measurement> measurements, string path)
+    {
+        using var w = new StreamWriter(path);
+        w.WriteLine("theme,quantity,kind,subject,street,x,y,tolerance,unit,stage,layer,independent,value,value_y,sigma,text");
+        foreach (var m in measurements)
+            foreach (var r in m.Readings)
+                w.WriteLine(FormattableString.Invariant($"{m.Subject.Theme},{m.Quantity},{m.Subject.Kind},{m.Subject.Id},\"{m.Subject.Street}\",{m.Subject.Position.X:0.0},{m.Subject.Position.Y:0.0},{m.Tolerance:0.##},{m.Unit},{r.Stage},{r.Layer},{r.Independent},{r.X:0.###},{r.Y:0.###},{r.Sigma:0.###},{r.Text}"));
+    }
+}

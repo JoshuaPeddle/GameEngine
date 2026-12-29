@@ -1,0 +1,146 @@
+using GameEngine.WorldCheck.Measuring;
+
+namespace GameEngine.WorldCheck.Checks;
+
+public sealed class RoadCheck : IWorldCheck
+{
+    private const double Chunk = 120;
+    public string Theme => "roads";
+
+    public IEnumerable<Measurement> Run(CheckContext c)
+    {
+        var others = c.Others("roads").Select(l => (Layer: l, Net: new RoadNet(l), Shift: c.Shift(l))).ToArray();
+        var ends = c.Net.Junctions.Select(j => (j.Point, Radius: j.Roads.Max(i => double.IsFinite(c.Net.Roads[i].Width) ? c.Net.Roads[i].Width : 6) / 2 + 9)).ToArray();
+        var endIndex = new SpatialIndex(ends.Select(e => Box.Around(e.Point, e.Radius)));
+        bool Open(Station s) => !endIndex.Query(Box.Around(s.Point, 0.1)).Any(i => (ends[i].Point - s.Point).Length < ends[i].Radius);
+
+        var results = c.Net.Roads.AsParallel().AsOrdered().SelectMany(road => Pieces(c, road).SelectMany(p => Measure(c, road, p.Id, p.Stations, others, Open))).ToList();
+        results.AddRange(Missing(c, others));
+        return results;
+    }
+
+    private static IEnumerable<(string Id, List<Station> Stations)> Pieces(CheckContext c, Road road)
+    {
+        var stations = Lines.Stations(road.Line, 5).Where(s => c.Area.Contains(s.Point)).ToList();
+        if (stations.Count == 0) yield break;
+        int pieces = Math.Max(1, (int)Math.Round(road.Length / Chunk));
+        foreach (var g in stations.GroupBy(s => Math.Min(pieces - 1, (int)(s.Along / road.Length * pieces))))
+            yield return ($"road:{road.Index}/{g.Key}", [.. g]);
+    }
+
+    private static List<Measurement> Measure(CheckContext c, Road road, string id, List<Station> stations, (Layer Layer, RoadNet Net, P2 Shift)[] others, Func<Station, bool> isOpen)
+    {
+        var results = new List<Measurement>();
+        double length = stations.Count * 5;
+        Measurement New(string quantity, double tolerance, string unit = "m", double visible = 1, bool bound = false) => new()
+        {
+            Quantity = quantity, Tolerance = tolerance, Unit = unit, VisiblePerUnit = visible, UpperBound = bound, Weight = length, Across = stations[stations.Count / 2].Direction.Right,
+            Subject = c.Place(new Subject { Theme = "roads", Kind = road.Class, Id = id, Name = road.Name, Street = road.Name, Position = stations[stations.Count / 2].Point, Extent = 10, Along = length }, onRoad: road.Driven)
+        };
+        void Keep(Measurement m) { if (m.Readings.Count > 1) results.Add(m); }
+
+        var open = stations.Where(isOpen).ToList();
+        var presence = New("presence", 0.5, "").Add(c.FromPackage("roads", 1));
+        var offset = New("offset", 1.5).Add(c.FromPackage("roads", 0));
+        var surface = New("surface", 0.5, "", 0.3).Add(c.FromPackage("roads", 0, 0.05, text: road.Feature.Text("surface") is { Length: > 0 } s0 ? s0 : null));
+        var lanes = New("lanes", 0.5, "lanes", 3.5).Add(c.FromPackage("roads", road.Feature.Number("lanes")));
+        var width = New("width", 0.8).Add(c.FromPackage("roads", road.Width));
+        foreach (var (layer, net, shift) in others)
+        {
+            var covered = stations.Where(s => layer.Covers(s.Point + shift)).ToList();
+            if (covered.Count < Math.Max(2, stations.Count / 2)) continue;
+            var hits = covered.Select(s => (S: s, Hit: net.Nearest(s.Point + shift, 12, along: s.Direction))).Where(h => h.Hit is not null).ToArray();
+            double matched = (double)hits.Length / covered.Count;
+            if (matched > 0.6 || matched < 0.3 && layer.Complete) presence.Add(c.Read(layer, "presence", matched > 0.5 ? 1 : 0, 0.2));
+            if (matched < 0.5) continue;
+            var laterals = hits.Select(h => (h.Hit!.Value.Point - shift - h.S.Point).Dot(h.S.Direction.Right)).ToArray();
+            double sigma = c.IsSource(layer) ? 0.3 : layer.Accuracy;
+            offset.Add(c.Read(layer, "position", Statistics.Median(laterals), Math.Sqrt(sigma * sigma + Math.Pow(Statistics.MedianError(laterals, 0.1), 2))));
+            var other = hits.GroupBy(h => h.Hit!.Value.Road).MaxBy(g => g.Count())!.Key;
+            if (other.Feature.Text("surface") is { Length: > 0 } text) surface.Add(c.Read(layer, "surface", 0, 0.1, text: text));
+            if (double.IsFinite(other.Feature.Number("lanes"))) lanes.Add(c.Read(layer, "lanes", other.Feature.Number("lanes"), 0.2));
+            if (double.IsFinite(other.Width) && !other.Feature.Estimated("width")) width.Add(c.Read(layer, "width", other.Width, 0.5));
+        }
+
+        foreach (var layer in c.Others("road_surface").Concat(c.Others("landcover").Where(l => l.Raster?.Spacing <= 1)))
+        {
+            var at = open.Where(s => layer.Covers(s.Point)).ToList();
+            if (at.Count < 3) continue;
+            double step = layer.Raster is { } r ? r.Spacing / 2 : 0.1;
+            Func<P2, bool?> paved = layer.Raster is { } raster
+                ? p => raster.Nearest(p) is var v && double.IsFinite(v) ? v is Classes.Road or Classes.Paint : null
+                : p => layer.Index.Query(Box.Around(p, 0.01)).Any(i => layer.Features[i].Polygon?.Contains(p) == true);
+            if (Profiles.Surface(at, paved, step) is not { } e) continue;
+            width.Add(c.Read(layer, "width", e.Width, Math.Max(e.Sigma, (layer.Raster?.Spacing ?? 0.2) * 0.5)));
+            if (c.Others("roads").All(o => o.Family != layer.Family)) offset.Add(c.Read(layer, "position", e.Offset, layer.Accuracy));
+        }
+        foreach (var layer in c.Others("image").Concat(c.Others("intensity")).Where(l => l.Raster?.Spacing <= 1))
+            if (open.Where(s => layer.Covers(s.Point)).ToList() is { Count: >= 6 } at && Profiles.Contrast(at, layer.Raster!) is { } e)
+            {
+                width.Add(c.Read(layer, "width", e.Width, Math.Max(e.Sigma, 0.35)));
+                offset.Add(c.Read(layer, "position", e.Offset, Math.Max(layer.Accuracy, e.Sigma)));
+            }
+
+        var drawn = Drawn(c, open);
+        if (drawn is { } d)
+        {
+            width.Add(new Reading(Stage.Capture, "capture", d.Edges.Width, d.Edges.Sigma));
+            offset.Add(new Reading(Stage.Capture, "capture", d.Edges.Offset, d.Edges.Sigma));
+            Keep(New("height", 0.15).Add(c.FromPackage("roads", 0, 0.03)).Add(new Reading(Stage.Capture, "capture", d.Lift, 0.03)));
+        }
+        else if (open.Count >= 4 && Frames(c, open) is { Count: >= 4 } seen && seen.Count(s => s.Frame.ClassAt(s.At.Point) is Classes.Road or Classes.Paint) < seen.Count * 0.3)
+            presence.Add(new Reading(Stage.Capture, "capture", 0, 0.1));
+
+        if (!road.Bridge && double.IsFinite(road.Width))
+        {
+            var platform = New("platform", 1, bound: true).Add(drawn is { } w ? new Reading(Stage.Package, "package", w.Edges.Width, w.Edges.Sigma) : c.FromPackage("roads", road.Width));
+            foreach (var layer in c.Others("terrain").Where(l => l.Raster?.Spacing <= 1))
+            {
+                if (open.Where(s => layer.Covers(s.Point)).ToList() is not { Count: >= 8 } at || Profiles.Bed(at, layer.Raster!) is not { } bed) continue;
+                // Much wider smooth ground is a car park or a field beside the road, not the road.
+                if (bed.Edges.Width > road.Width + 5.5) continue;
+                (bed.Kerbed ? width : platform).Add(c.Read(layer, "width", bed.Edges.Width, bed.Edges.Sigma));
+                offset.Add(c.Read(layer, "position", bed.Edges.Offset, bed.CentreSigma));
+            }
+            Keep(platform);
+        }
+        foreach (var m in new[] { presence, offset, surface, lanes, width }) Keep(m);
+        return results;
+    }
+
+    private static List<(Station At, CaptureFrame Frame)> Frames(CheckContext c, List<Station> stations)
+    {
+        var seen = new List<(Station, CaptureFrame)>();
+        foreach (var s in stations)
+            if (c.Tops.Where(t => t.Bounds.Grow(-Profiles.Reach).Contains(s.Point)).OrderByDescending(t => t.TreesHidden).FirstOrDefault() is { } frame) seen.Add((s, frame));
+        return seen;
+    }
+
+    private static (Edges Edges, double Lift)? Drawn(CheckContext c, List<Station> open)
+    {
+        var at = Frames(c, open);
+        if (at.Count < 4) return null;
+        var frames = at.Select(a => a.Frame).Distinct().ToArray();
+        bool? Paved(P2 p) => frames.FirstOrDefault(f => f.Pixel(p) >= 0) is { } f ? f.ClassAt(p) is Classes.Road or Classes.Paint : null;
+        if (Profiles.Surface([.. at.Select(a => a.At)], Paved, frames[0].Step) is not { } e) return null;
+        var lifts = at.Select(a => a.Frame.HeightAt(a.At.Point) - c.Ground(a.At.Point)).Where(double.IsFinite).ToArray();
+        return (e, lifts.Length > 0 ? Statistics.Median(lifts) : double.NaN);
+    }
+
+    private static List<Measurement> Missing(CheckContext c, (Layer Layer, RoadNet Net, P2 Shift)[] others)
+    {
+        var results = new List<(Measurement M, P2[] At)>();
+        foreach (var (layer, net, shift) in others.OrderByDescending(o => c.IsSource(o.Layer)))
+            foreach (var road in net.Roads)
+            {
+                var stations = Lines.Stations(road.Line, 10).Select(s => s with { Point = s.Point - shift }).Where(s => c.Area.Contains(s.Point)).ToArray();
+                var lost = stations.Where(s => c.Net.Nearest(s.Point, 12, along: s.Direction) is null && c.Net.Nearest(s.Point, 5) is null).ToArray();
+                if (lost.Length < 3 || lost.Length < 0.4 * stations.Length) continue;
+                var at = lost[lost.Length / 2].Point;
+                if (results.FirstOrDefault(r => r.At.Any(p => (p - at).Length < 15)) is { M: not null } same) { same.M.Add(c.Read(layer, "presence", 1, 0.2)); continue; }
+                var subject = c.Place(new Subject { Theme = "roads", Kind = road.Class, Id = $"{layer.Id}:{road.Index}", Name = road.Name, Position = at, Extent = 6, Along = lost.Length * 10 });
+                results.Add((new Measurement { Subject = subject, Quantity = "presence", Unit = "", Tolerance = 0.5, Weight = lost.Length * 10 }.Add(c.FromPackage("roads", 0)).Add(c.Read(layer, "presence", 1, 0.2)), [.. lost.Select(l => l.Point)]));
+            }
+        return [.. results.Select(r => r.M)];
+    }
+}
