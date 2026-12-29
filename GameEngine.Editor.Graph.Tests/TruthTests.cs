@@ -247,6 +247,14 @@ public class TruthTests
         """);
 
     [Test]
+    public void ACountedRangeSaysExactlyWhereItEnds() => Says("for (int row = 1; row < wave; row++) score++; for (int row = -2; row <= 2; row++) lives++;", """
+        For row from 1 up to but not including wave
+          Score +1
+        For row from -2 to 2
+          Lives +1
+        """);
+
+    [Test]
     public void ACounterChangedInsideItsLoopIsNotAPlainCount() => Says("for (int i = 0; i < wave; i++) { if (armed) i++; score++; }", """
         Loop: for (int i = 0; i < wave; i++)
           Score +1
@@ -451,6 +459,20 @@ public class TruthTests
     [TestCase("score = wave % 5;", "Score = the remainder of wave ÷ 5")]
     [TestCase("score = (int)speed;", "Score = the whole part of speed")]
     public void ArithmeticIsPutInWordsWithoutLosingAnything(string code, string expected) => Says(code, expected, "private double speed;");
+
+    [TestCase("if (queue.All(q => q == 3)) return;", "only if not (for every one in queue, it is 3)")]
+    [TestCase("if (queue.Any(q => q == 3)) return;", "only if not (for at least one in queue, it is 3)")]
+    [TestCase("if (IsLow(wave)) return;", "only if not (wave is low)")]
+    [TestCase("if (!IsLow(wave)) return;", "only if wave is low")]
+    [TestCase("if (IsBusy) return;", "only if not busy")]
+    [TestCase("if (!(paused && debug)) return;", "only if paused and debug")]
+    [TestCase("if (paused && debug) return;", "only if not paused or not debug")]
+    [TestCase("if (paused && (debug || armed)) return;", "only if not paused or (not debug and not armed)")]
+    [TestCase("if (wave is 1 or 2) return;", "only if wave is neither 1 nor 2")]
+    [TestCase("if (wave is > 3 and < 9) return;", "only if wave is not (> 3 and < 9)")]
+    [TestCase("if (!queue.Contains(3)) return;", "only if queue contains (3)")]
+    public void TurningAConditionRoundKeepsItsMeaning(string code, string expected) =>
+        Says(code + " score++;", expected + "\nScore +1", "private static bool IsLow(int x) => x < 3; private bool IsBusy => paused;");
 
     [Test]
     public void EveryNthReadsAsAMultiple() => Says("if (wave % 5 == 0) score++;", """

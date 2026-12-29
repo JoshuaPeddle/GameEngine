@@ -36,6 +36,7 @@ internal static class Sources
         var compilation = Compile([CSharpSyntaxTree.ParseText($$"""
             using System;
             using System.Collections.Generic;
+            using System.Linq;
             using GameEngine.Core;
             using GameEngine.Core.Components;
             using GameEngine.Core.Systems;

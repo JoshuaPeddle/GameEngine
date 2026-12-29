@@ -206,7 +206,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
                     var parts = new List<LogicBranch> { new("", false, attempt.Body, attempt.Source, attempt.Site) };
                     parts.AddRange(attempt.Handlers);
                     if (attempt.Finally != null) parts.Add(new LogicBranch("", false, attempt.Finally, attempt.Source, -1));
-                    Fork(id, NodeStyle.Decision, "", parts, attempt, parts.Select((p, i) => (RowKind.Try, i == 0 ? "this" : i <= attempt.Handlers.Count ? p.Condition : TryStep.AfterwardsText)).ToList());
+                    Fork(id, NodeStyle.Decision, "", parts, attempt, parts.Select((p, i) => i == 0 ? (RowKind.Try, "this") : i <= attempt.Handlers.Count ? (RowKind.If, p.Condition["if ".Length..]) : (RowKind.Always, TryStep.AfterwardsText)).ToList());
                     break;
                 case CallbackStep later:
                     Flush();

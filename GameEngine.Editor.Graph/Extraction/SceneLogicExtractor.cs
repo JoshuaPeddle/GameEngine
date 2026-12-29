@@ -396,11 +396,11 @@ public sealed partial class SceneLogicExtractor
             $"{(loop.Declaration != null ? Flat(loop.Declaration) : string.Join(", ", loop.Initializers.Select(Flat)))}; {(loop.Condition == null ? "" : Flat(loop.Condition))}; {string.Join(", ", loop.Incrementors.Select(Flat))}";
     }
 
-    // Only a counter that starts at zero, goes up by one and is touched nowhere else counts rounds.
+    // Only a counter that goes up by one and is touched nowhere else can be put into words.
     private string? PlainCount(ForStatementSyntax loop, Binding scope)
     {
-        if (loop.Declaration?.Variables is not [{ Initializer.Value: var start } variable] || code.Constant(start) is not 0 || code.Declared(variable) is not ILocalSymbol counter) return null;
-        if (loop.Condition is not BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LessThanExpression } limit || !IsCounter(limit.Left)) return null;
+        if (loop.Declaration?.Variables is not [{ Initializer.Value: var start } variable] || code.Declared(variable) is not ILocalSymbol counter) return null;
+        if (loop.Condition is not BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LessThanExpression or (int)SyntaxKind.LessThanOrEqualExpression } limit || !IsCounter(limit.Left)) return null;
         if (loop.Incrementors is not [var next] || !(next switch
         {
             PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" } p => IsCounter(p.Operand),
@@ -410,6 +410,8 @@ public sealed partial class SceneLogicExtractor
         })) return null;
         if (loop.Statement.DescendantNodes().OfType<IdentifierNameSyntax>().Where(IsCounter).Any(id => id.Parent is AssignmentExpressionSyntax a && a.Left == id
             || id.Parent is PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } or PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } || id.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })) return null;
+        if (code.Constant(start) is not 0 || limit.IsKind(SyntaxKind.LessThanOrEqualExpression))
+            return $"For {Words.Lower(counter.Name)} from {text.Describe(start, scope)} {(limit.IsKind(SyntaxKind.LessThanOrEqualExpression) ? "to" : "up to but not including")} {text.Describe(limit.Right, scope)}";
         return CodeModel.Strip(limit.Right) is MemberAccessExpressionSyntax { Name.Identifier.Text: "Count" or "Length" } sized && !code.IsOwn(code.Symbol(sized))
             ? "For each of " + text.Describe(sized.Expression, scope) : $"Repeat {text.Describe(limit.Right, scope)} times";
 

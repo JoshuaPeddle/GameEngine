@@ -59,11 +59,24 @@ internal static class Words
         return "not " + claim;
     }
 
+    // "not (a and b)" and "x is not (> 3 and < 9)" already say where their brackets are.
+    public static bool IsBracketed(string text)
+    {
+        int level = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '(') level++;
+            else if (text[i] == ')') level--;
+            else if (level == 0 && (string.CompareOrdinal(text, i, " or ", 0, 4) == 0 || string.CompareOrdinal(text, i, " and ", 0, 5) == 0)) return false;
+        }
+        return true;
+    }
+
     // Joins conditions with "and", bracketing any that hold an "or" and saying each only once.
     public static string All(IEnumerable<string> conditions)
     {
         var parts = conditions.SelectMany(c => c.Contains(" or ", StringComparison.Ordinal) || c.Contains('(') ? [c] : c.Split(" and ")).Distinct().ToList();
-        return string.Join(" and ", parts.Select(p => parts.Count > 1 && p.Contains(" or ", StringComparison.Ordinal) && !p.StartsWith('(') ? $"({p})" : p));
+        return string.Join(" and ", parts.Select(p => parts.Count > 1 && p.Contains(" or ", StringComparison.Ordinal) && !IsBracketed(p) ? $"({p})" : p));
     }
 
     public static string List(IReadOnlyList<string> items, string last = "or") => items.Count switch

@@ -12,6 +12,9 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
 
     private int depth;
 
+    // How the phrase just made is joined at its outermost level: " and ", " or " or not at all.
+    private string joined = "";
+
     public string Describe(ExpressionSyntax expression, Binding scope)
     {
         if (depth > 24) return Raw(expression);
@@ -24,7 +27,15 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
     {
         if (depth > 24) return Raw(expression);
         depth++;
-        try { return Test(CodeModel.Strip(expression), scope, negated); }
+        joined = "";
+        try
+        {
+            string said = Test(CodeModel.Strip(expression), scope, negated);
+            var core = CodeModel.Strip(expression);
+            while (core is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } not) core = CodeModel.Strip(not.Operand);
+            if (!core.IsKind(SyntaxKind.LogicalAndExpression) && !core.IsKind(SyntaxKind.LogicalOrExpression)) joined = "";
+            return said;
+        }
         finally { depth--; }
     }
 
@@ -83,17 +94,17 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         bool and = binary.IsKind(SyntaxKind.LogicalAndExpression);
         var terms = Flatten(binary, binary.Kind()).Where(t => Known(t, scope) == null).ToList();
         if (terms.Count == 1) return Condition(terms[0], scope, negated);
-        if (!and && SameSubject(terms, scope, negated) is { } merged) return merged;
-        bool joinedByAnd = and != negated;
-        var texts = terms.Select(term =>
+        if (!and && SameSubject(terms, scope, negated) is { } merged) { joined = ""; return merged; }
+        string word = and != negated ? " and " : " or ";
+        var texts = new List<string>();
+        foreach (var term in terms)
         {
-            string text = Condition(term, scope, negated);
-            var inner = CodeModel.Strip(term);
-            bool mixed = inner is BinaryExpressionSyntax b && b.Kind() != binary.Kind()
-                && (b.IsKind(SyntaxKind.LogicalAndExpression) || b.IsKind(SyntaxKind.LogicalOrExpression));
-            return mixed && (text.Contains(" or ", StringComparison.Ordinal) || text.Contains(" and ", StringComparison.Ordinal)) ? $"({text})" : text;
-        });
-        return string.Join(joinedByAnd ? " and " : " or ", texts.Distinct());
+            string said = Condition(term, scope, negated);
+            // Brackets go wherever a different joining word sits inside, counting lists such as "1 or 2".
+            texts.Add(joined.Length > 0 && joined != word || joined.Length == 0 && (said.Contains(" or ", StringComparison.Ordinal) || said.Contains(" and ", StringComparison.Ordinal)) && !Words.IsBracketed(said) ? $"({said})" : said);
+        }
+        joined = word;
+        return string.Join(word, texts.Distinct());
     }
 
     public static IEnumerable<ExpressionSyntax> Flatten(ExpressionSyntax e, SyntaxKind kind)
@@ -109,9 +120,12 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         var tests = terms.Select(CodeModel.Strip).OfType<BinaryExpressionSyntax>()
             .Where(b => b.IsKind(SyntaxKind.EqualsExpression)).ToList();
         if (tests.Count != terms.Count || tests.Select(t => t.Left.ToString()).Distinct().Count() != 1) return null;
-        return $"{Subject(tests[0].Left, scope)} is {(negated ? "not " : "")}"
-            + Words.List(tests.Select(t => Answer(t, scope)).ToList());
+        return $"{Subject(tests[0].Left, scope)} is {OneOf(tests.Select(t => Answer(t, scope)).ToList(), negated)}";
     }
+
+    // "not 1 or 2" can be read two ways; "neither 1 nor 2" cannot.
+    private static string OneOf(List<string> choices, bool negated) => !negated ? Words.List(choices)
+        : choices.Count == 1 ? "not " + choices[0] : choices.Count == 2 ? $"neither {choices[0]} nor {choices[1]}" : "none of " + Words.List(choices);
 
     private bool IsTag(ExpressionSyntax e) => CodeModel.Strip(e) is MemberAccessExpressionSyntax { Name.Identifier.Text: "Tag" } m && CodeModel.Is(code.Type(m.Expression), "Entity");
 
@@ -204,7 +218,11 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
                 return $"{Describe(text, scope)} {(negated ? "does not start" : "starts")} with {Describe(call.ArgumentList.Arguments[0].Expression, scope)}";
         }
         string claim = Describe(e, scope);
-        return negated ? Words.Not(claim) : claim.StartsWith("is ", StringComparison.Ordinal) ? claim[3..] : claim;
+        if (!negated) return claim.StartsWith("is ", StringComparison.Ordinal) ? claim[3..] : claim;
+        // Only a plain name such as `target.IsEnemy` can be turned round inside its own words.
+        if (e is not InvocationExpressionSyntax) return Words.Not(claim);
+        string head = claim.Split(" (")[0];
+        return head.StartsWith("for ", StringComparison.Ordinal) || head.Contains(" is ", StringComparison.Ordinal) || head.Contains(" has ", StringComparison.Ordinal) ? $"not ({claim})" : "not " + claim;
     }
 
     private static ExpressionSyntax? Receiver(InvocationExpressionSyntax call) => CodeModel.Receiver(call);
@@ -267,8 +285,10 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case UnaryPatternSyntax u: return Pattern(u.Pattern, scope, !negated);
             case ConstantPatternSyntax c: return IsNull(c.Expression) ? (negated ? "exists" : "is missing") : not + Unquote(Describe(c.Expression, scope));
             case BinaryPatternSyntax { RawKind: (int)SyntaxKind.OrPattern }:
-                return not + Words.List(Alternatives(pattern).Select(p => Trim(Pattern(p, scope, false))).ToList());
-            case BinaryPatternSyntax both: return Pattern(both.Left, scope, negated) + (negated ? " or " : " and ") + Trim(Pattern(both.Right, scope, negated));
+                return "is " + OneOf(Alternatives(pattern).Select(p => Trim(Pattern(p, scope, false))).ToList(), negated);
+            case BinaryPatternSyntax both:
+                string range = Trim(Pattern(both.Left, scope, false)) + " and " + Trim(Pattern(both.Right, scope, false));
+                return negated ? $"is not ({range})" : "is " + range;
             case RelationalPatternSyntax r: return (negated ? "is not " : "is ") + r.OperatorToken.Text.Replace(">=", "≥").Replace("<=", "≤") + " " + Describe(r.Expression, scope);
             case RecursivePatternSyntax { PropertyPatternClause.Subpatterns.Count: 0 } or VarPatternSyntax: return negated ? "is missing" : "exists";
             case DeclarationPatternSyntax d: return $"{not}a {Words.ComponentName(d.Type.ToString())}";
@@ -365,6 +385,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         var symbol = code.Symbol(e);
         if (symbol == null) return Raw(e);
         if (scope.Names.TryGetValue(symbol, out var given)) return given;
+        if (symbol is IParameterSymbol { Type.SpecialType: SpecialType.System_Double or SpecialType.System_Single } && symbol.Name is "deltaSeconds" or "deltaTime" or "dt") return "the frame's time";
         if (symbol is IParameterSymbol && scope.Arguments.TryGetValue(symbol.OriginalDefinition, out var bound))
             return Describe(bound.Expression, bound.Scope);
         return NameOf(symbol, scope);
@@ -493,7 +514,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case "Normalize": return "direction of " + on;
             case "Length" or "LengthSquared" or "Count" when arguments.Count == 0: return (name == "Count" ? "number of " : name == "Length" ? "length of " : "squared length of ") + on;
             case "Any" or "All" or "Count" when arguments is [LambdaExpressionSyntax { ExpressionBody: { } test } each] && Only(each) is { } item:
-                return $"{(name == "Any" ? "any of" : name == "All" ? "all of" : "number of")} {on} where {Condition(test, scope.Name(item, "it"))}";
+                return name == "Count" ? $"number of {on} where {Condition(test, scope.Name(item, "it"))}" : $"for {(name == "Any" ? "at least one" : "every one")} in {on}, {Condition(test, scope.Name(item, "it"))}";
             case "Where" or "First" or "FirstOrDefault" or "Single" or "SingleOrDefault" or "Last" or "LastOrDefault" when arguments is [LambdaExpressionSyntax { ExpressionBody: { } match } finder] && Only(finder) is { } one:
                 return $"{(name == "Where" ? "" : name.StartsWith("Last", StringComparison.Ordinal) ? "last " : "first ")}{on} where {Condition(match, scope.Name(one, "it"))}";
             case "Any" when arguments.Count == 0: return "any " + on;
@@ -559,5 +580,10 @@ internal sealed class TimerIndex
     }
 
     public static bool IsDelta(ExpressionSyntax e) =>
-        CodeModel.Strip(e) is IdentifierNameSyntax id && DeltaNames.Contains(id.Identifier.Text);
+        CodeModel.Strip(e) switch
+        {
+            CastExpressionSyntax cast => IsDelta(cast.Expression),
+            IdentifierNameSyntax id => DeltaNames.Contains(id.Identifier.Text),
+            _ => false
+        };
 }
