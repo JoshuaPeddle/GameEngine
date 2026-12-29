@@ -26,7 +26,7 @@ public static class HtmlReport
         [Cause.Unclear] = "unclear: the evidence disagrees with itself or is weaker than the source"
     };
 
-    public static void Save(Report r, IReadOnlyList<Finding> worst, IReadOnlyList<Finding> examples, string path, Comparison? comparison, IReadOnlyList<Judgement> judgements)
+    public static void Save(Report r, IReadOnlyList<Finding> worst, IReadOnlyList<Finding> examples, string path, Comparison? comparison, IReadOnlyList<Judgement> judgements, IReadOnlyList<string>? photos = null)
     {
         var h = new StringBuilder();
         static string E(string s) => WebUtility.HtmlEncode(s);
@@ -70,6 +70,8 @@ public static class HtmlReport
         }
         h.Append("<h2>Where the errors are</h2><p class=soft>Darker squares hold more and larger visible errors. Numbers are the worst places above. A pale square can also mean that nothing was measured there.</p><div class=card><img src='heat.png' alt='Map of errors'></div>");
         h.Append("<h2>What this run cannot say</h2><div class=card><ul>").Append(string.Concat(r.NotChecked.Select(n => $"<li>{E(n)}</li>"))).Append("</ul></div>");
+        if (photos is { Count: > 0 })
+            h.Append("<h2>Beside photos</h2><p class=soft>From the same camera place, for a reader to judge. Credits and licences are in the photo layer.</p>").Append(string.Concat(photos.Select(p => $"<div class=card><img loading=lazy src='{E(p)}' alt='Photo beside the game'></div>")));
         if (judgements.Count > 0)
         {
             h.Append("<h2>Judged by a reader</h2><p class=soft>Answers to picture questions from a person or an AI model. They are opinions, kept apart from the measurements and not part of any score.</p><div class=card><table><tr><th>Question<th>Answer<th>Sure<th>Note<th>By</tr>");

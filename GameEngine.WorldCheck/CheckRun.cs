@@ -70,14 +70,20 @@ public static class CheckRun
         }
         pictures.SaveHeatMap(report, At("heat.png"));
         report.Save(At("report.json"));
-        var questions = worst.Select(f => new Question
+        var photos = Checks.StreetCheck.Photos(context).ToArray();
+        foreach (var (layer, photo, id) in photos) pictures.SavePhotoPair(layer, photo, id, At($"pictures/{id}.jpg"));
+        var questions = photos.Select(p => new Question
+        {
+            Id = p.Id, Pictures = [$"pictures/{p.Id}.jpg"], Options = ["nothing important is wrong", "something important is wrong", "cannot tell"],
+            Text = $"A photo of the real place ({p.Photo.Text("date", "date unknown")}), then the game's data and, if present, what the game draws from the same camera. Which visible things are missing, extra, too large, too small or in the wrong place? Name them in the note. Ignore vehicles, weather and the season, and remember that newer or older buildings may be a real change."
+        }).Concat(worst.Select(f => new Question
         {
             Id = f.Subject + "/" + f.Quantity, Pictures = [f.Picture!], Options = ["real error", "not an error", "cannot tell"],
             Text = $"The panels show one place from above: first the evidence, then the game's data, then (if present) what the game draws. The checker says: {f.What}. Is that right?"
-        });
+        }));
         File.WriteAllBytes(At("questions.json"), JsonSerializer.SerializeToUtf8Bytes(questions, Json.Options));
         var judgements = options.Answers is { } a ? JsonSerializer.Deserialize<Judgement[]>(File.ReadAllBytes(a), Json.Options) ?? [] : [];
-        HtmlReport.Save(report, worst, examples, At("report.html"), options.Before is { } before ? Comparison.Of(Report.Load(before), report) : null, judgements);
+        HtmlReport.Save(report, worst, examples, At("report.html"), options.Before is { } before ? Comparison.Of(Report.Load(before), report) : null, judgements, [.. photos.Select(p => $"pictures/{p.Id}.jpg")]);
         // A full run writes gigabytes. The pictures in the report already hold what a reader needs.
         if (options.Captures is null && captures is not null && !options.KeepCaptures) Directory.Delete(captures, true);
         return new RunSummary

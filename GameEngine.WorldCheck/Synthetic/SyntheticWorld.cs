@@ -103,6 +103,15 @@ public sealed class SyntheticWorld
             Properties = Properties(("kind", "house"), ("height", p.h.Height), ("eave", p.h.Eave), ("roof", p.h.Roof), ("ridge", p.h.Ridge), ("base", Hills(p.h.Centre)))
         }), date, accuracy, used ?? false, family);
 
+    // Paved areas as somebody would outline them in an aerial picture: one shape per stretch, edges off by a hand's width or two.
+    public Layer SurfaceLayer(string id, Random random) => Vector(id, "road_surface", "polygons", Roads.Select((r, i) =>
+    {
+        double l = r.Width / 2 + random.NextDouble() * 0.5 - 0.25, w = r.Width / 2 + random.NextDouble() * 0.5 - 0.25;
+        P2 Side(int k, double by) => r.Line[k] + (r.Line[Math.Min(k + 1, r.Line.Length - 1)] - r.Line[Math.Max(k - 1, 0)]).Unit.Right * by;
+        var all = Enumerable.Range(0, r.Line.Length).ToArray();
+        return new Feature { Index = i, Polygon = new Polygon([[.. all.Select(k => Side(k, w)), .. all.Reverse().Select(k => Side(k, -l))]]) };
+    }), "2024", 0.3, false, "aerial");
+
     private static Layer Grid(string id, string theme, Func<P2, double> value, double spacing, object used, string date, string family)
     {
         int n = (int)(Size / spacing) + 1;

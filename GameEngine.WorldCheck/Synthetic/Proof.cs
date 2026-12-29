@@ -117,6 +117,7 @@ public static class Proof
         var source = truth.Copy();
         Road(source, 5, "road mapped 3 m off", "offset", Cause.Data, r => { double by = 3 * Sign(); return (r with { Line = Bowed(r.Line, by) }, by); });
         Road(source, 3, "road stored 3 m too wide", "width", Cause.Data, r => (r with { Width = r.Width + 3 }, 3));
+        Road(source, 3, "road stored 2 m too narrow", "width", Cause.Data, r => (r with { Width = r.Width - 2 }, 2));
         House(source, 5, "building missing from the source map", "presence", Cause.Data, "", h => (h with { Hidden = true }, 1));
 
         var package = source.Copy();
@@ -148,7 +149,7 @@ public static class Proof
         for (int k = 0; k < 8 && houses.TryDequeue(out int i); k++) { old.Houses[i] = old.Houses[i] with { Hidden = true }; newer.Add(i); }
 
         var context = new CheckContext(package.Package(), new LayerSet { Layers = [source.RoadLayer("source_roads", used: true), source.HouseLayer("source_buildings", used: new[] { "presence", "position", "size", "rotation" }), ground, surface] },
-            [new LayerSet { Layers = [evidence.HouseLayer("photo_outlines", "2025", 1, family: "aerial"), old.HouseLayer("old_map", "2009", 0.7, family: "archive")] }],
+            [new LayerSet { Layers = [evidence.HouseLayer("photo_outlines", "2025", 1, family: "aerial"), truth.SurfaceLayer("paved_outlines", random), old.HouseLayer("old_map", "2009", 0.7, family: "archive")] }],
             new CheckOptions { Seed = seed, Area = SyntheticWorld.Area }) { Tops = SyntheticWorld.Draw(drawing.Package()) };
         Registration.Estimate(context);
         var measurements = WorldChecker.Checks.SelectMany(k => k.Run(context)).ToList();

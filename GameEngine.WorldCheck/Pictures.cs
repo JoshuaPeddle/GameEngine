@@ -149,6 +149,41 @@ public sealed class Pictures(CheckContext c)
         canvas.DrawText("10 m", bar + 16, Side - 11, SKTextAlign.Left, font, ink);
     }
 
+    // The photo, what the package holds and what the game draws from the stated camera place.
+    public void SavePhotoPair(Layer layer, Feature f, string id, string path)
+    {
+        using var photo = SKBitmap.Decode(Path.Combine(layer.Folder, f.Text("file")));
+        if (photo is null) return;
+        const int Wide = 960;
+        int high = Wide * photo.Height / photo.Width;
+        var camera = new Camera(f.Point, f.Number("z") is var z && double.IsFinite(z) ? z : c.Ground(f.Point) + 1.6, f.Number("heading"), f.Number("pitch", 0), f.Number("roll", 0), f.Number("hfov"), Wide, high);
+        var view = _model.View(camera);
+        using var model = new SKBitmap(new SKImageInfo(Wide, high)) { Pixels = [.. view.Class.Select((k, i) => k == Classes.None ? new SKColor(190, 210, 230) : Shade(ColourOf(k), view.Depth[i]))] };
+        using var drawn = c.ViewPictures.GetValueOrDefault(id) is { } file ? SKBitmap.Decode(file) : null;
+        var panels = new[] { ($"Photo ({f.Text("date", "date unknown")})", photo), ("What the package says", model), ("What the game draws", drawn) }.Where(p => p.Item2 is not null).ToArray();
+        using var surface = SKSurface.Create(new SKImageInfo(Wide, panels.Length * (high + 26)));
+        surface.Canvas.Clear(SKColors.White);
+        using var font = new SKFont(Face, 14);
+        using var ink = new SKPaint { Color = new SKColor(40, 40, 40), IsAntialias = true };
+        for (int i = 0; i < panels.Length; i++)
+        {
+            float top = i * (high + 26);
+            surface.Canvas.DrawText(panels[i].Item1, 2, top + 17, SKTextAlign.Left, font, ink);
+            using var picture = SKImage.FromBitmap(panels[i].Item2);
+            surface.Canvas.DrawImage(picture, new SKRect(0, top + 24, Wide, top + 24 + high), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        }
+        using var image = surface.Snapshot();
+        using var target = File.Create(path);
+        image.Encode(SKEncodedImageFormat.Jpeg, 85).SaveTo(target);
+    }
+
+    private static SKColor Shade(SKColor k, float depth)
+    {
+        double light = 0.8 + 0.2 * Math.Sin(depth / 25), haze = Math.Clamp(depth / 6000, 0, 0.7);
+        byte Mix(byte v, byte sky) => (byte)(v * light * (1 - haze) + sky * haze);
+        return new SKColor(Mix(k.Red, 190), Mix(k.Green, 210), Mix(k.Blue, 230));
+    }
+
     // Heights along a line across a building: the evidence as dots, the package roof as a line.
     private (string, Action<SKCanvas>)? Section(Finding f, P2 at)
     {

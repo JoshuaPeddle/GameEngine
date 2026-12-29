@@ -91,7 +91,7 @@ public static class Profiles
         var parts = new[] { stations.Take(stations.Count / 2).ToArray(), stations.Skip(stations.Count / 2).ToArray() }.Select(h => Band(h, ground)).ToArray();
         if (parts.Any(p => p is null)) return null;
         double centre = parts.Max(p => Math.Abs(p!.Value.Edges.Offset - all.Edges.Offset)), width = parts.Max(p => Math.Abs(p!.Value.Edges.Width - all.Edges.Width));
-        return centre > 1.2 || width > 2 ? null : new RoadBed(all.Edges with { Sigma = Math.Sqrt(0.5 + width * width / 2) }, all.Kerbed && parts.All(p => p!.Value.Kerbed), Math.Sqrt(0.16 + centre * centre / 2));
+        return centre > 1.2 || width > 2 ? null : new RoadBed(all.Edges with { Sigma = Math.Sqrt(1 + width * width / 2) }, all.Kerbed && parts.All(p => p!.Value.Kerbed), Math.Sqrt(0.16 + centre * centre / 2));
     }
 
     private static (Edges Edges, bool Kerbed)? Band(IReadOnlyList<Station> stations, Raster ground)
@@ -133,8 +133,9 @@ public static class Profiles
 // Averaging over a square metre moves the lowest point inwards but leaves the steepest rise, the kerb itself, in place.
         double Kerb(int gutter, int way)
         {
+            double Rise(int i) => i + way < 0 || i + way >= n ? double.MinValue : profile[i + way] - profile[i];
             int at = gutter;
-            for (int i = gutter; Math.Abs(i - gutter) <= 5 && i + way >= 0 && i + way < n; i += way) if (profile[i + way] - profile[i] > profile[at + way] - profile[at]) at = i;
+            for (int k = 0; k < 3 && Rise(at + way) > Rise(at); k++) at += way;
             return Math.Abs(O(at) + way * Step / 2);
         }
         if (l0 < 1 || r0 > n - 2) return null;

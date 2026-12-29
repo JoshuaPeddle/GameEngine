@@ -30,6 +30,10 @@ public class JudgeTests
     }
 
     [Test]
+    public void ADrawingThatCorrectsItsDataIsNotTheMistake() =>
+        Assert.That(Judge.Findings(Width(Source(6), Package(6), Capture(8.4), Evidence(8.4))).Select(f => f.Cause), Is.EqualTo(new[] { Cause.Data }));
+
+    [Test]
     public void OldEvidenceAloneSuggestsChange() =>
         Assert.That(Judge.Findings(Width(Source(6), Package(6), Evidence(8.4, year: 2008))).Single().Cause, Is.EqualTo(Cause.Change));
 

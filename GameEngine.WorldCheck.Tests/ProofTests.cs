@@ -8,6 +8,7 @@ public class ProofTests
 
     [TestCase("road mapped 3 m off", 0.8)]
     [TestCase("road stored 3 m too wide", 0.6)]
+    [TestCase("road stored 2 m too narrow", 0.6)]
     [TestCase("road drawn 1.4 m too narrow", 0.8)]
     [TestCase("building missing from the source map", 0.6)]
     [TestCase("building lost in processing", 0.8)]

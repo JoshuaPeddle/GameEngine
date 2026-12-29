@@ -54,6 +54,7 @@ public static class WorldChecker
         c.Tops = [.. loaded.Select(l => l.Frame).OfType<CaptureFrame>()];
         c.Notes.AddRange(loaded.SelectMany(l => l.Notes));
         c.Views = requests.Requests.Where(r => r.Kind == "view").Select(r => (r.Id, View: LoadView(folder, r, c))).Where(v => v.View is not null).ToDictionary(v => v.Id, v => v.View!);
+        c.ViewPictures = requests.Requests.Where(r => r.Kind == "view").Select(r => (r.Id, File: Path.Combine(folder, r.Id + ".color.png"))).Where(v => File.Exists(v.File)).ToDictionary(v => v.Id, v => v.File);
         if (requests.Requests.Select(r => Path.Combine(folder, r.Id + ".json")).FirstOrDefault(File.Exists) is not { } first) return;
         using var d = JsonDocument.Parse(File.ReadAllBytes(first));
         c.Build = string.Join(", ", new[] { "build", "package", "quality" }.Where(k => d.RootElement.TryGetProperty(k, out _)).Select(k => $"{k} {d.RootElement.GetProperty(k)}"));
@@ -92,6 +93,6 @@ public static class WorldChecker
         w.WriteLine("theme,quantity,kind,subject,street,x,y,tolerance,unit,stage,layer,independent,value,value_y,sigma,text");
         foreach (var m in measurements)
             foreach (var r in m.Readings)
-                w.WriteLine(FormattableString.Invariant($"{m.Subject.Theme},{m.Quantity},{m.Subject.Kind},{m.Subject.Id},\"{m.Subject.Street}\",{m.Subject.Position.X:0.0},{m.Subject.Position.Y:0.0},{m.Tolerance:0.##},{m.Unit},{r.Stage},{r.Layer},{r.Independent},{r.X:0.###},{r.Y:0.###},{r.Sigma:0.###},{r.Text}"));
+                w.WriteLine(FormattableString.Invariant($"{m.Subject.Theme},{m.Quantity},{m.Subject.Kind},\"{m.Subject.Id}\",\"{m.Subject.Street}\",{m.Subject.Position.X:0.0},{m.Subject.Position.Y:0.0},{m.Tolerance:0.##},{m.Unit},{r.Stage},{r.Layer},{r.Independent},{r.X:0.###},{r.Y:0.###},{r.Sigma:0.###},{r.Text}"));
     }
 }

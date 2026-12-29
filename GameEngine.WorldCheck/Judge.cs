@@ -19,10 +19,10 @@ public static class Judge
 
         if (package is not null && capture is not null && m.Confidence(capture, package) is var drawn and > Sure)
         {
-            var agrees = independent.FirstOrDefault(i => m.Confidence(capture, i) < 0.5);
-            string reason = agrees is null ? "The game draws something else than its own data says."
-                : $"The game draws something else than its own data says, although {agrees.Layer} agrees with the drawing.";
-            found.Add(Make(m, capture, package, Cause.Drawing, reason, drawn, false));
+            // A game may already correct its data. Then the data is what is wrong, and that is reported below.
+            var truth = m.Readings.FirstOrDefault(r => (r.Independent || r.Direct) && m.Confidence(capture, r) < 0.5 && m.Confidence(package, r) > Sure);
+            const string reason = "The game draws something else than its own data says.";
+            if (truth is null) found.Add(Make(m, capture, package, Cause.Drawing, reason, drawn, false));
         }
 
         if (package is null) return found;
@@ -33,7 +33,7 @@ public static class Judge
             var agrees = independent.FirstOrDefault(i => m.Confidence(package, i) < 0.5 && m.Confidence(origin!, i) > 0.5);
             double confidence = agrees is null ? processed : processed * 0.4;
             if (confidence > Sure || agrees is null)
-                found.Add(Make(m, package, origin!, Cause.Processing, $"The package differs from {origin!.Layer}, the data it was built from.", confidence, false));
+                found.Add(Make(m, package, origin!, Cause.Processing, $"The package differs from {origin!.Layer}, the data it was built from." + (capture is not null && m.Confidence(capture, origin) < 0.5 ? " The drawing already corrects this." : ""), confidence, false));
         }
 
         if (independent.Length == 0) return found;
@@ -124,6 +124,7 @@ public static class Judge
         {
             "presence" => problem == "extra" ? $"{thing}: {stage} in the game, absent in {real.Layer}" : $"{thing}: in {real.Layer}, not {stage} in the game",
             _ when game.Text is not null => $"{thing}: {m.Quantity.Replace('_', ' ')} {stage} as {game.Text}, {real.Layer} shows {real.Text}",
+            "platform" => string.Create(CultureInfo.InvariantCulture, $"{thing}: {stage} {Show(m, game)} wide, but {real.Layer} shows room for only {Show(m, real)}"),
             "position" or "offset" => $"{thing}: {stage} {by} away from {real.Layer}",
             "lined_up" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} {thing} stand on one straight line along the map grid where {real.X:0.#} would be usual"),
             "wires" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} trees stand where {real.Layer} shows an overhead wire"),
@@ -226,7 +227,7 @@ public static class Judge
                 foreach (var r in m.Readings.Where(r => r.Stage is Stage.Source or Stage.Evidence))
                 {
                     Pair(m, package, r);
-                    if (r.Independent) Pair(m, capture, r);
+                    if (r.Independent || r.Direct) Pair(m, capture, r);
                 }
                 if (package is not null) Pair(m, capture, package);
             }

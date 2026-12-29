@@ -38,6 +38,11 @@ public sealed class StreetCheck : IWorldCheck
             using var photo = SKBitmap.Decode(Path.Combine(layer.Folder, f.Text("file")));
             if (photo is null) { c.Notes.Add($"{id}: the photo cannot be read."); continue; }
             var camera = new Camera(f.Point, f.Number("z") is var z && double.IsFinite(z) ? z : c.Ground(f.Point) + 1.6, f.Number("heading"), f.Number("pitch", 0), f.Number("roll", 0), f.Number("hfov"), PhotoMatch.Width, PhotoMatch.Width * photo.Height / photo.Width);
+            if (camera.Z - c.Ground(f.Point) > 40)
+            {
+                c.Notes.Add($"{id}: taken from the air, so there is no skyline to measure. It is only used as a picture pair for a reader.");
+                continue;
+            }
             var match = new PhotoMatch(photo, model.View(camera), camera);
             var pose = match.Pose;
             c.Notes.Add(FormattableString.Invariant($"{id}: best fit after moving the camera {pose.East:0.0} m east, {pose.North:0.0} m north, {pose.Up:0.0} m up and turning it {pose.Heading:0.0} degrees; edges then differ by {pose.Residual:0.0} pixels of {PhotoMatch.Width}, {pose.Before:0.0} before. ") +

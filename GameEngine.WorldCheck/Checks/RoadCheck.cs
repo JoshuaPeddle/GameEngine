@@ -114,7 +114,8 @@ public sealed class RoadCheck : IWorldCheck
                 if (open.Where(s => layer.Covers(s.Point)).ToList() is not { Count: >= 8 } at || Profiles.Bed(at, layer.Raster!) is not { } bed) continue;
                 // Much wider smooth ground is a car park or a field beside the road, not the road.
                 if (bed.Edges.Width > road.Width + 5.5) continue;
-                (bed.Kerbed ? width : platform).Add(c.Read(layer, "width", bed.Edges.Width, bed.Edges.Sigma));
+                // Kerb to kerb includes the gutters and an embankment includes its shoulders, so both only say how wide the paving can be at most.
+                platform.Add(c.Read(layer, "width", bed.Edges.Width, bed.Edges.Sigma));
                 double lawn = Math.Max(0, bed.Edges.Width - road.Width - 0.5) / 2;
                 offset.Add(c.Read(layer, "position", bed.Edges.Offset, Math.Sqrt(bed.CentreSigma * bed.CentreSigma + lawn * lawn)));
             }

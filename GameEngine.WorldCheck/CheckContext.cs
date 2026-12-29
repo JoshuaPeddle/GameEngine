@@ -107,6 +107,7 @@ public sealed class CheckContext
     public IReadOnlyList<Layer> Terrain { get; }
     public IReadOnlyList<CaptureFrame> Tops { get; set; } = [];
     public IReadOnlyDictionary<string, ViewFrame> Views { get; set; } = new Dictionary<string, ViewFrame>();
+    public IReadOnlyDictionary<string, string> ViewPictures { get; set; } = new Dictionary<string, string>();
     public Dictionary<string, P2> Registration { get; } = [];
     public List<string> Notes { get; } = [];
     public string Build { get; set; } = "";

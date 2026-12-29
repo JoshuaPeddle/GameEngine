@@ -19,6 +19,7 @@ the behavioural claims.
 | [`13-ui-kit.md`](13-ui-kit.md) | The Avalonia game UI kit, themes, adoption guide, gallery captures, idle and repaint measurements, and package verification. |
 | [`14-frame-pacing.md`](14-frame-pacing.md) | Demand-driven activity policy, battery cap, static caching, measured costs and Tower Idle adoption. |
 | [`16-scripting.md`](16-scripting.md) | Writing games in C#: repeated patterns, quiet failures, per-frame and reload costs, the helpers added, and ranked proposals. |
+| [`20-world-check.md`](20-world-check.md) | Measuring a game world against its sources, its drawing and independent evidence of the real place: causes, ranking, formats, limits and the MCP hookup. |
 
 ## How these fit together
 

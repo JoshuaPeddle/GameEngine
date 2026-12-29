@@ -193,13 +193,14 @@ public sealed class ModelRenderer
         return new CaptureFrame(classes, heights, objects) { Id = id, Centre = centre, Size = size, Width = pixels, Height = pixels, TreesHidden = !trees };
     }
 
-    public ViewFrame View(Camera camera, double far = 6000)
+    public ViewFrame View(Camera camera)
     {
+        double far = Math.Max(6000, 40 * (camera.Z - Ground(camera.At)));
         int w = camera.Width, h = camera.Height;
         var cls = new byte[w * h];
         var depth = new float[w * h];
         Array.Fill(depth, float.NaN);
-        double lowest = camera.Z - 200;
+        double lowest = Ground(camera.At) - 300;
         Parallel.For(0, h, row =>
         {
             for (int col = 0; col < w; col++)
@@ -209,7 +210,7 @@ public sealed class ModelRenderer
                 for (double t = 1; t < far; before = t, t += Math.Max(0.4, t * 0.012))
                 {
                     double z = camera.Z + dz * t;
-                    if (z < lowest || dz > 0 && z > camera.Z + 250) break;
+                    if (z < lowest || dz > 0 && z > camera.Z + 250 && z > lowest + 700) break;
                     var p = new P2(camera.At.X + dx * t, camera.At.Y + dy * t);
                     double trees = t > 12 ? Canopy(p) : 0;
                     if (trees < 2) trees = 0;
@@ -250,7 +251,7 @@ public sealed class ModelRenderer
                 }
         }
 
-        var near = Box.Around(camera.At, 1200);
+        var near = Box.Around(camera.At, Math.Clamp(far / 4, 1200, 4000));
         foreach (var b in _buildingIndex.Query(near).Select(i => _buildings[i]).Where(b => InFront(camera, b.Footprint.Centroid, 40)))
         {
             var ring = b.Footprint.Rings[0];

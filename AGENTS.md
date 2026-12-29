@@ -35,6 +35,7 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Audio.Apple` / `GameEngine.Audio.Android` | Native mobile audio through .NET platform bindings. |
 | `GameEngine.Runner.Winforms` | A second host, which exists to keep Core honest about UI independence |
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
+| `GameEngine.WorldCheck` / `GameEngine.WorldCheck.Cli` | Finds where a game world differs from the real place it recreates, ranks and explains it. Independent of Core. See `docs/20-world-check.md`. |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
 | `docs/` | Review, findings register (`GE-nn`), action plan. Not published. |
 
