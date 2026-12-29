@@ -105,8 +105,8 @@ Within that, what callers ask for directly is confined:
 
 Files on disk are the only truth, and nobody's work is replaced silently.
 
-- Every write is atomic, and carries the revision it was based on. If the file has changed since,
-  nothing is written and the agent is told to read it again.
+- Every write is atomic. The server remembers the revision of each file as the agent last saw it;
+  if the file has changed since, nothing is written and the agent is told to read it again.
 - The editor updates an open level or source file in place when it has no unsaved edits,
   highlights what is new for a few seconds, and keeps the selection. The change goes on the
   editor's undo stack, so the normal Undo takes it back.

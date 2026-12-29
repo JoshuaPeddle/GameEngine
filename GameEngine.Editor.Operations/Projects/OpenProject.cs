@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Workspace;
@@ -32,6 +33,9 @@ public sealed class OpenProject : IAsyncDisposable
     public ProjectState State { get; }
 
     public ChangeJournal Journal { get; }
+
+    /// <summary>The revision of each file that this session last saw, by full path.</summary>
+    public ConcurrentDictionary<string, string> SeenRevisions { get; } = new();
 
     public ActivityLog Activity { get; }
 
