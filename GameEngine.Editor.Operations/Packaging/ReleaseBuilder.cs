@@ -65,10 +65,11 @@ public sealed class ReleaseBuilder(OpenProject project)
         if (runtime.StartsWith("osx", StringComparison.Ordinal))
         {
             var bundle = await MacAppAsync(work, program, cancellation);
-            var signed = OperatingSystem.IsMacOS();
-            return Done(outcome, await TarAsync(bundle, name + ".tar.gz", cancellation),
-                signed ? "ad hoc: runs on this Mac; other Macs warn until it is signed and notarized with a Developer ID" : "none: macOS will not open it until it is signed on a Mac",
-                $"Unpack it and open {Path.GetFileName(bundle)}.");
+            var open = $"Unpack it in Finder and open {Path.GetFileName(bundle)}.";
+            return OperatingSystem.IsMacOS()
+                ? Done(outcome, await MacZipAsync(bundle, name + ".zip", cancellation),
+                    "ad hoc: runs on this Mac; other Macs refuse it until it is signed and notarized with a Developer ID", open)
+                : Done(outcome, await TarAsync(bundle, name + ".tar.gz", cancellation), "none: macOS will not open it until it is signed on a Mac", open);
         }
 
         return runtime.StartsWith("win", StringComparison.Ordinal)
@@ -246,6 +247,16 @@ public sealed class ReleaseBuilder(OpenProject project)
         }
 
         return target;
+    }
+
+    // The signatures of .NET's assemblies are extended attributes, which only Apple's own
+    // archiver keeps. Without them the whole app counts as damaged.
+    private async Task<string> MacZipAsync(string bundle, string name, CancellationToken cancellation)
+    {
+        var target = Target(name);
+        var packed = await ProcessRunner.RunAsync("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", bundle, target],
+            Path.GetDirectoryName(bundle)!, TimeSpan.FromMinutes(5), cancellation);
+        return packed.ExitCode == 0 ? target : throw new OperationException($"The app could not be packed: {packed.Tail(5)}");
     }
 
     // A zip made here would lose the permission to run the program inside it.
