@@ -103,4 +103,15 @@ public class MainSceneTests
 
         Assert.That(player.Position.Y, Is.GreaterThan(0), "the top wall should stop the player");
     }
+
+    [Test]
+    public void AFrameAsksForNothingCostly()
+    {
+        var harness = SceneHarness.Load(new MainScene());
+        harness.Run(5);
+
+        var report = harness.Watch(120);
+
+        new ScriptLimits { EntityScans = 0, QueryRebuilds = 0, AssetDecodes = 0, FileReads = 0 }.Check(report);
+    }
 }

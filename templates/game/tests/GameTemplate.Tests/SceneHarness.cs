@@ -59,6 +59,17 @@ public sealed class SceneHarness
         Entities.GetEntityWithTag(tag)
         ?? throw new AssertionException($"no entity tagged '{tag}' in {Scene.GetType().Name}");
 
+    /// <summary>
+    /// Plays on and reports what the game asked of the engine. Load and run a few frames first, so
+    /// that what a scene does once, on its first frame, is not counted.
+    /// </summary>
+    public ScriptReport Watch(int frames)
+    {
+        Engine.StartScriptStats();
+        Run(frames);
+        return Engine.StopScriptStats()!;
+    }
+
     // The engine records what a scene throws and stops, rather than letting it out of Tick, so
     // a test that never looks would pass against a game frozen on its first frame.
     private void AssertHealthy(string when)

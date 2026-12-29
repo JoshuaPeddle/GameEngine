@@ -109,6 +109,13 @@ namespace GameEngine.Core
             return components.Find(componentType);
         }
 
+        // For the engine's own passes over the world, which are not the game asking for a component.
+        internal bool TryPeek<T>([NotNullWhen(true)] out T? component) where T : Component
+        {
+            component = (T?)components.Find(typeof(T));
+            return component != null;
+        }
+
         public bool HasComponent<T>() where T : Component
         {
             return Find(typeof(T)) != null;

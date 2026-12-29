@@ -274,7 +274,10 @@ namespace GameEngine.Core
         internal static void Collect<T>(ComponentIndex index, List<(Entity, T)> matches) where T : Component
         {
             foreach (var entity in index.Entities)
-                matches.Add((entity, entity.GetComponent<T>()));
+            {
+                if (entity.TryPeek<T>(out var component))
+                    matches.Add((entity, component));
+            }
         }
 
         internal static void Collect<T1, T2>(ComponentIndex index, List<(Entity, T1, T2)> matches)
@@ -282,8 +285,8 @@ namespace GameEngine.Core
         {
             foreach (var entity in index.Entities)
             {
-                if (entity.TryGetComponent<T2>(out var second))
-                    matches.Add((entity, entity.GetComponent<T1>(), second));
+                if (entity.TryPeek<T2>(out var second) && entity.TryPeek<T1>(out var first))
+                    matches.Add((entity, first, second));
             }
         }
 
@@ -398,7 +401,7 @@ namespace GameEngine.Core
                 CCamera? activeCamera = null;
                 foreach (var entity in cameras.Entities)
                 {
-                    if (!entity.TryGetComponent<CCamera>(out var cam))
+                    if (!entity.TryPeek<CCamera>(out var cam))
                         continue;
 
                     // Match the legacy renderer: the entity tagged "camera" wins. Any other
@@ -419,22 +422,22 @@ namespace GameEngine.Core
 
             foreach (var entity in entities)
             {
-                if (!entity.TryGetComponent<CTransform>(out var transform))
+                if (!entity.TryPeek<CTransform>(out var transform))
                     continue;
 
                 if (transform.Layer != 0)
                     anyNonDefaultLayer = true;
 
                 RenderSnapshot.AnimationData? animData = null;
-                if (entity.TryGetComponent<CAnimation>(out var anim))
+                if (entity.TryPeek<CAnimation>(out var anim))
                     animData = new RenderSnapshot.AnimationData(anim);
 
                 RenderSnapshot.TextData? textData = null;
-                if (entity.TryGetComponent<CText>(out var text))
+                if (entity.TryPeek<CText>(out var text))
                     textData = new RenderSnapshot.TextData(text);
 
                 RenderSnapshot.BoundingBoxData? bboxData = null;
-                if (entity.TryGetComponent<CBoundingBox>(out var bbox))
+                if (entity.TryPeek<CBoundingBox>(out var bbox))
                     bboxData = new RenderSnapshot.BoundingBoxData(bbox);
 
                 buffer.Add(new RenderSnapshot.Entry(
