@@ -90,7 +90,8 @@ battery in Low Power Mode**, so these should be conservative.
   and 3.2 to 3.5 million triangles submitted.
 - Without MSAA, the 1080p chase view takes 8.1 ms.
 - Sharing the frame with Skia and drawing the 2D scene on top: 17.89 ms a frame in total at 2560x1664
-  (median of three-frame averages, 95th percentile 19.92 ms).
+  (median of three-frame averages, 95th percentile 19.92 ms). That misses 60 fps at this size in Low
+  Power Mode, so a real view needs a render-scale setting.
 - A NativeAOT build runs and its image is byte-identical to the normal build. iOS requires
   ahead-of-time compilation, so this matters, but it was tested on macOS only.
 
