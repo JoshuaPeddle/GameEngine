@@ -346,6 +346,7 @@ namespace GameEngine.Editor.Controls
                 renderSystem.DrawEntitiesToCanvas(canvas, snapshot,
                     new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
                 DrawHighlights(canvas, renderSystem, snapshot);
+                _engine.ReleaseRenderSnapshot();
 
                 // Resume updates after first visible frame of a new scene
                 _engine.NotifyFirstPresent();

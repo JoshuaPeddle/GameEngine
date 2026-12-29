@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using GameEngine.Core.Components;
+using System.Diagnostics.CodeAnalysis;
 
 namespace GameEngine.Core
 {
@@ -18,8 +19,14 @@ namespace GameEngine.Core
 
         public bool Active { get; set; } = true;
 
+        /// <summary>
+        /// Removes the entity at the end of this frame, for good: setting Active back to true
+        /// afterwards does not return it to the world.
+        /// </summary>
+        public void Destroy() => Active = false;
+
         private string tag;
-        private readonly Dictionary<Type, Component> components = [];
+        private readonly ComponentMap components = new();
         private readonly EntityManager entityManager;
 
         internal EntityState State { get; set; } = EntityState.Pending;
@@ -41,14 +48,15 @@ namespace GameEngine.Core
                 if (tag == value)
                     return;
 
+                var previous = tag;
                 tag = value;
-                entityManager.TagChanged(this);
+                entityManager.TagChanged(this, previous);
             }
         }
 
         public IReadOnlyDictionary<Type, Component> Components => components;
 
-        internal IEnumerable<Type> ComponentTypes => components.Keys;
+        internal ReadOnlySpan<KeyValuePair<Type, Component>> ComponentEntries => components.Entries;
 
         public EntitySnapshot Capture() =>
             new(Id, Tag, Active, components.Keys.Select(t => t.Name).OrderBy(n => n).ToArray());
@@ -68,50 +76,57 @@ namespace GameEngine.Core
             return (T)Set(typeof(T), component);
         }
 
+        /// <summary>Adds a component and returns the entity, so one can be built in one expression.</summary>
+        public Entity With(Component component)
+        {
+            AddComponent(component);
+            return this;
+        }
+
+        public Entity With<T>() where T : Component, new()
+        {
+            AddComponent<T>();
+            return this;
+        }
+
+        /// <summary>
+        /// The middle of the bounding box, or the position of an entity without one: the point
+        /// its sprite is drawn around.
+        /// </summary>
+        public Vec2 Center => SpriteGeometry.Center(
+            GetComponent<CTransform>().Position, TryGetComponent<CBoundingBox>()?.Size);
+
         private Component Set(Type componentType, Component component)
         {
-            components[componentType] = component;
+            components.Set(componentType, component);
             entityManager.ComponentAdded(componentType, this);
             return component;
         }
 
         public bool HasComponent<T>() where T : Component
         {
-            return components.ContainsKey(typeof(T));
+            return components.Find(typeof(T)) != null;
         }
 
         public bool TryGetComponent<T>([NotNullWhen(true)] out T? component) where T : Component
         {
-            if (components.TryGetValue(typeof(T), out var comp))
-            {
-                component = (T)comp;
-                return true;
-            }
-            component = default;
-            return false;
+            component = (T?)components.Find(typeof(T));
+            return component != null;
         }
 
         public T GetComponent<T>() where T : Component
         {
-            if (components.TryGetValue(typeof(T), out var comp))
-            {
-                return (T)comp;
-            }
-            throw new ComponentNotFoundException<T>(this);
+            return (T?)components.Find(typeof(T)) ?? throw new ComponentNotFoundException<T>(this);
         }
 
         public T? TryGetComponent<T>() where T : Component
         {
-            if (components.TryGetValue(typeof(T), out var comp))
-            {
-                return (T)comp;
-            }
-            return default;
+            return (T?)components.Find(typeof(T));
         }
 
         public void RemoveComponent<T>() where T : Component
         {
-            if (components.Remove(typeof(T), out _))
+            if (components.Remove(typeof(T)))
             {
                 entityManager.ComponentRemoved(typeof(T), this);
             }
@@ -121,7 +136,7 @@ namespace GameEngine.Core
         {
             ArgumentNullException.ThrowIfNull(component);
 
-            if (components.Remove(component.GetType(), out _))
+            if (components.Remove(component.GetType()))
             {
                 entityManager.ComponentRemoved(component.GetType(), this);
             }

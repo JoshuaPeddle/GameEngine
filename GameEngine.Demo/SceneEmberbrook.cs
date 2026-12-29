@@ -60,7 +60,7 @@ public sealed partial class SceneEmberbrook : Scene
         audio = audioPlayer;
         World.Crafted += () => PlayCue("Craft");
         entities = entityManager;
-        assets = new Assets("assets.json", AssetSource);
+        assets = LoadAssets();
         Sprite("emberBackdrop", "panel", new Vec2(640, 400), new Vec2(1280, 800), -100);
         BuildMap();
         player = Sprite("emberPlayer", "player", Position(World.Player), new Vec2(40, 40), 20);

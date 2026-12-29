@@ -1,18 +1,15 @@
 Keys: A to Z, Space, Up, Down, Left, Right. There is no Escape, Enter or number key.
 
-Bind keys to named actions in Initialize; several keys can share one:
-  input.AddAction(GeKeys.Space, "Jump");
+In Initialize:
+  input.MapDirections(player);                          WASD, arrows and swipes drive the entity's CInput
+  input.OnPressed(GeKeys.Space, Jump);                  once per press
+  input.MapKeys("Fire", GeKeys.F, GeKeys.Space);        several keys, one action
+  input.OnPressed("Fire", Shoot);
+  input.BindAction("Fire", held => charging = held);    every tick, with whether it is held
 
-React to an action:
-  input.BindAction("Jump", held => { ... });            called every tick with whether it is held
-  input.ActionMapper.MapActionToComponent<CInput>("Left", player, (c, held) => c.Left = held);
-  input.IsActionActive("Jump")                           ask at any time
+A key belongs to one action: MapKeys throws when it is already taken, and OnPressed throws on an action nobody mapped. So a game that maps W with MapDirections cannot also use OnPressed(GeKeys.W, ...); use OnPressed("Up", ...).
 
-BindAction runs on every tick, also with false. To act once per press, remember the last value:
-  var wasHeld = false;
-  input.BindAction("Jump", held => { if (held && !wasHeld) Jump(); wasHeld = held; });
-
-A CInput with a CMovement accelerates the entity in the held directions and slows it down when nothing is held.
+Ask at any time with input.IsActionActive("Fire"). A CInput with a CMovement accelerates the entity in the held directions and slows it down when nothing is held.
 
 Touch and mouse, in virtual pixels:
   input.BindPointerAction(Pointer.PointerEventType.Press, p => { ... p.Position.X ... });

@@ -147,6 +147,9 @@ namespace GameEngine.Core.Components
     {
         // Only offers a name that is a plausible typo of what was written; a wrong guess is
         // worse than none when the reader is an agent that will act on it.
+        public static string Hint(string written, IEnumerable<string> candidates) =>
+            Closest(written, candidates) is { } suggestion ? $" Did you mean '{suggestion}'?" : string.Empty;
+
         public static string? Closest(string written, IEnumerable<string> candidates)
         {
             string? best = null;

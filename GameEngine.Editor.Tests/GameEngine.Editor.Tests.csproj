@@ -30,6 +30,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Editor\GameEngine.Editor.csproj" />
+    <!-- SceneProjectCompilerTests opens this project, so it has to be restored; nothing links to it. -->
+    <ProjectReference Include="..\GameEngine.Demo\GameEngine.Demo.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="NUnit.Framework" />
