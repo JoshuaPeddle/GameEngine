@@ -43,6 +43,10 @@ public static class ReleaseCheck
             findings.Add(new ReleaseFinding(mobile ? FindingKind.Blocker : FindingKind.Warning, "The game still has the template's icon.",
                 "Give project_configure an icon: a square picture in the project, 1024 pixels if possible."));
 
+        if (!project.Files.Files(project.Game.Folder).Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && File.ReadAllText(file).Contains("DrawFps")))
+            findings.Add(new ReleaseFinding(FindingKind.Warning, "The game shows an FPS counter.",
+                "Set Engine!.RenderOptions.DrawFps = false in the first scene's Initialize."));
+
         AddSoundFindings(project, platforms, findings);
 
         foreach (var platform in platforms)

@@ -28,6 +28,7 @@ public class PaddleScene : Scene
     {
         assets ??= new Assets(AssetManifest.DefaultFileName, AssetSource);
         reset = resetScene;
+        Engine!.RenderOptions.DrawFps = false;
         Points = 0;
         var random = new Random(Seed);
 
@@ -66,6 +67,7 @@ public class PaddleScene : Scene
 Things that surprise people:
 - Units are virtual pixels from the top left, y down, and seconds. The engine scales the scene to any window.
 - The background is white and text is black unless something else is drawn. For a coloured background, give a large entity a low Layer, or set Engine!.RenderOptions.Effects in Initialize (see 'effects').
+- An FPS counter is drawn until the scene turns it off: Engine!.RenderOptions.DrawFps = false in Initialize.
 - Velocity only moves an entity that has a CMovement. MaxSpeed caps the total speed; a body with no CInput keeps its velocity.
 - A CTransform position is the top left of the CBoundingBox, or the centre of the sprite when there is no box. A sprite is drawn at its own size, centred on the box; GetAnimation(name, size) scales it.
 - Text needs a CTransform; it is centred on the position horizontally, and the position is its baseline.

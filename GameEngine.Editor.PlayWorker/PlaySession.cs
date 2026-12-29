@@ -47,7 +47,6 @@ internal sealed class PlaySession
         AudioBackends.Factory = () => sounds;
 
         var engine = new Engine(audioEnabled: true, assetSource: new FileAssetSource(folder));
-        engine.RenderOptions.DrawFps = false;
         engine.RenderOptions.DrawBoundingBoxes = false;
         engine.SizeChanged(scene.VirtualWidth, scene.VirtualHeight);
         engine.ChangeScene(scene);
