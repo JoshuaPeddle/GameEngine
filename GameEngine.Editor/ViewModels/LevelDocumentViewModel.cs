@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using GameEngine.Core;
 using GameEngine.Core.Components;
 using GameEngine.Core.Utils;
+using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -101,6 +102,8 @@ namespace GameEngine.Editor.ViewModels
         // inspector is as undoable as adding an entity.
         private void Watch(LevelEntityViewModel entity)
         {
+            entity.Renamed -= OnEntityRenamed;
+            entity.Renamed += OnEntityRenamed;
             foreach (var component in entity.Components)
                 Watch(component);
 
@@ -109,6 +112,13 @@ namespace GameEngine.Editor.ViewModels
                 foreach (var added in args.NewItems?.Cast<LevelComponentViewModel>() ?? [])
                     Watch(added);
             };
+        }
+
+        // Typed straight into the list, so it is as unsaved, and as undoable, as any other edit.
+        private void OnEntityRenamed(LevelEntityViewModel entity, string before)
+        {
+            if (!History.IsReplaying)
+                History.Do(new RenameEntityEdit(entity, before, entity.Tag));
         }
 
         private void Watch(LevelComponentViewModel component)
@@ -417,6 +427,9 @@ namespace GameEngine.Editor.ViewModels
             return LevelFilePath == path;
         }
 
+        /// <summary>Keeps everyone else from writing the project's files while a level is saved.</summary>
+        public Func<IDisposable>? LockFiles { get; set; }
+
         /// <summary>Raised after the level was written, with its path.</summary>
         public event Action<string>? Saved;
 
@@ -424,6 +437,26 @@ namespace GameEngine.Editor.ViewModels
         // complete, validated candidate has been written, so a rejected save costs the author
         // neither their file nor their unsaved edits.
         private void SaveLevelFile()
+        {
+            if (_levelFile == null || LevelFilePath == null) return;
+
+            IDisposable? held = null;
+            try
+            {
+                held = LockFiles?.Invoke();
+                SaveLevelFileWhileLocked();
+            }
+            catch (OperationException problem)
+            {
+                _status.Message = $"Level not saved: {problem.Message}";
+            }
+            finally
+            {
+                held?.Dispose();
+            }
+        }
+
+        private void SaveLevelFileWhileLocked()
         {
             if (_levelFile == null || LevelFilePath == null) return;
 
@@ -607,8 +640,8 @@ namespace GameEngine.Editor.ViewModels
 
         public void RenameSelectedEntity(string tag)
         {
-            if (SelectedLevelEntity == null || SelectedLevelEntity.Tag == tag) return;
-            History.Do(new RenameEntityEdit(SelectedLevelEntity, SelectedLevelEntity.Tag, tag));
+            if (SelectedLevelEntity != null)
+                SelectedLevelEntity.Tag = tag;
         }
     }
 }

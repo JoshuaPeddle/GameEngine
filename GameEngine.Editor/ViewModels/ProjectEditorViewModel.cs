@@ -1,7 +1,9 @@
-﻿using GameEngine.Editor.Operations.Projects;
+﻿using GameEngine.Editor.Operations;
+using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Services;
 using ReactiveUI;
 using System.Collections.ObjectModel;
+using System;
 using System.IO;
 using Unit = ReactiveUI.Primitives.RxVoid;
 using System.Threading.Tasks;
@@ -153,22 +155,37 @@ namespace GameEngine.Editor.ViewModels
 
         public async Task SaveProject()
         {
-            // The lists here were read when the project was opened. Writing them over a manifest
-            // that has changed since would silently drop whatever was added to it.
-            if (_parentViewModel.AssetsChangedOnDisk())
+            if (Path.GetDirectoryName(ProjectFolderPath) is not { Length: > 0 } projectFolder)
+                return;
+
+            // Checked here as well as while watching, because the file may have changed since.
+            await _parentViewModel.CheckAssetsAsync();
+            if (_parentViewModel.AssetsChangedOutside || _parentViewModel.AssetsChangedOnDisk())
             {
-                await _parentViewModel.ReloadAssetsAsync(Path.GetDirectoryName(ProjectFolderPath)!);
-                NewProjectStatus = "The assets were changed outside the editor, so they were read again. Repeat your change and save.";
+                NewProjectStatus = _parentViewModel.AssetsProblem
+                    ?? "Not saved: the assets were changed outside the editor. Take that version, or keep yours and save again.";
                 return;
             }
 
-            var assetCollection = new AssetCollection([.. _parentViewModel.SharedTextures], [.. _parentViewModel.SharedAnimations], [.. _parentViewModel.SharedSounds]);
-            var projectFolder = Path.GetDirectoryName(ProjectFolderPath);
-            if (projectFolder != null)
-                await AssetFileWriter.WriteAssetFilesAsync(projectFolder, assetCollection);
+            try
+            {
+                using (_parentViewModel.Live.LockFiles())
+                {
+                    if (_parentViewModel.AssetsChangedOnDisk())
+                        throw new OperationException("the assets were changed outside the editor just now.");
 
-            _parentViewModel.RememberAssets(projectFolder);
-            NewProjectStatus = "Project saved.";
+                    await AssetFileWriter.WriteAssetFilesAsync(projectFolder, new AssetCollection(
+                        [.. _parentViewModel.SharedTextures], [.. _parentViewModel.SharedAnimations], [.. _parentViewModel.SharedSounds]));
+                }
+
+                // Writing releases the pictures that were on show, so they are read again.
+                await _parentViewModel.ReloadAssetsAsync(projectFolder);
+                NewProjectStatus = "Project saved.";
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationException)
+            {
+                NewProjectStatus = $"Not saved: {problem.Message}";
+            }
         }
     }
 }

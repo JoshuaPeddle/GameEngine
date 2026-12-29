@@ -1,10 +1,14 @@
-﻿using AvaloniaEdit.Utils;
-using GameEngine.Editor.Models;
+﻿using GameEngine.Editor.Models;
 using GameEngine.Editor.Services;
 using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Linq;
 using System.Threading.Tasks;
+using Unit = ReactiveUI.Primitives.RxVoid;
 
 namespace GameEngine.Editor.ViewModels
 {
@@ -27,6 +31,10 @@ namespace GameEngine.Editor.ViewModels
 
         public AssetEditorViewModel(IFilePickerService filePickerService)
         {
+            TakeTheirAssetsCommand = ReactiveCommand.CreateFromTask(() => TryReloadAssetsAsync(evenIfUnsaved: true));
+            KeepMyAssetsCommand = ReactiveCommand.CreateFromTask(KeepMyAssetsAsync);
+            WatchForUnsavedAssets();
+
             var recent = new RecentProjectsService();
             ProjectEditor = new ProjectEditorViewModel(filePickerService, this, recent);
             TextureEditor = new TextureEditorViewModel(filePickerService, this);
@@ -37,6 +45,10 @@ namespace GameEngine.Editor.ViewModels
 
         public AssetEditorViewModel()
         {
+            TakeTheirAssetsCommand = ReactiveCommand.CreateFromTask(() => TryReloadAssetsAsync(evenIfUnsaved: true));
+            KeepMyAssetsCommand = ReactiveCommand.CreateFromTask(KeepMyAssetsAsync);
+            WatchForUnsavedAssets();
+
             var recent = new RecentProjectsService();
             ProjectEditor = new ProjectEditorViewModel();
             TextureEditor = new TextureEditorViewModel();
@@ -61,16 +73,128 @@ namespace GameEngine.Editor.ViewModels
             set => this.RaiseAndSetIfChanged(ref _selectedTab, value);
         }
 
-        public async Task ReloadAssetsAsync(string projectFolder)
+        private bool _loadingAssets;
+        private AssetCollection _savedAssets = new([], [], []);
+
+        /// <summary>There are textures, animations or sounds here that have not been saved.</summary>
+        public bool HasUnsavedAssets { get; private set; }
+
+        private bool _assetsChangedOutside;
+
+        /// <summary>Someone else changed the assets while there are unsaved ones here.</summary>
+        public bool AssetsChangedOutside
         {
-            RememberAssets(projectFolder);
-            LoadAssetCollection(await AssetFileLoader.LoadAssetCollectionAsync(projectFolder));
+            get => _assetsChangedOutside;
+            private set => this.RaiseAndSetIfChanged(ref _assetsChangedOutside, value);
         }
 
-        public void RememberAssets(string? projectFolder)
+        private string? _assetsProblem;
+
+        /// <summary>Why the assets on disk cannot be shown, while they cannot.</summary>
+        public string? AssetsProblem
+        {
+            get => _assetsProblem;
+            private set => this.RaiseAndSetIfChanged(ref _assetsProblem, value);
+        }
+
+        /// <summary>Drops the unsaved assets here and shows the ones on disk.</summary>
+        public ReactiveCommand<Unit, Unit> TakeTheirAssetsCommand { get; }
+
+        /// <summary>Keeps the unsaved assets here, beside whatever was added meanwhile.</summary>
+        public ReactiveCommand<Unit, Unit> KeepMyAssetsCommand { get; }
+
+        private void WatchForUnsavedAssets()
+        {
+            void Changed(object? sender, NotifyCollectionChangedEventArgs e) => HasUnsavedAssets |= !_loadingAssets;
+            SharedTextures.CollectionChanged += Changed;
+            SharedAnimations.CollectionChanged += Changed;
+            SharedSounds.CollectionChanged += Changed;
+        }
+
+        public Task ReloadAssetsAsync(string projectFolder) => ReloadAssetsAsync(projectFolder, evenIfUnsaved: true);
+
+        private async Task ReloadAssetsAsync(string projectFolder, bool evenIfUnsaved)
         {
             _assetsFolder = projectFolder;
-            _assetsRevision = ManifestRevision();
+            var revision = ManifestRevision();
+            var assets = await AssetFileLoader.LoadAssetCollectionAsync(projectFolder);
+
+            // Something may have been added here while the pictures were being read.
+            if (HasUnsavedAssets && !evenIfUnsaved)
+            {
+                AssetsChangedOutside = true;
+                return;
+            }
+
+            // Only now that they could be read: what is remembered here is what saving may replace.
+            _assetsRevision = revision;
+            LoadAssetCollection(assets);
+        }
+
+        /// <summary>
+        /// Shows a change someone else made to the assets. Unsaved ones are never replaced: the
+        /// person is told and decides, as with levels and code.
+        /// </summary>
+        public async Task CheckAssetsAsync()
+        {
+            if (_checkingAssets || AssetsChangedOutside || !AssetsChangedOnDisk())
+                return;
+
+            if (HasUnsavedAssets)
+                AssetsChangedOutside = true;
+            else
+                await TryReloadAssetsAsync(evenIfUnsaved: false);
+        }
+
+        private bool _checkingAssets;
+
+        private async Task TryReloadAssetsAsync(bool evenIfUnsaved)
+        {
+            _checkingAssets = true;
+            try
+            {
+                await ReloadAssetsAsync(_assetsFolder!, evenIfUnsaved);
+                AssetsProblem = null;
+            }
+            catch (Exception problem)
+            {
+                AssetsProblem = $"The assets were changed outside the editor and cannot be shown: {problem.Message}";
+            }
+            finally
+            {
+                _checkingAssets = false;
+            }
+        }
+
+        private async Task KeepMyAssetsAsync()
+        {
+            AssetCollection theirs;
+            var revision = ManifestRevision();
+            try
+            {
+                theirs = await AssetFileLoader.LoadAssetCollectionAsync(_assetsFolder!);
+            }
+            catch (Exception problem)
+            {
+                AssetsProblem = $"The assets on disk cannot be read, so they cannot be kept beside yours: {problem.Message}";
+                return;
+            }
+
+            // What was not there when these lists were last saved is new on their side. Where
+            // both sides have a name, the one here is what the person asked to keep.
+            AddNew(SharedTextures, theirs.Textures, _savedAssets.Textures, texture => texture.Name);
+            AddNew(SharedAnimations, theirs.Animations, _savedAssets.Animations, animation => animation.Name);
+            AddNew(SharedSounds, theirs.Sounds, _savedAssets.Sounds, sound => sound.Name);
+            _assetsRevision = revision;
+            AssetsChangedOutside = false;
+            AssetsProblem = null;
+        }
+
+        private static void AddNew<T>(ObservableCollection<T> mine, List<T> theirs, List<T> saved, Func<T, string> name)
+        {
+            var known = mine.Concat(saved).Select(name).ToHashSet();
+            foreach (var item in theirs.Where(item => !known.Contains(name(item))))
+                mine.Add(item);
         }
 
         public bool AssetsChangedOnDisk() => _assetsFolder != null && ManifestRevision() != _assetsRevision;
@@ -78,14 +202,46 @@ namespace GameEngine.Editor.ViewModels
         private string? ManifestRevision() =>
             _assetsFolder != null && AssetFileLoader.ManifestPath(_assetsFolder) is { } path ? ChangeJournal.RevisionOf(path) : null;
 
-        public void LoadAssetCollection(AssetCollection assetColleciton)
+        public void LoadAssetCollection(AssetCollection assets)
         {
-            SharedTextures.Clear();
-            SharedTextures.AddRange(assetColleciton.Textures);
-            SharedAnimations.Clear();
-            SharedAnimations.AddRange(assetColleciton.Animations);
-            SharedSounds.Clear();
-            SharedSounds.AddRange(assetColleciton.Sounds);
+            _loadingAssets = true;
+            try
+            {
+                Show(SharedTextures, assets.Textures, (a, b) => a.Name == b.Name && a.Path == b.Path && a.Written == b.Written);
+                Show(SharedAnimations, assets.Animations, (a, b) =>
+                    a.Name == b.Name && a.Texture.Name == b.Texture.Name && a.FrameCount == b.FrameCount && a.Delay == b.Delay
+                    && a.Texture.Written == b.Texture.Written);
+                Show(SharedSounds, assets.Sounds, (a, b) => a.Name == b.Name && a.Path == b.Path);
+            }
+            finally
+            {
+                _loadingAssets = false;
+            }
+
+            _savedAssets = new AssetCollection([.. SharedTextures], [.. SharedAnimations], [.. SharedSounds]);
+            HasUnsavedAssets = false;
+            AssetsChangedOutside = false;
+        }
+
+        // What stays the same stays the same object, or whatever is selected in a list is
+        // deselected each time an agent adds something else to it.
+        private static void Show<T>(ObservableCollection<T> shown, List<T> wanted, Func<T, T, bool> same)
+        {
+            var result = wanted.Select(item => shown.FirstOrDefault(old => same(old, item)) ?? item).ToList();
+            for (var index = shown.Count - 1; index >= 0; index--)
+            {
+                if (!result.Contains(shown[index]))
+                    shown.RemoveAt(index);
+            }
+
+            for (var index = 0; index < result.Count; index++)
+            {
+                if (index < shown.Count && ReferenceEquals(shown[index], result[index]))
+                    continue;
+
+                shown.Remove(result[index]);
+                shown.Insert(index, result[index]);
+            }
         }
 
         public ObservableCollection<Texture> SharedTextures { get; } = [];

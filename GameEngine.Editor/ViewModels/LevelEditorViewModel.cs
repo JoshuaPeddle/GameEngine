@@ -13,7 +13,7 @@ namespace GameEngine.Editor.ViewModels
 {
     public class LevelEditorViewModel : ViewModelBase
     {
-        public AssetEditorViewModel AssetEditorViewModel;
+        public AssetEditorViewModel AssetEditorViewModel { get; }
 
         public LevelEditorViewModel(AssetEditorViewModel assetEditorViewModel)
         {
