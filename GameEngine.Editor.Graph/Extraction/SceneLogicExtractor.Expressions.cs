@@ -125,9 +125,9 @@ public sealed partial class SceneLogicExtractor
             foreach (var value in created.Initializer?.Expressions ?? [])
                 Evaluate(value is AssignmentExpressionSyntax set ? set.Right : value, null, Place.Value, scope, steps);
             var constructor = code.Symbol(created) as IMethodSymbol;
-            if (constructor == null || !code.IsOwn(constructor)) { if (effects.HasEffects(created)) AsCode(whole ?? created, sites.Get(whole ?? created, whole == null ? Place.Value : place, scope), steps); }
-            else if (CodeModel.BodyOf(constructor) != null && effects.HasEffects(created)) steps.Add(new ActionStep(StepKind.Call, "Make a " + Words.Lower(constructor.ContainingType.Name), Span(created), sites.Get(created, Place.Value, scope), MethodNode(constructor, null)));
-            HandedOver(created.ArgumentList, constructor, Words.Lower(created is ObjectCreationExpressionSyntax o ? o.Type.ToString() : "it"), scope, steps, []);
+            if (constructor == null || !code.IsOwn(constructor)) { if (effects.CreatingDoesMore(created)) AsCode(whole ?? created, sites.Get(whole ?? created, whole == null ? Place.Value : place, scope), steps); }
+            else if (CodeModel.BodyOf(constructor) != null && effects.CreatingDoesMore(created)) steps.Add(new ActionStep(StepKind.Call, "Make a " + Words.Lower(constructor.ContainingType.Name), Span(created), sites.Get(created, Place.Value, scope), MethodNode(constructor, null)));
+            HandedOver(created.ArgumentList, constructor, Words.Lower(created is ObjectCreationExpressionSyntax o ? o.Type.ToString() : "it"), scope, steps);
         }
     }
 
@@ -334,11 +334,11 @@ public sealed partial class SceneLogicExtractor
             case KnownCall.Mutation when EffectIndex.Mutated(call, method) is { } changed:
                 if (effects.IsBeingBuilt(changed)) { if (whole != null) Detail(node, Site(), steps); return; }
                 Change(changed);
-                HandedOver(call.ArgumentList, method, "", scope, steps, []);
+                HandedOver(call.ArgumentList, method, "", scope, steps);
                 return;
             case KnownCall.Pure or KnownCall.Wiring:
                 int before = steps.Count;
-                HandedOver(call.ArgumentList, method, method.Name == "ForEach" ? "" : Name(method), scope, steps, []);
+                HandedOver(call.ArgumentList, method, method.Name == "ForEach" ? "" : Name(method), scope, steps);
                 if (whole != null && steps.Count == before) Detail(node, Site(), steps);
                 return;
         }
@@ -346,7 +346,7 @@ public sealed partial class SceneLogicExtractor
         else
         {
             AsCode(node, Site(), steps);
-            HandedOver(call.ArgumentList, method, Name(method), scope, steps, []);
+            HandedOver(call.ArgumentList, method, Name(method), scope, steps);
         }
 
         void Change(ExpressionSyntax list)
@@ -357,6 +357,9 @@ public sealed partial class SceneLogicExtractor
                 "Add" or "Enqueue" or "Push" or "AddLast" or "TryAdd" when call.ArgumentList.Arguments.Count == 1 => $"Add {item} to {name}",
                 "Remove" when call.ArgumentList.Arguments.Count == 1 => $"Take {item} out of {name}",
                 "Clear" => "Empty " + name,
+                "RemoveAll" when Binding.Argument(call, 0) is SimpleLambdaExpressionSyntax { ExpressionBody: { } match } test && code.Declared(test.Parameter) is { } each => $"Take out of {name} every one where {text.Condition(match, scope.Name(each, "it"))}",
+                "RemoveAt" when Binding.Argument(call, 0) is { } at && code.Constant(at) is 0 => "Take the first one out of " + name,
+                "RemoveAt" when Binding.Argument(call, 0) is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.SubtractExpression, Left: MemberAccessExpressionSyntax { Name.Identifier.Text: "Count" } counted, Right: var one } && code.Constant(one) is 1 && counted.Expression.ToString() == list.ToString() => "Take the last one out of " + name,
                 "Dequeue" or "Pop" or "TryDequeue" or "TryPop" => "Take the next one out of " + name,
                 _ => null
             };
@@ -396,7 +399,8 @@ public sealed partial class SceneLogicExtractor
     {
         foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
         if (handle != null) spawnNames[handle] = spawned.Tag;
-        steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn, (spawned.IsLabel ? "Put up text: " : "Spawn ") + spawned.Tag, Span(node), sites.Get(node, place, scope), Subject: spawned.Tag));
+        steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn, (spawned.IsLabel ? "Put up text: " : "Spawn ") + spawned.Tag, Span(node), sites.Get(node, place, scope),
+            code.Symbol(call) is IMethodSymbol helper && code.IsOwn(helper) && effects.KeepsWhatItSpawns(helper) ? MethodNode(helper, scope.Self) : null, spawned.Tag));
     }
 
     private SpawnedEntity? Spawn(InvocationExpressionSyntax call, Binding scope)
@@ -441,7 +445,7 @@ public sealed partial class SceneLogicExtractor
             steps.Add(new DecisionStep(who, targets.Select(t => new LogicBranch($"{who} is {Words.List(t.Types.Select(x => "a " + Words.Lower(x.Name)).ToList())}", false, new LogicBlock([Step(t.Method, -1)]), Span(node), -1)).ToList(), Span(node), site));
         }
         else if (node is StatementSyntax) Detail(node, site, steps);
-        HandedOver(call?.ArgumentList, method, Words.Lower(method.Name), scope, steps, []);
+        HandedOver(call?.ArgumentList, method, Words.Lower(method.Name), scope, steps);
 
         ActionStep Step(IMethodSymbol target, int at)
         {
@@ -457,8 +461,8 @@ public sealed partial class SceneLogicExtractor
         var given = Binding.Match(method, call.ArgumentList)
             .Where(a => !IsPlumbing(a.Parameter.Type) && a.Parameter.Type.TypeKind != TypeKind.Delegate
                 && a.Expression is not (DeclarationExpressionSyntax or AnonymousFunctionExpressionSyntax) && !TimerIndex.IsDelta(a.Expression))
-            .Select(a => a.Expression.IsKind(SyntaxKind.TrueLiteralExpression) ? Words.Lower(a.Parameter.Name)
-                : a.Expression.IsKind(SyntaxKind.FalseLiteralExpression) ? "not " + Words.Lower(a.Parameter.Name)
+            .Select(a => a.Expression.IsKind(SyntaxKind.TrueLiteralExpression) ? Words.Lower(a.Parameter.Name) + ": yes"
+                : a.Expression.IsKind(SyntaxKind.FalseLiteralExpression) ? Words.Lower(a.Parameter.Name) + ": no"
                 : a.Parameter.Type.SpecialType == SpecialType.System_String && text.Describe(a.Expression, scope).Trim('"') is { Length: > 28 } sentence ? $"\"{Words.Clip(sentence, 28)}\""
                 : text.Describe(a.Expression, scope))
             .Where(t => t.Length > 0).ToList();
@@ -499,12 +503,12 @@ public sealed partial class SceneLogicExtractor
     }
 
     // Lambdas and method names passed along run at a time this code does not decide.
-    private void HandedOver(ArgumentListSyntax? arguments, IMethodSymbol? method, string who, Binding scope, StepList steps, IReadOnlyCollection<ExpressionSyntax> taken)
+    private void HandedOver(ArgumentListSyntax? arguments, IMethodSymbol? method, string who, Binding scope, StepList steps)
     {
         foreach (var argument in arguments?.Arguments ?? [])
         {
             var value = CodeModel.Strip(argument.Expression);
-            if (taken.Contains(value)) continue;
+            if (onButtons.Contains(value)) continue;
             if (value is AnonymousFunctionExpressionSyntax lambda)
             {
                 if (!effects.HasEffects(lambda.Body)) continue;

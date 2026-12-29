@@ -65,7 +65,8 @@ wires and arithmetic nodes, writes conditions as short phrases, and lays itself 
 ## What the prototype shows
 
 **Overview.** Stages at the top, triggers on the left, behaviours to the right. Each card lists
-rules such as "if hull ≤ 0: phase becomes Defeat".
+rules such as "if hull ≤ 0: phase becomes Defeat". Rows that depend on a condition sit in a
+bracket under it.
 
 ![Void Siege after a scripted run](logic-graph/void-siege-played.png)
 
@@ -79,51 +80,66 @@ the source file they live in, and each line opens.
 ![Emberbrook overview](logic-graph/emberbrook-overview.png)
 
 **Live.** Play runs the scene beside the graph. A step flashes when its code runs, settles to a
-faint glow if it runs every frame, and shows its run count or "never". The current stage is
-outlined. This works by compiling a copy of the code with counters added; no file on disk and no
-engine code changes.
+faint glow if it runs every frame, and shows its count: "×12" ran twelve times, "not yet" has not
+run in this run, and "?" cannot be counted. A count covers every caller of that line. The current
+stage is outlined.
 
-### How it reads code
+## Three rules that keep it honest
 
-1. Find `Initialize`, `Update`, and every callback bound to a key, pointer, on-screen button or
-   C# event. Scenes wrap binding in helpers such as `Bind(input, GeKeys.Space, "Dash", () => ...)`,
-   so arguments are followed from the call site into the helper.
-2. Turn each statement into a step: state change, movement, timer, spawn, removal, sound, message,
-   scene change or call. An early `return` becomes "only if". Tag tests in either order become
-   "ball hits wall". A field reduced by the frame time is a timer, so `fireTimer <= 0` reads
-   "fire timer has run out".
-3. Find stages: an enum or a set of constants that the code both assigns and tests. Follow every
-   trigger through the calls, tracking which stages are still possible, to get the transitions.
-4. Keep what is not recognised as a "code detail". Headers count them ("Not shown: 4 code details")
-   and a checkbox shows them, so the graph never hides something silently.
+An independent review of the first version found that it said untrue things about ordinary C#: it
+flattened an `if` and its `else` into one list, showed a base method where an override runs, and
+let code after a nested `return` look unconditional. A person trusts a picture, so a wrong one is
+worse than none. The reader was rebuilt on three rules:
+
+1. **Keep the shape of the code.** Every `if`, `else`, loop, `switch`, `try`, `catch` and `finally`
+   stays where it is. If a statement can leave early at any depth, what follows gets "only if it
+   did not stop above". The right side of `&&`, one arm of `?:` and a call behind `?.` each sit
+   under the condition that decides them.
+2. **Show what is really called.** A virtual call shows the scene's own override. When several
+   types could be meant, each is listed. Code handed to something else, such as `Task.Run`, is
+   marked as running later.
+3. **Say so when unsure.** Only calls on a known list are put into words. Anything else appears
+   as written, marked AS CODE. A stage set from a value that cannot be followed puts "This map
+   may be missing moves" beside the map. Bookkeeping is hidden but counted ("Not shown: 4 code details").
+
+Two facts about the engine matter here. A normal key binding runs every frame, so it reads "W,
+checked every frame" or "While W is down". A one-shot binding runs on press and again on release,
+so it reads "A pressed", "A let go" or both, depending on what the handler tests.
+
+### How it is checked
+
+- **Truth tests.** One per C# construct, comparing everything the graph says with the expected outline.
+- **A second count.** Every demo scene is played twice with the same input. One run is counted by the
+  tracer and the other by an unrelated text edit of the source. Every step's count must match.
+  Emberbrook alone compares about 1,400 steps.
+- **Nothing dropped.** Each change to a field or property, and each call that returns nothing, must
+  belong to a step. The test finds them from syntax, without asking the reader.
+- **Half-typed code.** Scenes cut off at 40 points must still give a graph.
+- **Same game.** Traced Void Siege ends in the same state as untraced, and every phase change seen
+  in play is on its map.
 
 ### Staying readable and stable
 
-- **Grouping:** by trigger, then behaviour, then source file. Keys and buttons that do one thing
-  share a table.
+- **Grouping:** by trigger, then behaviour, then source file. Keys and buttons that do one thing share a table.
 - **Collapsing:** calls stay closed on large scenes. Looks (text, animation, scale) are off by default.
 - **Level of detail:** far out, cards show only a large title.
 - **Shared helpers:** a behaviour used in four or more places sits in its own column without wires.
 - **Stable layout:** a flow is laid out from the shape of the code, with no solver and no
   randomness. A new step moves only what follows it, and a test holds that.
 
-### Links to source
+### Playing never touches real saves
 
-Every step carries its file, line range and text. Clicking one shows the C# beside the graph and
-raises `LogicPanel.SourcePicked`, which an editor can use to move its caret.
+Play compiles a copy of the game with counters added. File paths in the game's code are sent to a
+temporary folder, which is deleted afterwards; the game may read its own content but writes to a
+copy. A game that uses the network, other programs, native code or another store is not played,
+and the panel says why.
 
-## Is it honest?
+### Reading while you type
 
-A wrong graph is worse than none, so the tests aim at that:
+Reading and compiling run off the UI thread, can be cancelled, and are done once per version of the
+code. While the code has errors, the panel keeps the last version without any and says so.
 
-- Every statement in every demo scene's reachable methods maps to a step or a counted detail.
-- Every step's line number contains its code.
-- Traced Void Siege ends in exactly the same state as untraced Void Siege after 400 frames.
-- Every phase change seen while playing Void Siege is on its graph.
-- Every demo scene except Emberbrook runs traced without a fault. Emberbrook saves to the
-  player's real save folder, so tests leave it out; it was traced by hand on its welcome screen.
-
-Could a person understand each game from its picture?
+## Could a person understand each game?
 
 - **Pong and Snake: yes.** Keys, collisions, scoring and restart read straight off the page.
 - **Void Siege and Void Salvage: yes for the rules, no for the feel.** Stages, damage, upgrades and
@@ -137,14 +153,19 @@ This is one agent's reading of the images. The real test is a person who has not
 
 - **Names decide the quality.** `Contact(a, b)` stays "a" and "b". Clear names in scene code now
   pay off twice, which is worth adding to the agent guidelines.
-- Vector and layout arithmetic is shortened, not explained.
-- Logic hidden in data (JSON levels), property getters or LINQ queries is shown thinly or not at all.
+- Vector and layout arithmetic is shortened, with an ellipsis, and not explained.
+- Shown as code, not in words: `goto`, bit operations, LINQ query syntax with effects, unusual
+  loops, pointer code and any call the reader does not know.
+- Not shown at all: logic in data files such as JSON levels, user-defined operators and
+  conversions that change something, and effects inside other projects or packages the game uses.
+- Conditions on an overview card show the last two, with an ellipsis when there are more. The step
+  view has them all.
+- "?" counts: calls behind a second `?.`, calls that return a reference or span, and code in one
+  helper that several keys share.
+- Two stage moves that share one line of code cannot be told apart while tracing, so neither lights.
 - Some stages stay numbers ("Stage 2"), because the code uses integers for quests.
-- Two transitions that share one line of code cannot be told apart while tracing, so neither lights.
-- Overview cards show the last two conditions and an ellipsis when there are more. The step view has them all.
-- Phrases are English and tuned to this engine's API. A new state machine or event helper in Core
-  would need a few lines here to be recognised. Until then it appears as ordinary calls.
-- Playing a scene has its normal side effects, including saves.
+- Phrases are English and tuned to this engine's API. The helpers proposed in pull request 106 are
+  on the known list but cannot be tested until they are merged.
 
 ## Graph libraries checked (December 2026)
 
@@ -156,32 +177,31 @@ This is one agent's reading of the images. The real test is a person who has not
 | [AvaloniaGraphControl](https://github.com/Oaz/AvaloniaGraphControl) 0.7.0 | MIT | Package targets Avalonia 11.3 | Wrong Avalonia version |
 | [MSAGL](https://github.com/microsoft/automatic-graph-layout) 1.1.6 | MIT | Last release tag 2022 | Layout only, and its positions can shift as a graph changes |
 
-All the licences suit a public repo and commercial games. None was added. The canvas is about 450
+All the licences suit a public repo and commercial games. None was added. The canvas is about 500
 lines on Skia, which is already a dependency. Drawing directly gives headless PNG export, level of
 detail and live highlights from the same code.
 
 ## Next step: a panel in the editor
 
-`LogicPanel` is a plain Avalonia `UserControl` with no window, so it can sit beside the preview.
-`GameEngine.Editor` was being changed in parallel, so nothing there was touched. The hookup:
+`LogicPanel` is a plain Avalonia `UserControl` with no window. The hookup in `GameEngine.Editor`:
 
-1. Reference `GameEngine.Editor.Graph` from `GameEngine.Editor` and place a `LogicPanel` in a tab
+1. Reference `GameEngine.Editor.Graph`, and place a `LogicPanel` with `ShowsSource = false` in a tab
    next to the code editor.
-2. Expose the live `Compilation` from `SceneProjectCompiler` and wrap it in a `LogicProject`, so the
-   graph updates on each recompile without opening the project twice.
-3. On `SourcePicked`, select the file and line in the code editor. When the caret moves, select the
-   matching step.
-4. Run the editor's own preview from the traced build, instead of the panel's second preview.
-5. Let the MCP server return `GraphPainter.ToBitmap` images and the step list, so an agent can show
-   its work and check that what it wrote reads the way it meant.
+2. Expose the live `Compilation` from `SceneProjectCompiler`. On each recompile, call
+   `panel.UpdateAsync(LogicProject.From(projectPath, compilation))`.
+3. On `SourcePicked`, select the file and line in the code editor. When the caret moves, call
+   `panel.ShowLine(file, line)`.
+4. Later: let the MCP server return `GraphPainter.ToBitmap` images and the step list, so an agent can
+   check that what it wrote reads the way it meant.
 
 ## Effort for a full version
 
-The prototype, its tests and this document took one agent session of roughly an hour. On that basis:
+The first version took one agent session of about an hour, and the rebuild after review about
+another hour and a half. On that basis:
 
 | Piece | Size |
 |---|---|
-| Editor panel, steps 1 to 4 above | One or two sessions |
+| Editor panel, steps 1 to 3 above | Under a session |
 | Compare two versions: colour steps an agent added, changed or removed | One session |
 | Search, "what changes this value?", keyboard navigation | One session |
 | Recognise new Core helpers, levels and more collision styles | One session, then small updates |

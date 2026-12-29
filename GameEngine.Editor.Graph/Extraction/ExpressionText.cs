@@ -91,7 +91,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             var inner = CodeModel.Strip(term);
             bool mixed = inner is BinaryExpressionSyntax b && b.Kind() != binary.Kind()
                 && (b.IsKind(SyntaxKind.LogicalAndExpression) || b.IsKind(SyntaxKind.LogicalOrExpression));
-            return mixed ? $"({text})" : text;
+            return mixed && (text.Contains(" or ", StringComparison.Ordinal) || text.Contains(" and ", StringComparison.Ordinal)) ? $"({text})" : text;
         });
         return string.Join(joinedByAnd ? " and " : " or ", texts.Distinct());
     }
@@ -311,6 +311,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case PrefixUnaryExpressionSyntax prefix:
                 return prefix.OperatorToken.Text is "++" or "--" ? Describe(prefix.Operand, scope) : prefix.OperatorToken.Text + Describe(prefix.Operand, scope);
             case PostfixUnaryExpressionSyntax postfix: return Describe(postfix.Operand, scope);
+            case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [var size] }] }: return "an empty list of " + Describe(size, scope);
             case ArrayCreationExpressionSyntax { Initializer: { } listed }: return $"{listed.Expressions.Count} listed values";
             case ImplicitArrayCreationExpressionSyntax { Initializer: var listed }: return $"{listed.Expressions.Count} listed values";
             case CollectionExpressionSyntax listed: return $"{listed.Elements.Count} listed values";
@@ -373,6 +374,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
     {
         if (symbol is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum }) return Words.Split(symbol.Name);
         if (symbol is INamedTypeSymbol) return Words.ComponentName(symbol.Name);
+        if (symbol is IParameterSymbol { Name: "value", ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.PropertySet } }) return "the new value";
         if (symbol is ILocalSymbol local)
         {
             if (EntityBehind(local, scope) is { } entity) return entity;

@@ -215,6 +215,8 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Say)) parts.Add("tells the player something");
         if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Code)) parts.Add("runs code shown as written");
         if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Call)) parts.Add("asks something else to act");
+        if (parts.Count == 0 && steps.Any(s => s.Kind == StepKind.Visual)) parts.Add("changes how things look");
+        if (body.Descendants().OfType<StopStep>().Any(s => s.Text == "Fail with an error") || body.Descendants().OfType<GuardStep>().Any(g => g.Otherwise == "it fails with an error")) parts.Add("can fail with an error");
         return parts.Count == 0 ? $"only bookkeeping ({steps.Count} {(steps.Count == 1 ? "step" : "steps")})" : string.Join("; ", parts);
     }
 

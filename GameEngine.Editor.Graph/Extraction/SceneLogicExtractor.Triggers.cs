@@ -16,6 +16,7 @@ public sealed partial class SceneLogicExtractor
     private readonly Dictionary<string, string> actionByKey = [];
     private readonly HashSet<SyntaxNode> bound = [];
     private readonly HashSet<SyntaxNode> handled = [];
+    private readonly HashSet<SyntaxNode> onButtons = [];
 
     private IEnumerable<(LogicEvent Event, EventEntry Entry)> Finish()
     {
@@ -47,8 +48,13 @@ public sealed partial class SceneLogicExtractor
         }
         bool runsNow = body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(i => code.Symbol(i.Expression) is IParameterSymbol || i.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Invoke", Expression: var e } && code.Symbol(e) is IParameterSymbol);
         if (runsNow || !method.Name.Contains("Button", StringComparison.OrdinalIgnoreCase)) return false;
-        foreach (var (parameter, callback) in callbacks) Button(call, method, parameter, callback, scope);
-        return true;
+        foreach (var (parameter, callback) in callbacks)
+        {
+            Button(call, method, parameter, callback, scope);
+            onButtons.Add(CodeModel.Strip(callback));
+        }
+        // The helper also puts the button on screen, so the call itself is still a step.
+        return false;
     }
 
     // A callback handed to a helper that keeps it for an on-screen button.
@@ -97,7 +103,7 @@ public sealed partial class SceneLogicExtractor
                 var (kind, _) = code.Resolve(type, scope);
                 string what = text.Describe(kind.Expression, kind.Scope).ToLowerInvariant();
                 var named = Given("entity") is { } pointed ? NameComponent(onPointer, pointed, scope) : scope;
-                waiting.Enqueue(() => Add(TriggerKind.Pointer, "Pointer " + what switch { "press" => "pressed", "move" => "moved", "release" => "released", "cancel" => "cancelled", _ => what }, null, onPointer, named, null, origin ?? call));
+                waiting.Enqueue(() => Add(TriggerKind.Pointer, "Pointer " + what switch { "press" => "pressed", "move" => "moved", "release" => "released", "cancel" => "cancelled", _ => $"event, chosen by {what}" }, null, onPointer, named, null, origin ?? call));
                 return;
             case "BindAction" or "MapActionToComponent" when Given("actionName") is { } bindTo && (Given("onAction") ?? Given("updateAction")) is { } handler:
                 bool? oneShot = method.Name == "BindAction" || Given("oneShot") is not { } once ? false : code.Constant(code.Resolve(once, scope).Argument.Expression) as bool?;
@@ -202,7 +208,7 @@ public sealed partial class SceneLogicExtractor
         (true, null) => label + " pressed or let go",
         (false, true) => $"While {label} is down",
         (false, false) => $"While {label} is up",
-        (false, null) => "Every frame, by " + label,
+        (false, null) => label + ", checked every frame",
         _ => label + " (the code does not show whether each press or every frame)"
     };
 

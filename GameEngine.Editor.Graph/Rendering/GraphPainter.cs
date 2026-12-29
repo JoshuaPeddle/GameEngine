@@ -46,7 +46,7 @@ public static class GraphPainter
         RowKind.Call => ("DO", SKColor.Parse("#86A8E8")),
         RowKind.Code => ("AS CODE", SKColor.Parse("#FFD166")),
         RowKind.Detail => ("DETAIL", SKColor.Parse("#6D7788")),
-        RowKind.Else => ("OTHERWISE", SKColor.Parse("#F5B65A")),
+        RowKind.Else => ("ELSE", SKColor.Parse("#F5B65A")),
         RowKind.Try => ("TRY", SKColor.Parse("#F5B65A")),
         RowKind.OnlyIf => ("ONLY IF", SKColor.Parse("#F5B65A")),
         RowKind.If => ("IF", SKColor.Parse("#F5B65A")),

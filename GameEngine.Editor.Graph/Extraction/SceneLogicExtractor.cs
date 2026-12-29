@@ -460,7 +460,7 @@ public sealed partial class SceneLogicExtractor
             MethodKind.Constructor => "Make a " + Words.Lower(method.ContainingType.Name),
             _ => Words.Title(method.Name)
         };
-        methods[id] = new LogicMethod(id, name, ofScene ? "" : Words.Title(method.ContainingType.Name), LogicBlock.Empty, Span(declaration), effects.IsCosmetic(method));
+        methods[id] = new LogicMethod(id, name, ofScene ? "" : Words.Sentence(Words.ComponentName(method.ContainingType.Name)), LogicBlock.Empty, Span(declaration), effects.IsCosmetic(method));
         methods[id] = methods[id] with { Body = Block(body, Binding.None.For(ofScene ? scene : null), method) };
         return id;
     }

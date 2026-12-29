@@ -6,7 +6,9 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Model;
+using GameEngine.Editor.Graph.Runtime;
 using GameEngine.Editor.Graph.Tests;
+using Microsoft.CodeAnalysis.CSharp;
 
 [assembly: AvaloniaTestApplication(typeof(HeadlessApp))]
 
@@ -107,5 +109,119 @@ public class LogicPanelTests
         Assert.That(panel.Canvas.Graph!.Nodes.Select(n => n.Title), Does.Contain("Withdraw"));
         panel.Open(new LogicPage.Overview());
         Assert.That(panel.Canvas.Graph!.Nodes, Has.Count.EqualTo(overview));
+    }
+
+    private static LogicProject Edited(string file, Func<string, string> edit)
+    {
+        var compilation = Sources.Demo.Compilation;
+        var tree = compilation.SyntaxTrees.Single(t => Path.GetFileName(t.FilePath) == file);
+        return LogicProject.From(Sources.Demo.ProjectPath, compilation.ReplaceSyntaxTree(tree, CSharpSyntaxTree.ParseText(edit(tree.ToString()), (CSharpParseOptions)tree.Options, tree.FilePath, System.Text.Encoding.UTF8)));
+    }
+
+    [AvaloniaTest]
+    public void AnEditKeepsThePageAndThePlaceOnIt()
+    {
+        var (_, panel) = Open("SceneSnake");
+        var page = new LogicPage.Event("frame");
+        panel.Open(page);
+        panel.Canvas.Look(new SkiaSharp.SKPoint(-40, 25), 0.8f);
+
+        Wait(panel.UpdateAsync(Edited("SceneSnake.cs", s => s.Replace("cSnake.Score++;", "cSnake.Score += 7;"))));
+
+        Assert.That(panel.Page, Is.EqualTo(page));
+        Assert.That(panel.Canvas.Pan, Is.EqualTo(new SkiaSharp.SKPoint(-40, 25)));
+        Assert.That(panel.Scene!.Methods.Values.SelectMany(m => m.Body.Descendants()).Texts(), Does.Contain("Snake head score +7"));
+    }
+
+    [AvaloniaTest]
+    public void CodeInTheMiddleOfBeingTypedLeavesAGraphAndSaysSo()
+    {
+        var (_, panel) = Open("SceneSnake");
+        string whole = Sources.Demo.Compilation.SyntaxTrees.Single(t => Path.GetFileName(t.FilePath) == "SceneSnake.cs").ToString();
+        for (int cut = whole.IndexOf("Initialize(", StringComparison.Ordinal); cut < whole.Length; cut += whole.Length / 9)
+        {
+            int at = cut;
+            Assert.That(() => Wait(panel.UpdateAsync(Edited("SceneSnake.cs", s => s[..at]))), Throws.Nothing);
+            Assert.That(panel.Canvas.Graph!.Nodes, Is.Not.Empty);
+        }
+        Assert.That(panel.Status, Does.Contain("last version without any"));
+
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+        Assert.That(panel.IsPlaying, Is.True);
+        Assert.That(panel.Status, Does.Contain("last version without errors"));
+        panel.StopPlaying();
+    }
+
+    [AvaloniaTest]
+    public void AGameThatIsAlreadyBrokenOpensWithAWarningAndDoesNotPlay()
+    {
+        var panel = new LogicPanel();
+        new Window { Width = 1500, Height = 900, Content = panel }.Show();
+        Wait(panel.OpenAsync(Edited("SceneSnake.cs", s => s.Replace("cSnake.Score++;", "cSnake.Score++")), "SceneSnake"));
+
+        Assert.That(panel.Status, Does.Contain("1 error"));
+        Assert.That(panel.Canvas.Graph!.Nodes, Is.Not.Empty);
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+        Assert.That(panel.IsPlaying, Is.False);
+        Assert.That(panel.Status, Does.Contain("until its code compiles").And.Contain("SceneSnake.cs:"));
+    }
+
+    [AvaloniaTest]
+    public void ASceneThatVanishesWhileTypingStaysOnScreen()
+    {
+        var (_, panel) = Open("SceneSnake");
+        int nodes = panel.Canvas.Graph!.Nodes.Count;
+
+        Wait(panel.UpdateAsync(Edited("SceneSnake.cs", s => s.Replace("class SceneSnake : Scene", "class SceneSna"))));
+
+        Assert.That(panel.Canvas.Graph!.Nodes, Has.Count.EqualTo(nodes));
+        Assert.That(panel.Status, Does.Contain("not in the code right now"));
+    }
+
+    [AvaloniaTest]
+    public void ReadingALargeSceneDoesNotHoldUpTheWindow()
+    {
+        var panel = new LogicPanel();
+        new Window { Width = 1500, Height = 900, Content = panel }.Show();
+        var reading = panel.OpenAsync(Sources.Demo, "SceneEmberbrook");
+
+        Assert.That(reading.IsCompleted, Is.False);
+        Assert.That(panel.Status, Does.Contain("Reading"));
+        Wait(reading);
+        Assert.That(panel.Scene!.Name, Is.EqualTo("SceneEmberbrook"));
+    }
+
+    [AvaloniaTest]
+    public void PickingAnotherSceneWhileOneIsReadShowsTheLastOnePicked()
+    {
+        var (_, panel) = Open("ScenePong");
+        var first = panel.OpenSceneAsync("SceneEmberbrook");
+        var second = panel.OpenSceneAsync("SceneSnake");
+        Wait(Task.WhenAll(first, second));
+
+        Assert.That(panel.Scene!.Name, Is.EqualTo("SceneSnake"));
+    }
+
+    [AvaloniaTest]
+    public void PlayingEmberbrookIsSafeAndSaysSo()
+    {
+        var (_, panel) = Open("SceneEmberbrook");
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+
+        Assert.That(panel.IsPlaying, Is.True);
+        Assert.That(panel.Status, Does.Contain("temporary folder"));
+        panel.StopPlaying();
+    }
+
+    [AvaloniaTest]
+    public void ALineOfCodeLeadsToItsStep()
+    {
+        var (_, panel) = Open("SceneSnake");
+        string file = Sources.Demo.Compilation.SyntaxTrees.Single(t => Path.GetFileName(t.FilePath) == "SceneSnake.cs").FilePath;
+        int line = File.ReadLines(file).ToList().FindIndex(l => l.Contains("theFood.Active = false", StringComparison.Ordinal)) + 1;
+
+        Assert.That(panel.ShowLine(file, line), Is.True);
+        Assert.That(panel.Canvas.State.SelectedRow?.Text, Is.EqualTo("Remove the food"));
+        Assert.That(panel.ShowLine(file, 1), Is.False);
     }
 }

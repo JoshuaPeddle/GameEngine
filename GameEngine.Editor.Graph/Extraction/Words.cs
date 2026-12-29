@@ -13,7 +13,9 @@ internal static class Words
             char c = identifier[i];
             bool starts = i > 0 && char.IsUpper(c)
                 && (!char.IsUpper(identifier[i - 1]) || i + 1 < identifier.Length && char.IsLower(identifier[i + 1]));
-            if (starts || c == '_') text.Append(' ');
+            // "paddle1" is paddle number one; "x2" is just a name.
+            bool number = char.IsDigit(c) && i > 2 && char.IsLetter(identifier[i - 1]) && char.IsLetter(identifier[i - 2]) && char.IsLetter(identifier[i - 3]);
+            if (starts || c == '_' || number) text.Append(' ');
             if (c != '_') text.Append(c);
         }
         return text.ToString();

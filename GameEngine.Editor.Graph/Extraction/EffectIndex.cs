@@ -28,6 +28,8 @@ internal sealed class EffectIndex(CodeModel code)
         if (cache.TryGetValue(method, out bool known)) return known;
         if (CodeModel.BodyOf(method) is not { } body)
             return cache[method] = method.MethodKind is not (MethodKind.PropertyGet or MethodKind.Constructor) && !method.IsImplicitlyDeclared;
+        // A generated property fills in its own cache; nobody wrote that as part of the game.
+        if (method.MethodKind == MethodKind.PropertyGet && body.SyntaxTree.FilePath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)) return cache[method] = false;
         cache[method] = false;
         return cache[method] = Contains(body, cache, counts);
     }
@@ -38,9 +40,12 @@ internal sealed class EffectIndex(CodeModel code)
         {
             bool found = node switch
             {
+                AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax } => false,
                 AssignmentExpressionSyntax a => Changes(a.Left) && counts(a.Left) || a.Left is ExpressionSyntax left && Setter(left) is { } setter && Search(setter, cache, counts),
                 PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand) && counts(p.Operand),
                 PrefixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand) && counts(p.Operand),
+                // A method may stop its caller by failing; a getter's own guard is only a safety net.
+                ThrowStatementSyntax => node.FirstAncestorOrSelf<AccessorDeclarationSyntax>() == null,
                 InvocationExpressionSyntax call => Calls(call, cache, counts),
                 BaseObjectCreationExpressionSyntax created => Creates(created, cache, counts),
                 IdentifierNameSyntax or MemberAccessExpressionSyntax when code.Symbol(node) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null => Search(getter, cache, counts),
@@ -50,6 +55,8 @@ internal sealed class EffectIndex(CodeModel code)
         }
         return false;
     }
+
+    public bool CreatingDoesMore(BaseObjectCreationExpressionSyntax created) => Creates(created, effects, _ => true);
 
     private bool Creates(BaseObjectCreationExpressionSyntax created, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
     {
@@ -71,7 +78,7 @@ internal sealed class EffectIndex(CodeModel code)
         if (KnownCalls.Kind(target) is { } kind)
             return kind switch
             {
-                KnownCall.Pure or KnownCall.Wiring => false,
+                KnownCall.Pure => false,
                 KnownCall.Mutation => Mutated(call, target) is not { } changed || !IsBeingBuilt(changed),
                 _ => true
             };
@@ -100,11 +107,15 @@ internal sealed class EffectIndex(CodeModel code)
         return code.Symbol(target) switch
         {
             IDiscardSymbol => false,
-            ILocalSymbol local => local.RefKind != RefKind.None,
-            IParameterSymbol parameter => parameter.RefKind is RefKind.Ref or RefKind.Out,
+            ILocalSymbol local => local.RefKind != RefKind.None || Outlives(local, target),
+            IParameterSymbol parameter => parameter.RefKind is RefKind.Ref,
             _ => true
         };
     }
+
+    // A local that a stored callback writes to is remembered between its calls.
+    private static bool Outlives(ILocalSymbol local, SyntaxNode use) =>
+        use.FirstAncestorOrSelf<AnonymousFunctionExpressionSyntax>() is { } function && local.DeclaringSyntaxReferences.FirstOrDefault() is { } declared && !function.Span.Contains(declared.Span);
 
     private bool IsLocalValue(ExpressionSyntax owner)
     {
@@ -179,11 +190,18 @@ internal sealed class EffectIndex(CodeModel code)
                 KnownCall.Pure or KnownCall.AddComponent => false,
                 KnownCall.Mutation => !IsBookkeeping(call),
                 null when code.IsOwn(target) => HasEffects(target),
+                null when CodeModel.InEngine(target) && CodeModel.Receiver(call) is { } on && IsNew(on) => false,
                 _ => true
             },
             _ => false
         });
     }
+
+    // Whether a spawn helper also keeps the entity somewhere, which is worth being able to open.
+    public bool KeepsWhatItSpawns(IMethodSymbol method) => CodeModel.BodyOf(method) is { } body
+        && body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(call => code.Symbol(call) is IMethodSymbol target && (KnownCalls.Kind(target) == KnownCall.Mutation || code.IsOwn(target) && TagParameter(target) != null && KeepsWhatItSpawns(target)));
+
+    private bool IsNew(ExpressionSyntax owner) => code.Symbol(CodeModel.Strip(owner)) is ILocalSymbol local && code.Initializer(local) is { } made && CodeModel.Strip(made) is BaseObjectCreationExpressionSyntax;
 
     private bool IsBookkeeping(InvocationExpressionSyntax call) => call.ArgumentList.Arguments is [{ Expression: var added }] && code.Symbol(CodeModel.Strip(added)) is ILocalSymbol local && CodeModel.Is(local.Type, "Entity");
 

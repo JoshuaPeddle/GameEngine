@@ -369,7 +369,7 @@ public class TruthTests
         public class Tank : Foe { public override void Act() => Power += 5; }
         """);
 
-    [TestCase("held => { if (held) score = 1; else score = 2; }", false, "Every frame, by A", """
+    [TestCase("held => { if (held) score = 1; else score = 2; }", false, "A, checked every frame", """
         if A is down
           Score = 1
         otherwise
@@ -378,8 +378,8 @@ public class TruthTests
     [TestCase("held => { if (held) score = 1; }", false, "While A is down", "Score = 1")]
     [TestCase("held => { if (!held) score = 1; }", false, "While A is up", "Score = 1")]
     [TestCase("held => { if (!held) return; score = 1; lives = 2; }", false, "While A is down", "Score = 1\nLives = 2")]
-    [TestCase("held => armed = held", false, "Every frame, by A", "Armed = whether A is down")]
-    [TestCase("held => score++", false, "Every frame, by A", "Score +1")]
+    [TestCase("held => armed = held", false, "A, checked every frame", "Armed = whether A is down")]
+    [TestCase("held => score++", false, "A, checked every frame", "Score +1")]
     [TestCase("(_, held) => { if (held) score = 1; }", true, "A pressed", "Score = 1")]
     [TestCase("(_, held) => { if (!held) score = 1; }", true, "A let go", "Score = 1")]
     [TestCase("(_, held) => score++", true, "A pressed or let go", "Score +1")]

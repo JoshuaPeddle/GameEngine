@@ -199,7 +199,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
                 case DecisionStep decision:
                     Flush();
                     Fork(id, NodeStyle.Decision, "", decision.Branches, decision, decision.Branches.Select((b, i) => (b.IsOtherwise && decision.Subject == null ? RowKind.Else : RowKind.If,
-                        b.IsOtherwise && decision.Subject == null ? "" : i > 0 && decision.Subject == null ? "otherwise, if " + b.Condition : b.Condition)).ToList());
+                        b.IsOtherwise && decision.Subject == null ? "otherwise" : i > 0 && decision.Subject == null ? "otherwise, if " + b.Condition : b.Condition)).ToList());
                     break;
                 case TryStep attempt:
                     Flush();

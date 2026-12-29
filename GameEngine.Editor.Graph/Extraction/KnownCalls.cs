@@ -26,6 +26,9 @@ internal static class KnownCalls
             return Mutators.Contains(method.Name) ? KnownCall.Mutation : KnownCall.Pure;
         if (ValueNamespaces.Contains(space)) return KnownCall.Pure;
         if (type.Name is "StringBuilder") return KnownCall.Mutation;
+        if (space is "System.Text.Json" or "System.Text.Json.Nodes" && type.Name is "JsonSerializer" or "JsonNode" or "JsonDocument" && (method.Name is "Serialize" or "Deserialize" or "Parse") && !method.Parameters.Any(p => p.Type.Name.Contains("Stream", StringComparison.Ordinal) || p.Type.Name.Contains("Writer", StringComparison.Ordinal))) return KnownCall.Pure;
+        if (space == "System.IO" && type.Name is "File" or "Directory" && (method.Name == "Exists" || method.Name.StartsWith("Read", StringComparison.Ordinal) || method.Name.StartsWith("Get", StringComparison.Ordinal))) return KnownCall.Pure;
+        if (space == "System" && type.Name is "OperatingSystem" or "Environment" && method.Name is not ("Exit" or "FailFast" or "SetEnvironmentVariable") || space == "System.Threading" && type.Name == "Volatile" && method.Name == "Read") return KnownCall.Pure;
         if (space is "System" or "System.IO" or "System.Text" or "System.Collections.Generic" or "SkiaSharp" && ValueTypes.Contains(type.Name)) return KnownCall.Pure;
         return method.MethodKind == MethodKind.UserDefinedOperator && !method.Locations.Any(l => l.IsInSource) ? KnownCall.Pure : null;
     }
@@ -44,13 +47,14 @@ internal static class KnownCalls
         ("AudioSystem", "StopAll") => KnownCall.StopSounds,
         ("AudioSystem", "Preload" or "ConfigureSound") => KnownCall.Wiring,
         ("InputManager", "IsActionActive") => KnownCall.Pure,
-        ("InputManager" or "ActionMapper", _) => KnownCall.Wiring,
+        ("InputManager" or "ActionMapper", "AddAction" or "MapKeys" or "MapDirections" or "OnPressed" or "BindAction" or "BindPointerAction" or "MapActionToComponent" or "MapPointerActionToComponent") => KnownCall.Wiring,
         ("Engine", "ChangeScene" or "ResetScene") => KnownCall.ChangeScene,
         ("Scene", "ChangeScene") => KnownCall.ChangeScene,
         ("Scene", "LoadAssets") => KnownCall.Pure,
         ("CollisionEvent", _) => KnownCall.Pure,
         ("Assets", var n) when n.StartsWith("Get", StringComparison.Ordinal) => KnownCall.Pure,
-        ("Animation", "AsScaledAnimation") => KnownCall.Pure,
+        ("Animation", "AsScaledAnimation" or "GetSourceRect") => KnownCall.Pure,
+        ("LevelManager", "CreateLoader") => KnownCall.Pure,
         ("Vec2" or "Physics" or "SpriteGeometry" or "SwipeGesture" or "ViewportTransform", _) => KnownCall.Pure,
         ("LevelFile", var n) when n.StartsWith("Load", StringComparison.Ordinal) || n.StartsWith("Parse", StringComparison.Ordinal) => KnownCall.Pure,
         _ => null

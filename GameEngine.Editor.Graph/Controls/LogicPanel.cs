@@ -50,6 +50,8 @@ public sealed class LogicPanel : UserControl
     private readonly LogicWorkspace workspace;
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
     private LogicProject? project;
+    // The version of the code the graph on screen was read from.
+    private LogicProject? shown;
     private ExtractedScene? scene;
     private CancellationTokenSource? reading;
     private CancellationTokenSource? starting;
@@ -113,8 +115,28 @@ public sealed class LogicPanel : UserControl
     public GraphCanvas Canvas { get; } = new();
     public GamePreview Preview { get; } = new();
     public SceneLogic? Scene => scene?.Logic;
+    public string Status => status.Text ?? "";
     public LogicPage Page { get; private set; } = new LogicPage.Overview();
     public bool IsPlaying => Preview.Engine != null;
+
+    // An editor that shows the code itself can turn the panel's own copy off.
+    public bool ShowsSource { get; set; } = true;
+
+    // Finds the step for a line of code, opens the behaviour it is in and selects it.
+    public bool ShowLine(string filePath, int line)
+    {
+        if (scene is not { Logic: var logic }) return false;
+        var places = logic.Events.Select(e => (Page: (LogicPage)new LogicPage.Event(e.Id), e.Body)).Concat(logic.Methods.Values.Select(m => (Page: (LogicPage)new LogicPage.Method(m.Id), m.Body)));
+        var (page, step) = places.SelectMany(p => p.Body.Descendants().Select(s => (p.Page, Step: s)))
+            .Where(p => p.Step.Source.StartLine <= line && p.Step.Source.EndLine >= line && string.Equals(p.Step.Source.FilePath, filePath, StringComparison.Ordinal))
+            .OrderBy(p => p.Step.Source.EndLine - p.Step.Source.StartLine).ThenBy(p => p.Page == Page ? 0 : 1).FirstOrDefault();
+        if (step == null) return false;
+        if (page != Page) Open(page);
+        var node = Canvas.Graph?.Nodes.FirstOrDefault(n => n.Rows.Any(r => r.Source == step.Source) || n.Source == step.Source);
+        if (node == null) return true;
+        Canvas.Select(node, node.Rows.FirstOrDefault(r => r.Source == step.Source));
+        return true;
+    }
 
     // Raised when the reader picks a step, so an editor can move its own caret there.
     public event Action<SourceSpan>? SourcePicked;
@@ -172,7 +194,13 @@ public sealed class LogicPanel : UserControl
             if (cancel.IsCancellationRequested) return;
             if (read == null) { status.Text = problem + (scene != null ? " Showing the last version that could be read." : ""); return; }
             bool samePlace = isEdit && scene != null;
+            if (samePlace && read.Logic.ErrorCount > 0)
+            {
+                status.Text = $"The code has {Errors(read.Logic.ErrorCount)} right now. This is the last version without any.";
+                return;
+            }
             scene = read;
+            shown = from;
             if (!samePlace) { history.Clear(); toggled.Clear(); }
             filling = true;
             scenes.SelectedItem = name;
@@ -181,7 +209,7 @@ public sealed class LogicPanel : UserControl
             var logic = read.Logic;
             int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
             status.Text = $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
-                + (logic.ErrorCount > 0 ? $" The code has {logic.ErrorCount} error{(logic.ErrorCount == 1 ? "" : "s")} right now, so parts may be missing or shown as code." : "");
+                + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
             if (samePlace) Refresh(keepPlace: true);
             else Open(new LogicPage.Overview(), remember: false);
         }
@@ -189,6 +217,8 @@ public sealed class LogicPanel : UserControl
         catch (Exception problem) { Tell(problem); }
         finally { if (reading == cancel) reading = null; cancel.Dispose(); }
     }
+
+    private static string Errors(int count) => count == 1 ? "1 error" : $"{count} errors";
 
     private void Tell(Exception problem) => status.Text = "The graph could not be drawn: " + problem.Message;
 
@@ -280,7 +310,7 @@ public sealed class LogicPanel : UserControl
     // Plays the scene from a traced copy of its code, with its files kept in a temporary folder.
     public async Task StartPlayingAsync(bool selfDriven = true)
     {
-        if (project is not { } from || scene is not { } read) return;
+        if (shown is not { } from || scene is not { } read) return;
         starting?.Cancel();
         var cancel = starting = new CancellationTokenSource();
         try
@@ -291,7 +321,7 @@ public sealed class LogicPanel : UserControl
             if (cancel.IsCancellationRequested) return;
             if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
             Preview.Play(traced.Start(), read.Logic, from.Folder);
-            status.Text = "Playing. Saves go to a temporary folder, so your own are safe.";
+            status.Text = (from == project ? "Playing." : "Playing the last version without errors.") + " Saves go to a temporary folder, so your own are safe.";
             legend.Text = GraphPainter.CountsLegend + "\n" + GraphPainter.RowsLegend;
             play.Content = "Stop";
             previewFrame.IsVisible = true;
@@ -345,7 +375,7 @@ public sealed class LogicPanel : UserControl
 
     private void ShowSource(SourceSpan? span)
     {
-        if (span != null) RevealSide();
+        if (span != null && ShowsSource) RevealSide();
         source.Inlines!.Clear();
         if (span == null)
         {
@@ -354,7 +384,7 @@ public sealed class LogicPanel : UserControl
             return;
         }
         where.Text = span.ToString();
-        string text = project?.Compilation.SyntaxTrees.FirstOrDefault(t => t.FilePath == span.FilePath)?.ToString() ?? span.Code;
+        string text = shown?.Compilation.SyntaxTrees.FirstOrDefault(t => t.FilePath == span.FilePath)?.ToString() ?? span.Code;
         var lines = text.Split('\n');
         const int around = 5;
         int from = Math.Max(1, span.StartLine - around), to = Math.Min(lines.Length, Math.Max(span.EndLine, span.StartLine) + around);
