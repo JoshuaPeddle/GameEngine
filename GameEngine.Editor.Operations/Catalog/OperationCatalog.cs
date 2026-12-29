@@ -47,7 +47,12 @@ public sealed class Operation
         try
         {
             var result = await RunAsync(Bind(arguments, cancellation), cancellation);
-            Record(true, result.Summary, Changed(result));
+
+            // A job is worth one line, saying how it ended, whenever that is.
+            if (result.Data["status"]?.GetValue<string>() == "running" && !Facts.ReadOnly)
+                _session.Jobs.WhenFinished(result.Data["job"]!.GetValue<string>(), Record);
+            else
+                Record(true, result.Summary, Changed(result));
             return result.ToJson().Length <= MaxResultCharacters
                 ? result
                 : throw new OperationException($"{result.Summary} The full answer is too long to return. Ask for less at a time.");
@@ -98,6 +103,14 @@ public sealed class Operation
         }
 
         return returned is Task<OperationResult> running ? await running : (OperationResult)returned!;
+    }
+
+    private void Record(Task<OperationResult> job)
+    {
+        if (job.IsCompletedSuccessfully)
+            Record(true, job.Result.Summary, Changed(job.Result));
+        else
+            Record(false, job.Exception?.GetBaseException().Message ?? $"{Facts.Title}: cancelled.", []);
     }
 
     // Reading leaves no trace: a log of what was looked at buries what was done.

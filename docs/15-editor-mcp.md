@@ -197,6 +197,36 @@ talks to its own test process over one; `doctor` reports that. Everything else u
 A build this machine cannot do is refused with the reason and what to do instead. For iOS on
 Linux that is the publish workflow every new project has, on a macOS runner.
 
+## A game made with it
+
+Twice, a Claude Code client (Sonnet) got one paragraph describing a small phone game and nothing
+else: every built-in tool was off, so the only way to do anything was this server, with the pull
+requests stacked on it. Both times it ended with a finished game, its own art and sounds, an icon,
+passing tests and a desktop package that starts. It looked at its own screenshots and changed what
+it disliked, and its tests found real mistakes in its rules.
+
+| | First run | Second run |
+|---|---|---|
+| Result | 18 tests, a Mac package | 28 tests, Mac and Windows packages |
+| Refused calls | 2, and one timeout | 2 |
+| Time and cost | 21 minutes, $0.91 | 19 minutes, $0.99 |
+
+Much of the time went on waiting for other builds on the same machine. Where the first run got
+stuck, and what changed:
+
+- It looked up nine engine types in nine calls. `engine_reference` takes several at once.
+- It had to send a whole file twice, because it had read the file and not repeated its revision.
+  The server now remembers what a session has read.
+- It could not see that `ParticleOptions` has required members, or that `PointerEvent` is nested in
+  `Pointer`. The reference shows both.
+- Neither run could have known that a shipped game shows an FPS counter, because the preview hid it.
+  It no longer does, and `release_check` warns about it.
+- The second run was slowed by two things the reference had wrong or missing: how a scaled animation
+  measures its strip, and that a restarted scene waits to be drawn. Both are corrected.
+
+What a client still cannot do, and says so: hear the sounds, run the finished package, or change
+the title and icon of the desktop window.
+
 ## Next: slow scripts
 
 The engine is gaining reports that name slow or allocating scene code. They belong in the state
