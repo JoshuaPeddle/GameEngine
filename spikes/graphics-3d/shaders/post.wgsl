@@ -3,6 +3,7 @@
 @vertex fn postVertex(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f {
   return vec4f(vec2f(f32((v << 1u) & 2u), f32(v & 2u)) * 2.0 - 1.0, 0.0, 1.0);
 }
+// Stephen Hill's ACES fit, from Baking Lab by MJP and David Neubelt, MIT licence.
 fn tone(x: vec3f) -> vec3f {
   let a = mat3x3f(vec3f(0.59719, 0.07600, 0.02840), vec3f(0.35458, 0.90834, 0.13383), vec3f(0.04823, 0.01566, 0.83777)) * x;
   let b = (a * (a + 0.0245786) - 0.000090537) / (a * (0.983729 * a + 0.4329510) + 0.238081);

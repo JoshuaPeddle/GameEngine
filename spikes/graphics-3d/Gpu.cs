@@ -33,6 +33,13 @@ public sealed class Gpu
         Device = adapter.RequestDeviceSync(new DeviceDescriptor
         {
             RequiredFeatures = features.ToArray(),
+            DeviceLostCallback = (_, reason, message) =>
+            {
+                if (reason == DeviceLostReason.Destroyed) return;
+                string text = $"Device lost, {reason}: {Encoding.UTF8.GetString(message)}";
+                lock (Errors) Errors.Add(text);
+                Console.Error.WriteLine(text);
+            },
             UncapturedErrorCallback = (_, type, message) =>
             {
                 string text = $"{type}: {Encoding.UTF8.GetString(message)}";

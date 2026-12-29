@@ -107,34 +107,44 @@ void Bench()
     Console.WriteLine($"Process memory {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB");
 }
 
+// Repeats the vertex shader's 32-bit arithmetic with the car and camera moved away from the content origin,
+// and compares each projected point with the same sum in 64-bit.
 void Precision(string folder)
 {
+    Drive.PlaceCars(renderer, 0);
+    var camera = Drive.Hero(new Double3(0, 0, 0), renderer);
+    var car = renderer.Cars[0];
+    float scale = height / 2f / MathF.Tan(camera.FieldOfView / 2);
+    var forward = System.Numerics.Vector3.Normalize(camera.Direction);
+    var random = new Random(1);
+    var points = Enumerable.Range(0, 20000).Select(_ => new System.Numerics.Vector3((float)(random.NextDouble() - 0.5) * 2, (float)random.NextDouble() * 1.3f, (float)(random.NextDouble() - 0.5) * 4.3f)).ToArray();
+    foreach (double km in new[] { 0.0, 1, 4, 20, 50, 100, 1000, 5000 })
+    {
+        double worst = 0, sum = 0;
+        double shift = km * 1000 + 0.123;
+        float carX = (float)(car.X + shift), eyeX = (float)(camera.Position.X + shift);
+        foreach (var p in points)
+        {
+            float shaderX = (carX + p.X) - eyeX;
+            double exactX = car.X + (double)p.X - camera.Position.X;
+            float depth = MathF.Max(0.5f, System.Numerics.Vector3.Dot(new System.Numerics.Vector3((float)exactX, car.Y + p.Y - (float)camera.Position.Y, car.Z + p.Z - (float)camera.Position.Z), forward));
+            double pixels = Math.Abs(shaderX - exactX) * scale / depth;
+            worst = Math.Max(worst, pixels);
+            sum += pixels * pixels;
+        }
+        Console.WriteLine($"Car and camera {km:0} km from the content origin: error up to {worst:0.00} px, RMS {Math.Sqrt(sum / points.Length):0.00} px at {width}x{height}");
+    }
     var target = Target();
     var view = target.CreateView();
     byte[] At(double metres, bool naive)
     {
         origin = new Double3(metres, 0, 0);
-        renderer.Origin = origin;
-        renderer.NaivePrecision = naive;
+        (renderer.Origin, renderer.NaivePrecision) = (origin, naive);
         Drive.PlaceCars(renderer, 0);
         return Capture(target, view, Pick("hero", 0), 0);
     }
-    byte[] reference = At(0, false);
-    foreach (double km in new[] { 10.0, 100, 1000, 5000 })
-        foreach (bool naive in new[] { false, true })
-        {
-            byte[] pixels = At(km * 1000, naive);
-            double sum = 0;
-            long changed = 0;
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                int worst = 0;
-                for (int c = 0; c < 3; c++) { int d = pixels[i + c] - reference[i + c]; sum += d * d; worst = Math.Max(worst, Math.Abs(d)); }
-                if (worst > 8) changed++;
-            }
-            Console.WriteLine($"{km:0} km {(naive ? "single-precision world" : "camera-relative")}: RMSE {Math.Sqrt(sum / (width * height * 3.0)):0.000} of 255, pixels off by more than 8: {100.0 * changed / (width * height):0.00} %");
-            if (km == 5000) Save(pixels, Path.Combine(folder, naive ? "precision-naive.jpg" : "precision-relative.jpg"));
-        }
+    Save(At(5_000_000, false), Path.Combine(folder, "precision-relative.jpg"));
+    Save(At(5_000_000, true), Path.Combine(folder, "precision-naive.jpg"));
 }
 
 void Record()

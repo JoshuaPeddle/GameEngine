@@ -67,6 +67,12 @@ public sealed class Scene3DView : Control
         _compositor = null;
         foreach (var image in _images) _ = image.DisposeAsync();
         _images.Clear();
+        foreach (var (handle, semaphore) in _events)
+        {
+            _ = semaphore.DisposeAsync();
+            Apple.Release(handle);
+        }
+        _events.Clear();
         _surface?.Dispose();
     }
 
@@ -75,6 +81,8 @@ public sealed class Scene3DView : Control
         if (_compositor is null || Failure is not null) return;
         try
         {
+            _gpu.ThrowOnError();
+            if (_images.FirstOrDefault(image => image.Fault is not null) is { } broken) throw broken.Fault!;
             long now = Stopwatch.GetTimestamp();
             if (_last != 0) Intervals.Add(Stopwatch.GetElapsedTime(_last, now).TotalMilliseconds);
             _last = now;
@@ -114,7 +122,10 @@ public sealed class Scene3DView : Control
         _renderer.Render(target.View, size.Width, size.Height, Drive.Chase(_origin, _renderer), Time);
         var (handle, value) = target.End();
         if (!_events.TryGetValue(handle, out var rendered))
+        {
+            Apple.Retain(handle);
             _events[handle] = rendered = _interop!.ImportSemaphore(new PlatformHandle(handle, KnownPlatformGraphicsExternalSemaphoreHandleTypes.MetalSharedEvent));
+        }
         target.Present(_surface!, rendered, value);
     }
 }
@@ -131,7 +142,8 @@ internal sealed class SharedImage : IAsyncDisposable
 
     public PixelSize Size { get; }
     public TextureView View { get; }
-    public bool Free => _present.IsCompleted;
+    public bool Free => _present.IsCompletedSuccessfully;
+    public Exception? Fault => _present.Exception?.GetBaseException();
 
     public SharedImage(Gpu gpu, ICompositionGpuInterop interop, PixelSize size)
     {

@@ -9,7 +9,7 @@ namespace Graphics3DSpike;
 // 2D overlay on a Mac whose display is off, where Avalonia cannot start its render timer.
 public sealed class OffscreenCompositor : IDisposable
 {
-    private readonly nint _device, _queue, _event;
+    private readonly nint _device, _queue;
     private readonly GRContext _context;
     private readonly SKSurface _output;
     private readonly Engine _engine;
@@ -25,7 +25,6 @@ public sealed class OffscreenCompositor : IDisposable
     {
         (_width, _height) = (width, height);
         (_device, _queue) = Apple.CreateDevice();
-        _event = Apple.CreateSharedEvent();
         _context = GRContext.CreateMetal(new GRMtlBackendContext { DeviceHandle = _device, QueueHandle = _queue });
         _output = SKSurface.Create(_context, true, new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
         for (int i = 0; i < 3; i++)
@@ -88,5 +87,24 @@ public sealed class OffscreenCompositor : IDisposable
         }
     }
 
-    public void Dispose() => _engine.Dispose();
+    public void Dispose()
+    {
+        Finish();
+        _engine.Dispose();
+        _output.Dispose();
+        _context.Dispose();
+        for (int i = 0; i < 3; i++)
+        {
+            _targets[i].Destroy();
+            DawnNative.ReleaseFence(_fences[i]);
+            DawnNative.ReleaseMemory(_memories[i]);
+            Apple.Release(_textures[i]);
+            Apple.Release(_importedEvents[i]);
+            Apple.Release(_events[i]);
+            Apple.CFRelease(_surfaces[i]);
+        }
+        foreach (nint imported in _imported.Values) Apple.Release(imported);
+        Apple.Release(_queue);
+        Apple.Release(_device);
+    }
 }

@@ -6,13 +6,15 @@ Exploration, December 2026. Nothing here is part of the engine yet. The spike is
 ## Recommendation
 
 **Extend GameEngine with a separate, opt-in 3D package built on WebGPU, commit to tier 1 only, and
-decide on tier 2 after it runs on a real phone. Do not build tier 3 here.** `GameEngine.Core` stays
+make one thing the gate for finishing tier 1: 3D and Avalonia composed together on a real phone. Decide
+on tier 2 after that. Do not build tier 3 here.** `GameEngine.Core` stays
 2D and unchanged. If a tier 3 simulator is the actual product, use an existing engine for it.
 
 Why:
 
-- The riskiest part works. C# renders a lit outdoor scene through WebGPU inside an Avalonia window at
-  a steady 60 fps, with no CPU copy and with a 2D GameEngine scene on top.
+- The riskiest part works on macOS. C# renders a lit outdoor scene through WebGPU inside an Avalonia
+  window at the display's 60 Hz, with no CPU copy and with a 2D GameEngine scene on top.
+- The same renderer runs on a real Android phone through Google's own Android build of Dawn.
 - WebGPU is the only route examined that has one shader language and one API design for desktop,
   phones and browsers. It is thin: the spike is about 2,500 lines, including shaders.
 - Tier 3 is mostly content, streaming and tools. Owning that for one reviewer is a poor use of time
@@ -48,7 +50,7 @@ reviewable pull request. Elapsed time depends on review and on access to devices
 | Atmosphere | Physical sky (spike) | Time of day, fog, rain, 2D clouds (spike) | Volumetric clouds, real weather | High |
 | Terrain and water | None | Nested grid terrain and lake (spike), erosion, rivers | Real elevation and imagery, coast and swell | High |
 | Detail and streaming | Per-model levels | Culling on the GPU, tiles loaded in background | Planet scale | High |
-| Large worlds | Camera-relative drawing from 64-bit positions (spike) | Physics and audio origin shifting | Curved earth | Low |
+| Large worlds | One content origin with a 64-bit camera (spike) | An origin per tile, for physics and audio too | Curved earth | Medium |
 | Animation | Skinning and blending | State graphs, foot placement | Motion matching | Medium |
 | Physics | Jolt through [JoltPhysicsSharp](https://github.com/amerkoleci/JoltPhysicsSharp), MIT | Vehicles, terrain colliders | Validated flight or tyre models | Medium |
 | Audio | Position and falloff | Occlusion, reverb, Doppler | Full engine and cabin sound | Low |
@@ -73,15 +75,18 @@ mapping. It loads in about 0.4 s once shaders are cached; the slowest uncached s
 
 ### Measured
 
-**In a live Avalonia window** at 2560x1600, on AC power, the scene and a 2D `GameView` on top held
-the display's 60 Hz for 766 frames: median time between compositor updates 16.67 ms, 95th percentile 17.59 ms, 99th 17.68 ms,
-worst 17.83 ms, no skipped frames. UI thread work was 1.3 ms a frame at the median. This was one
-14 second run with a chase camera, and the first second was left out.
+**In a live Avalonia window** at 2560x1600, on AC power, with the scene and a 2D `GameView` on top,
+the compositor asked for a new frame every 16.67 ms (median), 17.59 ms (95th percentile), 17.68 ms
+(99th) and 17.83 ms (worst) over 766 frames, and a free image was ready every time. UI thread work was
+1.3 ms a frame at the median. This measures how evenly frames were requested, not when they reached the
+screen, in one 14 second run with a chase camera and the first second left out. The spike's clean-up and error handling were
+corrected afterwards; the offscreen tests were repeated, the window run was not.
 
 ![The live window](graphics-3d/window.jpg)
 
 **GPU time offscreen**, from timestamp queries over 200 frames per row, one frame in flight, 4x MSAA.
-Median, then 99th percentile, in milliseconds:
+Only the total per frame is given: the GPU overlaps passes, so the benchmark's per-pass figures cannot
+be added up. Median, then 99th percentile, in milliseconds:
 
 | Resolution | Camera | AC power | Battery, Low Power Mode |
 |---|---|---|---|
@@ -93,7 +98,11 @@ Median, then 99th percentile, in milliseconds:
 | 3840x2160 | Aerial | 17.0 / 17.4 | 28.5 / 32.1 |
 
 - 60 fps allows 16.7 ms. On AC everything fits except 4K from the air. In Low Power Mode it fits at
-  1080p, and from the road only at 2560x1664, so a real view needs a render-scale setting.
+  1080p only: at 2560x1664 the road view takes 17.9 ms once it is composed with the 2D scene. A real
+  view needs a render-scale setting.
+- Longer runs on AC at 2560x1664, 3,000 frames each: 9.0 ms median and 11.3 ms at the 99th percentile
+  from the road; 12.4 ms and 14.0 ms from the air, where forest and lake fill most of the picture.
+- Memory: 798 MB in total for the benchmark at 2560x1664, of which 537 MB is graphics.
 - CPU time to record a frame: median under 1 ms, 99th percentile under 1.4 ms, for 385 to 506 draws
   and 3.2 to 3.5 million triangles submitted.
 - Without MSAA, the 1080p chase view takes 6.7 ms on AC and 8.1 ms in Low Power Mode.
@@ -102,26 +111,49 @@ Median, then 99th percentile, in milliseconds:
 - A NativeAOT build runs and its image is byte-identical to the normal build. iOS requires
   ahead-of-time compilation, so this matters, but it was tested on macOS only.
 
-### Large worlds
+### Distance from the origin
 
-The same view was drawn at increasing distances from the world origin and compared with the view at
-the origin. At 5,000 km, camera-relative drawing is on the left and ordinary 32-bit world coordinates
-are on the right.
+Positions are kept relative to a content origin in 32 bits, with that origin and the camera in 64 bits.
+This removes the usual fault when the whole scene is far from the world's zero point. The pictures show
+the scene 5,000 km out: on the left as built, on the right with ordinary 32-bit world coordinates.
 
-![Precision at 5,000 km](graphics-3d/precision.jpg)
+![The scene 5,000 km from zero](graphics-3d/precision.jpg)
 
-| Distance | Camera-relative, visibly wrong pixels | 32-bit world, visibly wrong pixels |
+It does not by itself give a large world, because content far from its own origin still loses precision.
+Repeating the vertex shader's arithmetic in 32 and 64 bits for points on the car gives this error at
+1920x1080, with the camera about 6 m away:
+
+| Car and camera from the content origin | Worst error | RMS error |
 |---|---|---|
-| 10 km | 0 % | 5.3 % |
-| 100 km | 0 % | 23.6 % |
-| 5,000 km | 0 % | 64.9 % |
+| 4 km | 0.05 px | 0.02 px |
+| 20 km | 0.67 px | 0.29 px |
+| 100 km | 2.9 px | 1.3 px |
+| 1,000 km | 20 px | 8.6 px |
 
-"Visibly wrong" means a channel differs by more than 8 of 255.
+One origin is therefore enough for a map up to about 20 km across from its centre. Anything larger needs
+an origin per tile, which is tier 2 work. An earlier version of this section compared pictures while
+moving the origin and camera together. That could not have shown a difference and has been removed.
+
+### On a phone
+
+The renderer was also run on a Galaxy S24 Ultra (Adreno 750, Vulkan) as a plain Android app, using
+Dawn's October 2026 Android release from its GitHub page. Results from one short run at the phone's
+2340x1080, desktop quality and 4x MSAA: 19.5 ms median and 41 ms at the 95th percentile between frames,
+the battery at 25 C. That is about 50 fps and visibly uneven, so phones need lower quality levels.
+
+### Known faults in the spike
+
+- MSAA is resolved before tone mapping, so very bright edges still look jagged.
+- Shadow offsets are tuned for one field of view and picture shape.
+- WebGPUSharp 0.6.0 takes one native reference too many for every object it creates, so objects made each
+  frame or each time a window changes are never freed. An application must release them itself.
 
 ### Not proven
 
-- No phone, browser, Windows or Linux run.
-- No sustained-heat test: every run here lasted under a minute.
+- **3D inside Avalonia on Android.** The phone run used its own full-screen surface. Sharing the frame with
+  Avalonia there needs a different handle type and has not been tried.
+- No iPhone, browser, Windows or Linux run.
+- No sustained-heat test of this scene: every run here lasted a few minutes at most.
 - Avalonia on macOS cannot start at all while the display is asleep, so automated tests of the window
   need the offscreen path (`compose` mode).
 
@@ -138,17 +170,24 @@ are on the right.
 | Upkeep for us | Renderer, bindings | Renderer, more per platform | C shim, native builds | Engine upgrades | Engine upgrades |
 | Quality ceiling | What we build | What we build | High for models, no terrain or water | High | High |
 
+Not examined, and worth a look before tier 2: OpenGL ES 3 or WebGL 2 through Avalonia's own
+[OpenGL control](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.OpenGL/Controls/OpenGlControlBase.cs),
+which would reach old phones and every browser with a lower ceiling; Silk.NET's Vulkan and WebGPU
+bindings; and Evergine's own engine.
+
 Notes and sources:
 
 - **WebGPU.** The spike uses [WebGPUSharp](https://github.com/EmilSV/WebGPUSharp) 0.6.0, which ships
   Google's Dawn for six desktop targets and supports AOT. It is a small project (45 stars), but much of
   it is generated from Dawn's API, so it can be replaced. It does not bind Dawn's shared-texture
-  functions; the spike adds them. Phones need a Dawn build, or
-  [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases), which publishes iOS and Android
-  binaries. For browsers on .NET 10, [Evergine's binding](https://github.com/EvergineTeam/WebGPU.NET)
+  functions; the spike adds them. For phones,
+  [Dawn's releases](https://github.com/google/dawn/releases) include Android and Apple builds with
+  checksums; the Android one is a static library that must be linked once with the Android NDK.
+  [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) publishes them too. For browsers on .NET 10, [Evergine's binding](https://github.com/EvergineTeam/WebGPU.NET)
   says to use its March 2026 version. [Can I use](https://caniuse.com/webgpu) lists current Chrome,
-  Chrome for Android, iOS Safari and Samsung Internet as supported, desktop Safari as partial, and
-  Firefox for Android as off.
+  Chrome for Android, iOS Safari and Samsung Internet as supported, desktop Safari as partial
+  (macOS 26 or later), desktop Firefox as on by default only on Windows and on Apple silicon with macOS
+  26 or later, and Firefox for Android as off.
 - **Avalonia.** Version 12.2.2 imports
   [IOSurface and MTLSharedEvent on macOS](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Native/Metal.cs).
   Its [iOS Metal device](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/iOS/Avalonia.iOS/Metal/MetalDevice.cs)
@@ -175,7 +214,8 @@ installing another game engine, which was left for a decision.
 
 ## Phones: estimates only
 
-No phone was used. These scale from 3DMark Wild Life Extreme results: about 9,100 for the
+Apart from the single run above, no phone was measured for this table. It scales from 3DMark Wild Life
+Extreme results: about 9,100 for the
 [M4](https://www.notebookcheck.net/Apple-M4-10-core-GPU-Benchmarks-and-Specs.835807.0.html), 5,304 for the
 [iPhone 17 Pro](https://benchmarks.ul.com/en-sc/hardware/phone/Apple+iPhone+17+Pro+review), 4,489 for a
 [Snapdragon 8 Gen 3 phone](https://benchmarks.ul.com/hardware/phone/Samsung+Galaxy+S24+Ultra+review) with
@@ -191,8 +231,8 @@ The M4 figure is from the Unlimited variant, so the ratios are rough.
 
 ## Main risks
 
-1. **Phones.** Native WebGPU libraries for iOS and Android, and Android driver faults, are untested
-   here. This is the first thing tier 1 should do.
+1. **Phones.** One Android phone has run the renderer. Composition with Avalonia, iOS, other Android GPUs
+   and their driver faults are untested. This is the first thing tier 1 should do.
 2. **Upkeep.** A renderer needs care with every OS, driver, Dawn and Avalonia release. Pin versions
    and keep rendered-image tests.
 3. **Two native libraries.** Dawn and wgpu-native share a C API but differ in extensions, and browser
@@ -220,6 +260,8 @@ silicon only; surface sharing is written for Metal.
 
 The car is [Toy Car](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar) from the
 Khronos sample assets, CC0 1.0, by Guido Odendahl and Eric Chadwick. It is downloaded by the script, not
-stored here. The sky follows Hillaire,
+stored here. The tone curve is Stephen Hill's ACES fit from
+[Baking Lab](https://github.com/TheRealMJP/BakingLab), MIT. Dawn is BSD 3-Clause and brings its own
+third-party notices, which an app must ship. The sky follows Hillaire,
 [A Scalable and Production Ready Sky and Atmosphere Rendering Technique](https://diglib.eg.org/handle/10.1111/cgf14050).
 All terrain, trees, grass, water and clouds are generated by the spike's own shaders and code.

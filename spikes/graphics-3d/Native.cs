@@ -191,5 +191,7 @@ internal static unsafe partial class Apple
         return pixels;
     }
 
+    // Exported event pointers are borrowed from Dawn, so anything that keeps one takes its own reference.
+    public static void Retain(nint value) => Send(value, sel_registerName("retain"));
     public static void Release(nint value) => Send(value, sel_registerName("release"));
 }
