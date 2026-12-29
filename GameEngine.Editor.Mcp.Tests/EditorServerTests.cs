@@ -224,6 +224,19 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task ALongJobIsLoggedOnceWithHowItEnded()
+    {
+        var job = EditorServer.TextOf(await _server.CallAsync("game_build", new { waitSeconds = 0 }));
+        Assert.That(job, Does.Contain("job_wait"));
+        await _server.DoAsync("job_wait", new { job = System.Text.Json.Nodes.JsonNode.Parse(job)!["job"]!.GetValue<string>() });
+
+        var events = (await _server.DoAsync("history", new { limit = 1 }))["events"]!.AsArray();
+
+        Assert.That((events[0]!["operation"]!.GetValue<string>(), events[0]!["summary"]!.GetValue<string>()),
+            Is.EqualTo(("game_build", "The game compiles.")));
+    }
+
+    [Test]
     public async Task ASeedReachesASceneThatTakesOne()
     {
         await WriteScene("Seeded", """
