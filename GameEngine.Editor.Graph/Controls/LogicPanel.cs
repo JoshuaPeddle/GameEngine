@@ -40,6 +40,7 @@ public sealed class LogicPanel : UserControl
     private readonly SelectableTextBlock source = new() { Foreground = Ink, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Menlo,Consolas,DejaVu Sans Mono,monospace"), FontSize = 11.5, Padding = new Thickness(10) };
     private readonly ScrollViewer sourceScroll;
     private readonly Border previewFrame;
+    private readonly Grid grid = new();
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly System.Diagnostics.Stopwatch elapsed = new();
 
@@ -89,7 +90,7 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(bar, Dock.Top);
         middle.Children.AddRange([bar, Canvas]);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("230,*,4,430") };
+        grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
         Grid.SetColumn(middle, 1);
         Grid.SetColumn(splitter, 2);
@@ -185,7 +186,7 @@ public sealed class LogicPanel : UserControl
             LogicPage.Area a => OverviewBuilder.Area(logic, a.Name, options),
             _ => OverviewBuilder.Build(logic, options)
         };
-        heading.Text = logic.Name + "  /  " + Page switch
+        heading.Text = Page switch
         {
             LogicPage.Everything => "Everything, step by step",
             LogicPage.Event e => logic.Events.FirstOrDefault(x => x.Id == e.Id)?.Title,
@@ -225,6 +226,7 @@ public sealed class LogicPanel : UserControl
         catch (InvalidOperationException problem) { status.Text = problem.Message; return; }
         play.Content = "Stop";
         previewFrame.IsVisible = true;
+        RevealSide();
         Preview.Focus();
         if (!selfDriven) return;
         elapsed.Restart();
@@ -248,13 +250,22 @@ public sealed class LogicPanel : UserControl
         if (Preview.Problem is { } problem) { status.Text = problem; clock.Stop(); }
     }
 
+    // The side column takes room from the graph, so it waits until there is something in it.
+    private void RevealSide()
+    {
+        if (grid.ColumnDefinitions[3].Width.Value > 0) return;
+        grid.ColumnDefinitions[2].Width = new GridLength(4);
+        grid.ColumnDefinitions[3].Width = new GridLength(430);
+    }
+
     private void ShowSource(SourceSpan? span)
     {
+        if (span != null) RevealSide();
         source.Inlines!.Clear();
         if (span == null)
         {
             where.Text = "Source";
-            source.Inlines.Add(new Run("Click a step to see the C# behind it. Double-click to open it.") { Foreground = Quiet });
+            source.Inlines.Add(new Run("Click a step to see its C#.\nDouble-click a card to open it.") { Foreground = Quiet });
             return;
         }
         where.Text = span.ToString();

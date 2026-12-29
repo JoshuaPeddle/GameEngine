@@ -16,7 +16,7 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
     private const int SharedHelper = 4;
     private const float ColumnGap = 110;
     private const float CardGap = 22;
-    private const float CardWidth = 330;
+    private const float CardWidth = 360;
 
     private readonly Dictionary<string, List<string>> targets = [];
     private readonly Dictionary<string, int> callers = scene.Bodies.SelectMany(b => b.Descendants()).OfType<ActionStep>()
@@ -156,7 +156,7 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
                 Id = "area:" + group.Key, Style = NodeStyle.Method, Title = group.Key, Subtitle = group.First().Source.FileName,
                 Rows = group.OrderBy(m => m.Source.StartLine).Select(m => new GraphRow { Kind = RowKind.Call, Lead = m.Title, Text = Summary(m.Body), Source = m.Source, Target = m.Id }).ToList()
             };
-            GraphMetrics.Measure(node, 0, 0, 400);
+            GraphMetrics.Measure(node, 0, 0, 430);
             return node;
         }).ToList();
 
@@ -167,7 +167,7 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
         foreach (var area in areas)
         {
             int c = Array.IndexOf(heights, heights.Min());
-            area.Offset(startX + c * 430 - area.Bounds.Left, heights[c] - area.Bounds.Top);
+            area.Offset(startX + c * 460 - area.Bounds.Left, heights[c] - area.Bounds.Top);
             heights[c] = area.Bounds.Bottom + CardGap;
         }
         view.Nodes.AddRange(areas);

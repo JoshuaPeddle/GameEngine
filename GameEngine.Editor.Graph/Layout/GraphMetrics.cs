@@ -7,6 +7,8 @@ public static class GraphMetrics
     public const float LineHeight = 18;
     public const float Padding = 12;
     public const float ChipWidth = 58;
+    // Kept clear on the right of every row for its run count, so playing never moves the graph.
+    public const float CountWidth = 34;
     public const float MinimumWidth = 200;
     public const float MaximumWidth = 430;
     public const float SpineInset = 26;
@@ -58,7 +60,7 @@ public static class GraphMetrics
         const float inner = Padding * 2;
         float content = Math.Max(TitleFont.MeasureText(node.Title), node.Subtitle == null ? 0 : SmallFont.MeasureText(node.Subtitle)) + inner + 6;
         foreach (var row in node.Rows)
-            content = Math.Max(content, ChipWidth + Math.Max(TextFont.MeasureText(row.Text), row.Lead == null ? 0 : LeadFont.MeasureText(row.Lead)) + inner);
+            content = Math.Max(content, ChipWidth + Math.Max(TextFont.MeasureText(row.Text), row.Lead == null ? 0 : LeadFont.MeasureText(row.Lead)) + CountWidth + inner);
         float actual = width ?? Math.Clamp(content, MinimumWidth, MaximumWidth);
         float room = actual - inner;
 
@@ -70,8 +72,8 @@ public static class GraphMetrics
         if (node.Rows.Count > 0) top += headed ? 6 : 2;
         foreach (var row in node.Rows)
         {
-            row.LeadLines = row.Lead == null ? [] : Wrap(row.Lead, LeadFont, room - ChipWidth);
-            row.Lines = row.Text.Length == 0 ? [] : Wrap(row.Text, TextFont, room - ChipWidth);
+            row.LeadLines = row.Lead == null ? [] : Wrap(row.Lead, LeadFont, room - ChipWidth - CountWidth);
+            row.Lines = row.Text.Length == 0 ? [] : Wrap(row.Text, TextFont, room - ChipWidth - CountWidth);
             row.Top = top;
             row.Height = (row.LeadLines.Count + row.Lines.Count) * LineHeight + RowGap;
             top += row.Height;

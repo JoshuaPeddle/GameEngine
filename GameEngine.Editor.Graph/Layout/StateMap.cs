@@ -35,7 +35,7 @@ internal static class StateMap
                     Rows = jumps[state].DistinctBy(t => (t.Trigger, t.Condition)).Take(4)
                         .Select(t => new GraphRow { Kind = RowKind.If, Lead = "from any stage", Text = Text(t), Source = t.Source, Site = t.Site }).ToList()
                 };
-                GraphMetrics.Measure(node, x, y, node.Rows.Count > 0 ? 260 : 160);
+                GraphMetrics.Measure(node, x, y, node.Rows.Count > 0 ? 290 : 160);
                 nodes[state] = node;
                 view.Nodes.Add(node);
                 y = node.Bounds.Bottom + RowGap;

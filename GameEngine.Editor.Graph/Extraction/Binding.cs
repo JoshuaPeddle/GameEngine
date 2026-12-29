@@ -57,7 +57,10 @@ internal sealed class CodeModel(Compilation compilation)
 
     public ISymbol? Symbol(SyntaxNode node)
     {
-        var info = For(node).GetSymbolInfo(node);
+        // The right side of `x is Stage.Won` is parsed as a type name even when it is a constant.
+        var info = node is QualifiedNameSyntax { Parent: BinaryExpressionSyntax } name
+            ? For(node).GetSpeculativeSymbolInfo(node.SpanStart, SyntaxFactory.ParseExpression(name.ToString()), SpeculativeBindingOption.BindAsExpression)
+            : For(node).GetSymbolInfo(node);
         return info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
     }
 

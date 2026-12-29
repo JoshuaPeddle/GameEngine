@@ -36,6 +36,7 @@ public sealed class GamePreview : Control, IDisposable
         trace = next;
         Heat = new HeatMap(next.Counts.Length);
         engine = new Engine(audioEnabled: false, assetSource: Content(contentFolder));
+        engine.RenderOptions.DrawFps = false;
         engine.SizeChanged(Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
         engine.ChangeScene(next.CreateScene());
         engine.Tick(0);

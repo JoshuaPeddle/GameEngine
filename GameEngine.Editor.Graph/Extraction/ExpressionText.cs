@@ -279,7 +279,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
                     _ => literal.Token.Text
                 };
             case ThisExpressionSyntax: return "this scene";
-            case IdentifierNameSyntax: return Name(e, scope);
+            case IdentifierNameSyntax or QualifiedNameSyntax: return Name(e, scope);
             case MemberAccessExpressionSyntax member: return Member(member, scope);
             case ConditionalAccessExpressionSyntax conditional: return Conditional(conditional, scope);
             case InvocationExpressionSyntax call: return Call(call, scope);
@@ -464,6 +464,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
             case "GetEntitiesWithTag" or "GetEntityWithTag" when arguments.Count == 1: return Unquote(First());
             case "GetEntitiesWithComponent" or "GetEntitiesWithComponents" or "GetEntitiesWith" when method!.TypeArguments.Length > 0:
                 return "entities with " + Words.List(method.TypeArguments.Select(t => Words.ComponentName(t.Name)).ToList(), "and");
+            case "GetValues" when method!.TypeArguments.Length == 1: return "every " + Words.Lower(method.TypeArguments[0].Name);
             case "NextDouble": return "a random amount";
             case "Next" when code.Type(receiver ?? call)?.Name == "Random": return "a random number";
         }

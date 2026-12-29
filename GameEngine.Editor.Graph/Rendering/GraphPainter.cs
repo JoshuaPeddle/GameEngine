@@ -265,11 +265,9 @@ public static class GraphPainter
         if (state.Count is { } count && row.Site >= 0)
         {
             string times = count(row.Site) is var n && n == 0 ? "never" : "×" + (n < 1000 ? n.ToString() : n < 10_000 ? $"{n / 1000.0:0.0}k" : $"{n / 1000}k");
-            using var shade = Fill(CardFill.WithAlpha(220));
             using var tint = Fill(n == 0 ? SKColor.Parse("#7B8698") : Hot);
             float width = GraphMetrics.SmallFont.MeasureText(times);
-            canvas.DrawRect(SKRect.Create(node.Bounds.Right - width - 14, top + 1, width + 8, 15), shade);
-            canvas.DrawText(times, node.Bounds.Right - width - 10, top + 13, SKTextAlign.Left, GraphMetrics.SmallFont, tint);
+            canvas.DrawText(times, node.Bounds.Right - width - 9, top + 13, SKTextAlign.Left, GraphMetrics.SmallFont, tint);
         }
     }
 
