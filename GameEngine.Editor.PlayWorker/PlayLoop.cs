@@ -74,6 +74,7 @@ internal sealed class PlayLog : TextWriter
 
     private readonly Queue<string> _lines = new();
     private readonly StringBuilder _current = new();
+    private int _cut;
     private int _dropped;
 
     public override Encoding Encoding => Encoding.UTF8;
@@ -86,6 +87,8 @@ internal sealed class PlayLog : TextWriter
                 Flush(_current.ToString().TrimEnd('\r'));
             else if (_current.Length < MaxLineLength)
                 _current.Append(value);
+            else
+                _cut++;
         }
     }
 
@@ -106,7 +109,8 @@ internal sealed class PlayLog : TextWriter
     private void Flush(string line)
     {
         _current.Clear();
-        _lines.Enqueue(line);
+        _lines.Enqueue(_cut == 0 ? line : $"{line}... ({_cut} more characters)");
+        _cut = 0;
         if (_lines.Count <= MaxLines)
             return;
 

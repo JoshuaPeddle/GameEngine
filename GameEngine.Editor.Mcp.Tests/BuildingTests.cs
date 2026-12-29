@@ -34,22 +34,32 @@ public class BuildingTests
     }
 
     [Test]
-    public void ChildProcessesDoNotInheritCredentialsOrBuildOverrides()
+    public void ChildProcessesSeeOnlyWhatIsKnownToBeHarmless()
     {
-        string[] names = ["MY_API_TOKEN", "STORE_PASSWORD", "RestoreConfigFile", "MSBuildSDKsPath", "HARMLESS"];
+        string[] names = ["MY_API_TOKEN", "FAKE_SIGNING_KEY", "GH_PAT", "SOME_AUTH", "RestoreConfigFile", "MSBuildSDKsPath", "ANYTHING_ELSE", "LC_TIME", "NUGET_PACKAGES"];
+        var before = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         foreach (var name in names)
             Environment.SetEnvironmentVariable(name, "value");
+        Environment.SetEnvironmentVariable("HTTPS_PROXY", "http://user:password@proxy");
 
         try
         {
             var environment = ProcessRunner.Prepare("dotnet", [], Path.GetTempPath()).Environment;
-            Assert.That(names.Where(environment.ContainsKey), Is.EqualTo(new[] { "HARMLESS" }));
+            Assert.That(names.Append("HTTPS_PROXY").Where(environment.ContainsKey), Is.EqualTo(new[] { "LC_TIME", "NUGET_PACKAGES" }));
         }
         finally
         {
-            foreach (var name in names)
-                Environment.SetEnvironmentVariable(name, null);
+            foreach (var (name, value) in before)
+                Environment.SetEnvironmentVariable(name, value);
+            Environment.SetEnvironmentVariable("HTTPS_PROXY", null);
         }
+    }
+
+    [Test]
+    public void AProgramThatIsNotInstalledIsNamed()
+    {
+        Assert.That(async () => await ProcessRunner.RunAsync("no-such-program", [], Path.GetTempPath(), TimeSpan.FromSeconds(30), default),
+            Throws.TypeOf<OperationException>().With.Message.Contains("'no-such-program' could not be started"));
     }
 
     [Test]

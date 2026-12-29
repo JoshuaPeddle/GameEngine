@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.PlayWorker;
 
 namespace GameEngine.Editor.Operations.Building;
 
@@ -56,7 +57,7 @@ public static partial class TestRunner
         try
         {
             var outcome = await ProcessRunner.RunAsync(ProcessRunner.DotNet, arguments, project.Files.Root, timeout, cancellation,
-                line => progress.Latest = line);
+                line => progress.Latest = line, project.PassedEnvironment);
 
             var file = Path.Combine(results, "results.trx");
             if (File.Exists(file))
@@ -111,7 +112,7 @@ public static partial class TestRunner
         return null;
     }
 
-    private static string Shorten(string text) => text.Length <= 1000 ? text : text[..1000] + "...";
+    private static string Shorten(string text) => Shortened.To(text, 1000);
 
     [GeneratedRegex(@"^[\w.]{1,200}$")]
     private static partial Regex TestName();

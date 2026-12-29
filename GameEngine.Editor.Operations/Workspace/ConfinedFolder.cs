@@ -4,8 +4,6 @@ namespace GameEngine.Editor.Operations.Workspace;
 // every symbolic link on the way followed, so neither ".." nor a link can lead outside.
 public sealed class ConfinedFolder
 {
-    private const int MaxLinks = 40;
-
     private static readonly string[] SecretExtensions =
         [".keystore", ".jks", ".p8", ".p12", ".pfx", ".pem", ".key", ".mobileprovision", ".provisionprofile"];
 
@@ -13,7 +11,7 @@ public sealed class ConfinedFolder
 
     public ConfinedFolder(string folder)
     {
-        Root = Real(Path.GetFullPath(folder));
+        Root = Real(folder);
         if (!Directory.Exists(Root))
             throw new OperationException($"The folder '{folder}' does not exist.");
     }
@@ -27,7 +25,7 @@ public sealed class ConfinedFolder
     public string Relative(string fullPath) =>
         Path.GetRelativePath(Root, fullPath).Replace('\\', '/');
 
-    public bool Contains(string fullPath) => IsInside(Real(Path.GetFullPath(fullPath)));
+    public bool Contains(string fullPath) => IsInside(Real(fullPath));
 
     private string Resolve(string path, bool writing)
     {
@@ -76,7 +74,8 @@ public sealed class ConfinedFolder
     public IEnumerable<string> Files(string? below = null)
     {
         var pending = new Stack<string>();
-        pending.Push(below ?? Root);
+        if (below == null || (Directory.Exists(below) && Contains(below)))
+            pending.Push(below ?? Root);
 
         while (pending.TryPop(out var folder))
         {
@@ -98,38 +97,44 @@ public sealed class ConfinedFolder
         }
     }
 
-    private bool IsInside(string full) =>
-        full == Root || full.StartsWith(Path.EndsInDirectorySeparator(Root) ? Root : Root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    /// <summary>Links below a folder, which are never followed: where they lead can change at any time.</summary>
+    public IEnumerable<(string Path, bool LeadsOutside)> Links(string below)
+    {
+        if (!Contains(below))
+        {
+            yield return (Relative(below), true);
+            yield break;
+        }
+
+        if (!Directory.Exists(below))
+            yield break;
+
+        foreach (var entry in Directory.EnumerateFileSystemEntries(below).Order(StringComparer.Ordinal))
+        {
+            if (new FileInfo(entry).LinkTarget != null)
+                yield return (Relative(entry), !Contains(entry));
+            else if (Directory.Exists(entry))
+            {
+                foreach (var link in Links(entry))
+                    yield return link;
+            }
+        }
+    }
+
+    private bool IsInside(string full) => Core.RealPath.IsInside(Root, full);
 
     /// <summary>Where a path really leads, with every link on the way followed.</summary>
-    public static string RealPath(string path) => Real(Path.GetFullPath(path));
+    public static string RealPath(string path) => Real(path);
 
     private static string Real(string path)
     {
-        for (var links = 0; links < MaxLinks; links++)
+        try
         {
-            var root = Path.GetPathRoot(path)!;
-            var segments = path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
-            var current = root;
-            string? redirected = null;
-
-            for (var index = 0; index < segments.Length; index++)
-            {
-                current = Path.Combine(current, segments[index]);
-                if (new FileInfo(current).LinkTarget is not { } target)
-                    continue;
-
-                var destination = Path.GetFullPath(target, Path.GetDirectoryName(current)!);
-                redirected = Path.Combine([destination, .. segments[(index + 1)..]]);
-                break;
-            }
-
-            if (redirected == null)
-                return current;
-
-            path = redirected;
+            return Core.RealPath.Of(path);
         }
-
-        throw new OperationException($"'{Path.GetFileName(path)}' is a loop of symbolic links.");
+        catch (IOException problem)
+        {
+            throw new OperationException(problem.Message);
+        }
     }
 }

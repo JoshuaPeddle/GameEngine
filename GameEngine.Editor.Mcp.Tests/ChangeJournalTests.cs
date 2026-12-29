@@ -72,6 +72,51 @@ public class ChangeJournalTests
     }
 
     [Test]
+    public async Task ABlockedChangeCanBeSkippedToReachTheOnesBefore()
+    {
+        await Commit(Change("b.txt", "first"));
+        await Commit(Change("b.txt", "second"));
+        await Commit(Change("a.txt", "two"));
+        File.WriteAllText(Path.Combine(_files.Root, "a.txt"), "typed by a person");
+
+        Assert.That(async () => await _journal.UndoAsync(default), Throws.TypeOf<OperationException>().With.Message.Contains("skipBlocked"));
+        var (undone, skipped) = await _journal.UndoAsync(default, skipBlocked: true);
+        await _journal.UndoAsync(default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(undone.Files[0].Path, Is.EqualTo("b.txt"));
+            Assert.That(skipped, Has.Count.EqualTo(1));
+            Assert.That((Read("a.txt"), Exists("b.txt")), Is.EqualTo(("typed by a person", false)));
+        });
+    }
+
+    [Test]
+    public async Task AChangeThatWasRecordedButOnlyHalfWrittenCanStillBeUndone()
+    {
+        await Commit(Change("a.txt", "two"), Change("b.txt", "made"));
+        File.WriteAllText(Path.Combine(_files.Root, "a.txt"), "one");
+
+        await _journal.UndoAsync(default);
+
+        Assert.That((Read("a.txt"), Exists("b.txt")), Is.EqualTo(("one", false)), "a crash between the record and the last file leaves exactly this");
+    }
+
+    [Test]
+    public async Task AHistoryThatNamesAFileInsteadOfAHashIsNotFollowed()
+    {
+        _temporary.Write("outside.txt", "secret");
+        await Commit(Change("a.txt", "two"));
+        var journal = Path.Combine(_state.History, "journal.json");
+        var before = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(journal))!;
+        before["entries"]![0]!["files"]![0]!["before"] = Path.Combine(_temporary.Path, "outside.txt");
+        await File.WriteAllTextAsync(journal, before.ToJsonString());
+
+        Assert.That(async () => await _journal.UndoAsync(default), Throws.TypeOf<OperationException>());
+        Assert.That(Read("a.txt"), Is.EqualTo("two"));
+    }
+
+    [Test]
     public void AStaleRevisionWritesNothingAtAll()
     {
         Assert.That(async () => await Commit(Change("b.txt", "made"), Change("a.txt", "two", "000000000000")),

@@ -50,7 +50,7 @@ internal sealed class PlaySession
         var sounds = new SoundRecorder();
         AudioBackends.Factory = () => sounds;
 
-        var engine = new Engine(audioEnabled: true, assetSource: new FileAssetSource(folder));
+        var engine = new Engine(audioEnabled: true, assetSource: new GameFiles(folder));
         engine.RenderOptions.DrawBoundingBoxes = false;
         engine.SizeChanged(scene.VirtualWidth, scene.VirtualHeight);
         engine.ChangeScene(scene);
@@ -248,6 +248,7 @@ internal sealed class SoundRecorder : SilentAudioBackend
     private const int MaxSounds = 100;
 
     private readonly List<string> _played = [];
+    private int _notListed;
 
     public long Tick { get; set; }
 
@@ -257,13 +258,18 @@ internal sealed class SoundRecorder : SilentAudioBackend
     {
         if (_played.Count < MaxSounds)
             _played.Add($"{soundName} at tick {Tick}");
+        else
+            _notListed++;
         return true;
     }
 
     public string[] Take()
     {
+        if (_notListed > 0)
+            _played.Add($"and {_notListed} more");
         var taken = _played.ToArray();
         _played.Clear();
+        _notListed = 0;
         return taken;
     }
 }

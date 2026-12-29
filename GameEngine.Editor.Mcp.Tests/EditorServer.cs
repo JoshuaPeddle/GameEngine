@@ -19,13 +19,13 @@ public sealed class EditorServer : IAsyncDisposable
     public static string Assembly => Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll");
 
     public static async Task<EditorServer> StartAsync(
-        string projects, string state, IDictionary<string, string?>? environment = null)
+        string projects, string state, IDictionary<string, string?>? environment = null, params string[] more)
     {
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "gameengine-editor",
             Command = "dotnet",
-            Arguments = [Assembly, "--projects", projects, "--state", state, "--engine-packages", await Packages.Value],
+            Arguments = [Assembly, "--projects", projects, "--state", state, "--engine-packages", await Packages.Value, .. more],
             EnvironmentVariables = environment ?? new Dictionary<string, string?>(),
             StandardErrorLines = line => TestContext.Progress.WriteLine($"server: {line}")
         });

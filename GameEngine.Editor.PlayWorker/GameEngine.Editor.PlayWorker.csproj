@@ -14,4 +14,7 @@
     <PackageReference Include="SkiaSharp" ExcludeAssets="runtime;native" PrivateAssets="all" />
     <ProjectReference Include="..\GameEngine.Core\GameEngine.Core.csproj" Private="false" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\GameEngine.Core\RealPath.cs" Link="RealPath.cs" />
+  </ItemGroup>
 </Project>

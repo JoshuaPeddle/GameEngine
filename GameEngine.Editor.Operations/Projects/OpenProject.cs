@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Workspace;
@@ -8,9 +7,11 @@ namespace GameEngine.Editor.Operations.Projects;
 public sealed class OpenProject : IAsyncDisposable
 {
     private readonly FileStream _sessionLock;
+    private readonly IReadOnlyList<string> _passEnvironment;
 
-    public OpenProject(string folder, string stateFolder, string sessionId)
+    public OpenProject(string folder, string stateFolder, string sessionId, IReadOnlyList<string>? passEnvironment = null)
     {
+        _passEnvironment = passEnvironment ?? [];
         Files = new ConfinedFolder(folder);
         Game = GameProject.Find(Files);
         State = new ProjectState(stateFolder, Files.Root);
@@ -34,14 +35,18 @@ public sealed class OpenProject : IAsyncDisposable
 
     public ChangeJournal Journal { get; }
 
-    /// <summary>The revision of each file that this session last saw, by full path.</summary>
-    public ConcurrentDictionary<string, string> SeenRevisions { get; } = new();
 
     public ActivityLog Activity { get; }
 
     public GameBuilder Builder { get; }
 
     public GamePlayer Player { get; }
+
+    /// <summary>Variables the user chose to share with builds, tests and running games, beyond the usual ones.</summary>
+    public IReadOnlyDictionary<string, string> PassedEnvironment => _passEnvironment
+        .Select(name => (Name: name, Value: Environment.GetEnvironmentVariable(name)))
+        .Where(variable => variable.Value != null)
+        .ToDictionary(variable => variable.Name, variable => variable.Value!);
 
     /// <summary>Build output and test results of this session only. Deleted when it ends.</summary>
     public string SessionFolder { get; }

@@ -89,13 +89,25 @@ a container (see below).
 Within that, what callers ask for directly is confined:
 
 - Every path is relative to the open project. `..`, absolute paths, drive letters, alternate
-  streams and symbolic links that lead outside are refused; the check follows every link first
-  and judges the real location. Imports may also read from folders named with `--import-from`.
+  streams and symbolic links that lead outside are refused; the check follows every link first and
+  judges the real location. It is one function, `RealPath`, which arguments, recordings, asset
+  manifests, levels and the running game's own file access all go through.
+- A project may come from anyone, so opening or inspecting one shows nothing from outside it and
+  runs nothing in it. Building and playing it does run it.
 - The projects folder cannot be a disk or a home folder.
-- Git's own files are off limits, because a hook written there would run later, elsewhere.
+- Git's own files are off limits, because a hook written there would run silently, on this machine,
+  the next time anyone uses git. Workflows under `.github` are ordinary project files: they show up
+  in a diff and run on GitHub, and only after someone pushes them.
 - Keys and credentials (`.p8`, `.jks`, `.env` and similar) are never read, written or listed.
-- Builds, tests and running games do not inherit environment variables whose names look like
-  secrets. Signing settings are given as the *name* of a variable and are never returned or logged.
+- Builds, tests and running games see only environment variables from a short list of harmless ones
+  (`ProcessRunner.Allowed`): where the SDKs and folders are, the language, and a proxy whose address
+  holds no password. `--pass-environment NAME` adds one for a game that needs it.
+- The state folder holds copies of project files, so it is created for its owner alone, and one that
+  others can write to is refused.
+- Every program the server starts ends with it, even when it is killed: each runs under a small
+  supervisor that notices the closed pipe. The C# compiler server is the one exception. It belongs to
+  the .NET SDK, is shared by every build on the machine, runs no code of a project except its
+  analyzers, and ends by itself after ten idle minutes.
 - Nothing listens on the network. The server itself makes one kind of request, `doctor`'s check
   that nuget.org answers. `dotnet` restores packages from there.
 - A new project's `nuget.config` clears inherited feeds and maps `GameEngine.*` to the packages in
@@ -111,10 +123,17 @@ Files on disk are the only truth, and nobody's work is replaced silently.
   highlights what is new for a few seconds, and keeps the selection. The change goes on the
   editor's undo stack, so the normal Undo takes it back.
 - With unsaved edits, nothing on screen is touched. A notice offers *Take that version* or
-  *Keep mine*, and saving is refused until one is chosen.
+  *Keep mine*, and saving is refused until one is chosen. That goes for levels, code, and the
+  textures, animations and sounds together, where keeping yours also keeps what the agent added.
+- Both sides look at a file and replace it under the same lock.
+- Replacing or deleting a file, and editing entities by number, needs the file to be as the agent
+  last saw it.
 - Saves made in the editor appear in the agent's `history`.
-- *Follow changes*, off by default, brings whatever was just changed to the front.
-- The server's `undo` refuses if the file was changed since by anything else.
+- *Follow changes*, off by default, brings whatever was just changed to the front. When the agent
+  plays its game, the editor shows the picture the agent got. It does not run the agent's scene: a
+  scene can hang or end its process, and the editor holds the person's unsaved work.
+- The server's `undo` refuses if the file was changed since by anything else, and can then be told
+  to leave that change alone and go on to the one before it.
 
 ## Tools
 
@@ -166,7 +185,7 @@ performance figures, the engine reference and the machine check.
 
 | | What it needs | What was tested |
 |---|---|---|
-| 1. Locked-down sandbox | `mcp.Dockerfile` builds an image whose package cache is already filled. No display, GPU or network after that. | All 81 tests of `GameEngine.Editor.Mcp.Tests` in that image with `--network none`, on x64 Linux: a new game made, built, played, screenshotted and tested. CI repeats it on every pull request. |
+| 1. Locked-down sandbox | `mcp.Dockerfile` builds an image whose package cache is already filled. No display, GPU or network after that. | Every test of `GameEngine.Editor.Mcp.Tests`, in that image with `--network none`: a new game made, built, played, screenshotted and tested. CI runs it on every pull request. |
 | 2. Cloud machine, several agents | One server per agent. Sessions share nothing but files: separate build output, a lock for each project's build and one for its files. | The end-to-end tests run on Linux in CI. Two servers playing and writing to one project at once is one of them. |
 | 3. Local, with the editor open | Open the same project in the editor. | The editor's tests run a real session beside an open project, including conflicts both ways. The window was watched offscreen while a client worked. |
 | 4. No display, perhaps a phone | Nothing more. Screenshots come back in the conversation, and `history` says what was done in plain sentences. | The same end-to-end tests, which never open a window. Following from a phone depends on the client and was not tested. |

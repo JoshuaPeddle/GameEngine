@@ -16,6 +16,14 @@ internal sealed class ProjectOperations(EditorSession session)
         [Description("Which way a phone is held. Defaults to any.")] GameOrientation? orientation = null,
         CancellationToken cancellation = default)
     {
+        // Everything that can be refused is refused before there is a project to clean up.
+        var settings = new ProjectSettings.Values(
+            displayName ?? name,
+            applicationId ?? ProjectSettings.PlaceholderPrefix + new string([.. name.Where(char.IsAsciiLetterOrDigit)]).ToLowerInvariant(),
+            "1.0", 1, orientation);
+        ProjectSettings.Validate(settings);
+        session.RequireIdle();
+
         var packages = session.Packages ?? throw new OperationException(
             "New projects need the engine's NuGet packages, which were not found beside this server. The doctor operation says how to add them.");
 
@@ -24,14 +32,14 @@ internal sealed class ProjectOperations(EditorSession session)
             throw new OperationException(created.Message.Replace(session.Projects.Root + Path.DirectorySeparatorChar, string.Empty));
 
         var project = await session.OpenAsync(name);
-        var changes = new ProjectSettings(project).Change(new ProjectSettings.Values(
-            displayName ?? name,
-            applicationId ?? ProjectSettings.PlaceholderPrefix + new string([.. name.Where(char.IsLetterOrDigit)]).ToLowerInvariant(),
-            "1.0", 1, orientation));
 
         // Part of making the project, so not something undo should take apart.
-        foreach (var change in changes)
+        foreach (var change in new ProjectSettings(project).Change(settings))
             Workspace.ChangeJournal.Replace(project.Files.ResolveForWriting(change.Path), change.Content);
+
+        // Nobody else has touched it yet, so its files may be replaced or deleted unread.
+        foreach (var file in project.Files.Files())
+            project.Journal.Seen[file] = Workspace.ChangeJournal.RevisionOf(file)!;
 
         return OperationResult.Of($"Created {name} with engine {packages.Version} and opened it.", Describe(project));
     }
@@ -126,6 +134,10 @@ internal sealed class ProjectOperations(EditorSession session)
         });
     }
 
+    private const int MaxNames = 100;
+
+    private static int? NotShown(int count) => count > MaxNames ? count - MaxNames : null;
+
     internal static object Describe(OpenProject project)
     {
         var game = project.Game;
@@ -139,8 +151,10 @@ internal sealed class ProjectOperations(EditorSession session)
                 : new
                 {
                     textures = manifest.Textures.Count,
-                    animations = manifest.Animations.Select(animation => animation.Name).Take(60),
-                    sounds = manifest.Sounds.Select(sound => sound.Name).Take(60)
+                    animations = manifest.Animations.Select(animation => animation.Name).Take(MaxNames),
+                    animationsNotShown = NotShown(manifest.Animations.Count),
+                    sounds = manifest.Sounds.Select(sound => sound.Name).Take(MaxNames),
+                    soundsNotShown = NotShown(manifest.Sounds.Count)
                 };
         }
         catch (OperationException problem)
