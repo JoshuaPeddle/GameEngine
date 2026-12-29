@@ -4,14 +4,13 @@ namespace GameEngine.Core.Systems
 {
     public class AnimationSystem : ISystem
     {
+        private readonly ComponentQuery<CAnimation> animated = new();
+
         public void Update(EntityManager entityManager, double deltaSeconds)
         {
-            var entities = entityManager.GetEntitiesWithComponent<CAnimation>();
-            for (int i = 0; i < entities.Count; i++)
-            {
-                var animation = entities[i].GetComponent<CAnimation>();
+            animated.Refresh(entityManager);
+            foreach (var (_, animation) in animated.Items)
                 animation.Update(deltaSeconds);
-            }
         }
     }
 }

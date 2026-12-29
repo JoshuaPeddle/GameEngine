@@ -169,25 +169,59 @@ namespace GameEngine.Core
         private RenderSnapshot? _readerSnapshot;
         private RenderSnapshot? _fillingSnapshot;
 
+        // Stamped onto each snapshot as it is published, so assets can be matched to the last
+        // snapshot that might still draw them.
+        private long _publishedSnapshots;
+
         /// Called by the UI/render thread to get a consistent view of entity state.
-        /// The returned buffer stays valid until this method is called again, at which point
-        /// the previous one is recycled — so one reader thread per engine is assumed.
+        /// The returned buffer stays valid until this method is called again or the snapshot is
+        /// released, at which point it is recycled — so one reader thread per engine is assumed.
+        /// A second reader painting through the engine's own RenderSystem never meets a released
+        /// texture, but its buffer can be refilled while it paints. A reader that paints any other
+        /// way must be the only one.
         /// The lock is only held long enough to swap references (nanoseconds).
         public RenderSnapshot GetRenderSnapshot()
         {
+            RenderSnapshot current;
+            List<Assets>? unused;
             lock (_snapshotLock)
             {
                 // Hand back the buffer from the previous paint so the engine can refill it.
-                if (_readerSnapshot != null)
-                    _readerSnapshot.Readers--;
-
+                ReturnReaderSnapshot();
                 _readerSnapshot = _publishedSnapshot;
-                if (_readerSnapshot == null)
-                    return RenderSnapshot.Empty;
-
-                _readerSnapshot.Readers++;
-                return _readerSnapshot;
+                if (_readerSnapshot != null)
+                    _readerSnapshot.Readers++;
+                current = _readerSnapshot ?? RenderSnapshot.Empty;
+                unused = TakeUnusedAssets();
             }
+
+            DisposeAll(unused);
+            return current;
+        }
+
+        /// <summary>
+        /// Called by the render thread once it has finished painting the snapshot it was given.
+        /// Optional while the engine runs, but the textures of a disposed engine are only released
+        /// once nobody holds a snapshot of it.
+        /// </summary>
+        public void ReleaseRenderSnapshot()
+        {
+            List<Assets>? unused;
+            lock (_snapshotLock)
+            {
+                ReturnReaderSnapshot();
+                unused = TakeUnusedAssets();
+            }
+
+            DisposeAll(unused);
+        }
+
+        // Caller must hold _snapshotLock.
+        private void ReturnReaderSnapshot()
+        {
+            if (_readerSnapshot != null)
+                _readerSnapshot.Readers--;
+            _readerSnapshot = null;
         }
 
         /// Engine thread: fill a buffer nobody is reading with current entity state and publish it.
@@ -204,11 +238,16 @@ namespace GameEngine.Core
             // and excluded from any further rent, so nothing else can touch it.
             EntityManager.BuildRenderSnapshot(buffer, Fault is null ? Systems.TryGet<ParticleSystem>() : null);
 
+            List<Assets>? unused;
             lock (_snapshotLock)
             {
+                buffer.Sequence = ++_publishedSnapshots;
                 _publishedSnapshot = buffer;
                 _fillingSnapshot = null;
+                unused = TakeUnusedAssets();
             }
+
+            DisposeAll(unused);
         }
 
         // Caller must hold _snapshotLock.
@@ -267,6 +306,15 @@ namespace GameEngine.Core
 
         // Scene-change handoff to engine thread
         private Scene? _pendingScene;
+        private bool _pendingFreshAssets;
+        private bool _sceneInitialized;
+        private volatile bool _leavingScene;
+
+        // The engine owns what LoadAssets returns. A set the game has finished with waits here
+        // until every snapshot that could draw its textures has been replaced and released.
+        private readonly Dictionary<string, Assets> _sharedAssets = [];
+        private readonly List<(Assets Assets, long LastSnapshot)> _retiredAssets = [];
+        private bool _assetsClosed;
         private volatile bool _pauseUntilFirstPresent;
 
         public IAssetSource AssetSource { get; }
@@ -422,9 +470,20 @@ namespace GameEngine.Core
 
         private void PumpPendingWork()
         {
-            var scene = Interlocked.Exchange(ref _pendingScene, null);
-            if (scene != null)
-                ApplySceneChange(scene);
+            if (Volatile.Read(ref _pendingScene) != null)
+            {
+                Scene? scene;
+                bool freshAssets;
+                lock (_lifecycleLock)
+                {
+                    scene = Interlocked.Exchange(ref _pendingScene, null);
+                    freshAssets = _pendingFreshAssets;
+                    _pendingFreshAssets = false;
+                }
+
+                if (scene != null)
+                    ApplySceneChange(scene, freshAssets);
+            }
 
             DrainPostedWork();
         }
@@ -504,6 +563,7 @@ namespace GameEngine.Core
                 return;
 
             Stop();
+            lock (_frameLock) UnloadCurrentScene();
             if (!OperatingSystem.IsBrowser()) _loopWake.Dispose();
             HostServices.Dispose();
             Systems.Dispose();
@@ -516,6 +576,16 @@ namespace GameEngine.Core
                 currentScene = null;
                 Interlocked.Exchange(ref _pendingScene, null);
             }
+
+            _assetsClosed = true;
+            RetireSharedAssets();
+            List<Assets>? unused;
+            lock (_snapshotLock)
+            {
+                _publishedSnapshot = null;
+                unused = TakeUnusedAssets();
+            }
+            DisposeAll(unused);
             GC.SuppressFinalize(this);
         }
 
@@ -557,24 +627,119 @@ namespace GameEngine.Core
             if (!_presenting) PublishRenderSnapshot();
         }
 
-        // Queue the scene change; it will be applied on the engine thread
-        public void ChangeScene(Scene scene)
+        // Queue the scene change; it will be applied on the engine thread. A host replacing the
+        // scene from outside, as an editor does after its files change, starts from fresh assets.
+        public void ChangeScene(Scene scene) => QueueScene(scene, freshAssets: true);
+
+        // A game moving between its own scenes keeps the assets it has already decoded.
+        internal void ContinueWith(Scene scene) => QueueScene(scene, freshAssets: false);
+
+        // A timer or callback can outlive its scene. What it asks for by then is out of date, and
+        // granting it would throw the player out of the scene they have moved on to.
+        internal void ContinueWith(Scene scene, Scene from)
+        {
+            if (!_leavingScene && ReferenceEquals(Volatile.Read(ref currentScene), from))
+                ContinueWith(scene);
+        }
+
+        private void QueueScene(Scene scene, bool freshAssets)
         {
             ArgumentNullException.ThrowIfNull(scene);
             lock (_lifecycleLock)
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
+                _pendingFreshAssets |= freshAssets;
                 Interlocked.Exchange(ref _pendingScene, scene);
                 RequestFrame();
             }
         }
 
-        // Called from engine thread
-        private void ApplySceneChange(Scene scene)
+        private void RetireSharedAssets()
         {
+            lock (_snapshotLock)
+            {
+                foreach (var assets in _sharedAssets.Values)
+                {
+                    assets.Retire();
+                    _retiredAssets.Add((assets, _publishedSnapshots));
+                }
+            }
+
+            _sharedAssets.Clear();
+        }
+
+        // Caller must hold _snapshotLock, and dispose the result after letting go of it.
+        private List<Assets>? TakeUnusedAssets()
+        {
+            if (_retiredAssets.Count == 0)
+                return null;
+
+            long oldest = Math.Min(
+                _publishedSnapshot?.Sequence ?? long.MaxValue,
+                _readerSnapshot?.Sequence ?? long.MaxValue);
+            List<Assets>? unused = null;
+            for (int i = _retiredAssets.Count - 1; i >= 0; i--)
+            {
+                if (_retiredAssets[i].LastSnapshot >= oldest)
+                    continue;
+                (unused ??= []).Add(_retiredAssets[i].Assets);
+                _retiredAssets.RemoveAt(i);
+            }
+
+            return unused;
+        }
+
+        // Done between draws, because more than one reader may be painting: whoever is mid-paint
+        // finishes first, and a paint that starts afterwards leaves out what is gone. Without a
+        // render system the engine is disposed and can no longer draw.
+        private void DisposeAll(List<Assets>? unused)
+        {
+            if (unused == null)
+                return;
+
+            if (Systems.TryGet<RenderSystem>() is { } renderSystem)
+                renderSystem.DisposeBetweenDraws(unused);
+            else
+                unused.ForEach(assets => assets.Dispose());
+        }
+
+        internal Assets LoadAssets(string manifestPath)
+        {
+            ObjectDisposedException.ThrowIf(_assetsClosed, this);
+            if (!_sharedAssets.TryGetValue(manifestPath, out var assets))
+            {
+                assets = new Assets(manifestPath, AssetSource);
+                _sharedAssets[manifestPath] = assets;
+            }
+
+            return assets;
+        }
+
+        // Leaving a scene cannot be refused: stopping here would strand the player in a scene that
+        // has already let go of what it holds. The host hears about the failure through FaultAction,
+        // and Fault is cleared when the next scene starts.
+        private void UnloadCurrentScene()
+        {
+            _leavingScene = true;
+            if (!_sceneInitialized || currentScene is not { } leaving)
+                return;
+
+            _sceneInitialized = false;
+            try { leaving.Unload(); }
+            catch (Exception exception) { Fail("scene unload", null, exception); }
+        }
+
+        // Called from engine thread
+        private void ApplySceneChange(Scene scene, bool freshAssets)
+        {
+            UnloadCurrentScene();
+            if (freshAssets)
+                RetireSharedAssets();
+
             Volatile.Write(ref _fault, null);
             UpdateHostServices();
-            currentScene = scene;
+            Volatile.Write(ref currentScene, scene);
+            _leavingScene = false;
             scene.Engine = this;
 
             // Assets are not touched here — they belong to whoever created them, and a snapshot
@@ -584,6 +749,7 @@ namespace GameEngine.Core
             try
             {
                 currentScene.Initialize(EntityManager, InputManager, Systems.TryGet<AudioSystem>(), ResetScene);
+                _sceneInitialized = true;
             }
             catch (Exception exception)
             {
@@ -613,15 +779,9 @@ namespace GameEngine.Core
             InvalidateAction?.Invoke();
         }
 
-        public void ResetScene(Scene? scene = null)
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
-            EntityManager.Clear();
-            if (scene != null)
-                ChangeScene(scene);
-            else
-                ChangeScene(currentScene!);
-        }
+        // The world is left alone until the change is applied, so the scene being left finishes
+        // its frame and runs Unload with its entities still there, as it does for ChangeScene.
+        public void ResetScene(Scene? scene = null) => ContinueWith(scene ?? currentScene!);
 
         private double CalculateDeltaTime()
         {

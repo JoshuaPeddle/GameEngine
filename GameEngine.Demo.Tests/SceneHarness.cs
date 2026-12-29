@@ -14,42 +14,47 @@ public sealed class SceneHarness
     public EntityManager Entities => Engine.EntityManager;
     public InputManager Input => Engine.InputManager;
 
+    private EngineFault? reported;
+
     private SceneHarness(Engine engine, Scene scene)
     {
         Engine = engine;
         Scene = scene;
+        engine.FaultAction = fault => reported ??= fault;
     }
 
     public static SceneHarness Load(Scene scene, bool audioEnabled = false)
     {
         var engine = new Engine(audioEnabled: audioEnabled);
+        var harness = new SceneHarness(engine, scene);
         engine.SizeChanged(800, 600);
         engine.ChangeScene(scene);
-
         engine.Tick(FrameSeconds);
-
         engine.NotifyFirstPresent();
 
-        return new SceneHarness(engine, scene);
+        harness.AssertHealthy("load");
+        return harness;
     }
 
     public SceneHarness Run(int frames)
     {
         for (int frame = 0; frame < frames; frame++)
         {
-            try
-            {
-                Engine.Tick(FrameSeconds);
-            }
-            catch (Exception ex)
-            {
-                Assert.Fail($"{Scene.GetType().Name} threw on frame {frame}: {ex}");
-            }
-
+            Engine.Tick(FrameSeconds);
+            AssertHealthy($"frame {frame}");
             AssertStateIsFinite(frame);
         }
 
         return this;
+    }
+
+    // The engine records what a scene throws and stops, rather than letting it out of Tick, so
+    // a test that never looks would pass against a game frozen on its first frame. A failed Unload
+    // is only ever reported, because the next scene clears it.
+    private void AssertHealthy(string when)
+    {
+        if ((reported ?? Engine.Fault) is { } fault)
+            Assert.Fail($"{Scene.GetType().Name} stopped on {when}: {fault}{Environment.NewLine}{fault.Exception.StackTrace}");
     }
 
     private void AssertStateIsFinite(int frame)

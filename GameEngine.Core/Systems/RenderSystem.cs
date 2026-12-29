@@ -403,7 +403,7 @@ namespace GameEngine.Core.Systems
 
         private void DrawAtlasBatch(SKCanvas canvas, RenderSnapshot.AtlasBatch batch, RenderStatsCollector? stats = null)
         {
-            if (!options.DrawAnimations || batch.Count == 0) return;
+            if (!options.DrawAnimations || batch.Count == 0 || batch.Texture.Handle == IntPtr.Zero) return;
             canvas.DrawAtlas(batch.Texture, batch.Sources, batch.Matrices, batch.Tints,
                 SKBlendMode.Modulate, _animationSampling,
                 batch.Blend == SpriteBlend.Additive ? _additivePaint : _animationPaint);
@@ -424,6 +424,11 @@ namespace GameEngine.Core.Systems
 
             var scale = entry.Transform.Scale;
             if (scale.X == 0 || scale.Y == 0)
+                return false;
+
+            // A game can keep an animation after its assets were released. Skia does not check for
+            // that and takes the process down, so the sprite is left out instead.
+            if (anim.Texture.Handle == IntPtr.Zero)
                 return false;
 
             Vec2 center = FindEntryCenter(entry);
@@ -573,6 +578,15 @@ namespace GameEngine.Core.Systems
         {
             options.VirtualWidth = width;
             options.VirtualHeight = height;
+        }
+
+        internal void DisposeBetweenDraws(List<Assets> unused)
+        {
+            lock (_drawLock)
+            {
+                foreach (var assets in unused)
+                    assets.Dispose();
+            }
         }
 
         public void Dispose()

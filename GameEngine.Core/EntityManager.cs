@@ -11,23 +11,43 @@ namespace GameEngine.Core
         private readonly List<Entity> entities = [];
         private readonly List<Entity> entitiesToAdd = [];
         private readonly List<Entity> inactiveBuffer = [];
-        private readonly Dictionary<Type, HashSet<Entity>> componentEntityMap = [];
+        private readonly Dictionary<Type, ComponentIndex> componentIndexes = [];
         private readonly Dictionary<int, Entity> entitiesById = [];
 
         private int nextEntityId;
 
-        private int structuralVersion;
-
-        private sealed class CachedQuery<T>
+        // A list handed to game code is never written to again: a scene may add or remove
+        // components while walking one, so a change makes the next query build a new list.
+        private sealed class CachedQuery<T>(ComponentIndex first, ComponentIndex second)
         {
-            public int Version = -1;
-            public List<T> Items = [];
+            private int firstVersion = -1;
+            private int secondVersion = -1;
+
+            public ComponentIndex First => first;
+            public List<T> Items { get; private set; } = [];
+            public bool IsCurrent => firstVersion == first.Version && secondVersion == second.Version;
+
+            public List<T> Store(List<T> items)
+            {
+                firstVersion = first.Version;
+                secondVersion = second.Version;
+                return Items = items;
+            }
+        }
+
+        // One of these exists for each tag a live entity has, and for no other, so a tag nobody has
+        // is answered without a search and without being remembered.
+        private sealed class TagIndex
+        {
+            public int Count;
+            public Entity? First;
+            public List<Entity>? Items;
         }
 
         private readonly Dictionary<Type, object> cachedEntityLists = [];
         private readonly Dictionary<Type, object> cachedTupleLists = [];
         private readonly Dictionary<Type, object> cachedTuple2Lists = [];
-        private readonly Dictionary<string, object> cachedTagLists = [];
+        private readonly Dictionary<string, TagIndex> liveTags = [];
 
         private readonly List<SpriteBatch> _spriteBatches = [];
 
@@ -51,18 +71,11 @@ namespace GameEngine.Core
                 {
                     entities.Add(entity);
                     entity.State = EntityState.Live;
-                    foreach (var componentType in entity.ComponentTypes)
-                    {
-                        if (!componentEntityMap.TryGetValue(componentType, out var entitySet))
-                        {
-                            entitySet = [];
-                            componentEntityMap[componentType] = entitySet;
-                        }
-                        entitySet.Add(entity);
-                    }
+                    AddTag(entity.Tag);
+                    foreach (var component in entity.ComponentEntries)
+                        AddToIndex(component.Key, entity);
                 }
                 entitiesToAdd.Clear();
-                structuralVersion++;
             }
 
             inactiveBuffer.Clear();
@@ -79,21 +92,42 @@ namespace GameEngine.Core
             {
                 entitiesById.Remove(entity.Id);
                 entity.State = EntityState.Detached;
-                foreach (var componentType in entity.ComponentTypes)
-                {
-                    if (componentEntityMap.TryGetValue(componentType, out var entitySet))
-                    {
-                        entitySet.Remove(entity);
-                        if (entitySet.Count == 0)
-                        {
-                            componentEntityMap.Remove(componentType);
-                        }
-                    }
-                }
+                RemoveTag(entity.Tag);
+                foreach (var component in entity.ComponentEntries)
+                    RemoveFromIndex(component.Key, entity);
             }
 
             CompactActiveEntities();
-            structuralVersion++;
+        }
+
+        internal ComponentIndex IndexFor(Type componentType)
+        {
+            if (!componentIndexes.TryGetValue(componentType, out var index))
+            {
+                index = new ComponentIndex();
+                componentIndexes[componentType] = index;
+            }
+
+            return index;
+        }
+
+        private void AddToIndex(Type componentType, Entity entity)
+        {
+            var index = IndexFor(componentType);
+            index.Entities.Add(entity);
+            index.Version++;
+        }
+
+        // A set hands out freed slots in reverse, so an emptied one is cleared to make the
+        // next entities enumerate in the order they were added.
+        private void RemoveFromIndex(Type componentType, Entity entity)
+        {
+            if (!componentIndexes.TryGetValue(componentType, out var index) || !index.Entities.Remove(entity))
+                return;
+
+            if (index.Entities.Count == 0)
+                index.Entities.Clear();
+            index.Version++;
         }
 
         private void CompactActiveEntities()
@@ -139,7 +173,45 @@ namespace GameEngine.Core
             return GetCachedEntityList<T>();
         }
 
+        // The type says a tag is never null, but a level file or an older game can still supply
+        // one. Such an entity lives normally and is only left out of the tag index.
+        private void AddTag(string? tag)
+        {
+            if (tag == null)
+                return;
+
+            if (!liveTags.TryGetValue(tag, out var index))
+                liveTags[tag] = index = new TagIndex();
+
+            index.Count++;
+            index.First = null;
+            index.Items = null;
+        }
+
+        private void RemoveTag(string? tag)
+        {
+            if (tag == null)
+                return;
+
+            var index = liveTags[tag];
+            if (--index.Count == 0)
+                liveTags.Remove(tag);
+
+            index.First = null;
+            index.Items = null;
+        }
+
         public Entity? GetEntityWithTag(string tag)
+        {
+            if (tag == null)
+                return FindFirst(tag);
+            if (!liveTags.TryGetValue(tag, out var index))
+                return null;
+
+            return index.First ??= FindFirst(tag);
+        }
+
+        private Entity? FindFirst(string? tag)
         {
             foreach (var entity in entities)
             {
@@ -150,28 +222,36 @@ namespace GameEngine.Core
             return null;
         }
 
+        /// <summary>The entity a scene cannot work without, or an error saying why it is not there.</summary>
+        public Entity RequireEntityWithTag(string tag)
+        {
+            if (GetEntityWithTag(tag) is { } entity)
+                return entity;
+
+            if (entitiesToAdd.Exists(pending => pending.Tag == tag))
+                throw new EntityNotFoundException(
+                    $"The entity tagged '{tag}' was created this frame and is not visible to queries until the frame ends. "
+                    + "Keep the reference CreateEntity returned instead of looking it up.");
+
+            throw new EntityNotFoundException(
+                $"No entity is tagged '{tag}'.{Suggest.Hint(tag, entities.Select(candidate => candidate.Tag ?? string.Empty))}");
+        }
+
         public IReadOnlyList<Entity> GetEntitiesWithTag(string tag)
         {
-            if (!cachedTagLists.TryGetValue(tag, out var boxed))
+            if (!liveTags.TryGetValue(tag, out var index))
+                return Array.Empty<Entity>();
+            if (index.Items != null)
+                return index.Items;
+
+            var matches = new List<Entity>(index.Count);
+            foreach (var entity in entities)
             {
-                boxed = new CachedQuery<Entity>();
-                cachedTagLists[tag] = boxed;
+                if (entity.Tag == tag)
+                    matches.Add(entity);
             }
 
-            var cache = (CachedQuery<Entity>)boxed;
-            if (cache.Version == structuralVersion)
-                return cache.Items;
-
-            var rebuilt = new List<Entity>();
-            foreach (var e in entities)
-            {
-                if (e.Tag == tag)
-                    rebuilt.Add(e);
-            }
-
-            cache.Items = rebuilt;
-            cache.Version = structuralVersion;
-            return rebuilt;
+            return index.Items = matches;
         }
 
         public IReadOnlyList<Entity> GetEntitiesWithComponent<T>() where T : Component
@@ -181,61 +261,50 @@ namespace GameEngine.Core
 
         public IReadOnlyList<(Entity, T)> GetEntitiesWithComponents<T>() where T : Component
         {
-            var type = typeof(T);
-            if (!cachedTupleLists.TryGetValue(type, out var boxed))
-            {
-                boxed = new CachedQuery<(Entity, T)>();
-                cachedTupleLists[type] = boxed;
-            }
-
-            var cache = (CachedQuery<(Entity, T)>)boxed;
-            if (cache.Version == structuralVersion)
+            var cache = CacheFor<(Entity, T)>(cachedTupleLists, typeof(T), typeof(T), typeof(T));
+            if (cache.IsCurrent)
                 return cache.Items;
 
-            componentEntityMap.TryGetValue(type, out var entitySet);
-            var rebuilt = new List<(Entity, T)>(entitySet?.Count ?? 0);
-            if (entitySet != null)
-            {
-                foreach (var entity in entitySet)
-                {
-                    rebuilt.Add((entity, entity.GetComponent<T>()));
-                }
-            }
+            var rebuilt = new List<(Entity, T)>(cache.First.Entities.Count);
+            Collect(cache.First, rebuilt);
+            return cache.Store(rebuilt);
+        }
 
-            cache.Items = rebuilt;
-            cache.Version = structuralVersion;
-            return rebuilt;
+        private CachedQuery<T> CacheFor<T>(Dictionary<Type, object> caches, Type key, Type first, Type second)
+        {
+            if (caches.TryGetValue(key, out var cached))
+                return (CachedQuery<T>)cached;
+
+            var created = new CachedQuery<T>(IndexFor(first), IndexFor(second));
+            caches[key] = created;
+            return created;
+        }
+
+        internal static void Collect<T>(ComponentIndex index, List<(Entity, T)> matches) where T : Component
+        {
+            foreach (var entity in index.Entities)
+                matches.Add((entity, entity.GetComponent<T>()));
+        }
+
+        internal static void Collect<T1, T2>(ComponentIndex index, List<(Entity, T1, T2)> matches)
+            where T1 : Component where T2 : Component
+        {
+            foreach (var entity in index.Entities)
+            {
+                if (entity.TryGetComponent<T2>(out var second))
+                    matches.Add((entity, entity.GetComponent<T1>(), second));
+            }
         }
 
         public IReadOnlyList<(Entity, T1, T2)> GetEntitiesWithComponents<T1, T2>() where T1 : Component where T2 : Component
         {
-            var key = typeof((T1, T2));
-            if (!cachedTuple2Lists.TryGetValue(key, out var boxed))
-            {
-                boxed = new CachedQuery<(Entity, T1, T2)>();
-                cachedTuple2Lists[key] = boxed;
-            }
-
-            var cache = (CachedQuery<(Entity, T1, T2)>)boxed;
-            if (cache.Version == structuralVersion)
+            var cache = CacheFor<(Entity, T1, T2)>(cachedTuple2Lists, typeof((T1, T2)), typeof(T1), typeof(T2));
+            if (cache.IsCurrent)
                 return cache.Items;
 
-            componentEntityMap.TryGetValue(typeof(T1), out var entitySet);
-            var rebuilt = new List<(Entity, T1, T2)>(entitySet?.Count ?? 0);
-            if (entitySet != null)
-            {
-                foreach (var entity in entitySet)
-                {
-                    if (entity.HasComponent<T2>())
-                    {
-                        rebuilt.Add((entity, entity.GetComponent<T1>(), entity.GetComponent<T2>()));
-                    }
-                }
-            }
-
-            cache.Items = rebuilt;
-            cache.Version = structuralVersion;
-            return rebuilt;
+            var rebuilt = new List<(Entity, T1, T2)>(cache.First.Entities.Count);
+            Collect(cache.First, rebuilt);
+            return cache.Store(rebuilt);
         }
 
         public void Clear()
@@ -249,78 +318,37 @@ namespace GameEngine.Core
             entities.Clear();
             entitiesToAdd.Clear();
             entitiesById.Clear();
-            componentEntityMap.Clear();
+            componentIndexes.Clear();
             ClearCaches();
-            structuralVersion++;
         }
 
         // Replacing a component changes what a cached tuple holds even though the component
         // set is unchanged, so every add invalidates — a set membership test is not enough.
         internal void ComponentAdded(Type componentType, Entity entity)
         {
-            if (entity.State != EntityState.Live)
-                return;
-
-            if (!componentEntityMap.TryGetValue(componentType, out var entitySet))
-            {
-                entitySet = [];
-                componentEntityMap[componentType] = entitySet;
-            }
-
-            entitySet.Add(entity);
-            structuralVersion++;
+            if (entity.State == EntityState.Live)
+                AddToIndex(componentType, entity);
         }
 
         internal void ComponentRemoved(Type componentType, Entity entity)
         {
+            if (entity.State == EntityState.Live)
+                RemoveFromIndex(componentType, entity);
+        }
+
+        internal void TagChanged(Entity entity, string previous)
+        {
             if (entity.State != EntityState.Live)
                 return;
 
-            if (componentEntityMap.TryGetValue(componentType, out var entitySet))
-            {
-                entitySet.Remove(entity);
-
-                if (entitySet.Count == 0)
-                {
-                    componentEntityMap.Remove(componentType);
-                }
-            }
-
-            structuralVersion++;
-        }
-
-        internal void TagChanged(Entity entity)
-        {
-            if (entity.State == EntityState.Live)
-                structuralVersion++;
+            RemoveTag(previous);
+            AddTag(entity.Tag);
         }
 
         private IReadOnlyList<Entity> GetCachedEntityList<T>() where T : Component
         {
-            var type = typeof(T);
-            if (!cachedEntityLists.TryGetValue(type, out var boxed))
-            {
-                boxed = new CachedQuery<Entity>();
-                cachedEntityLists[type] = boxed;
-            }
-
-            var cache = (CachedQuery<Entity>)boxed;
-            if (cache.Version == structuralVersion)
-                return cache.Items;
-
-            componentEntityMap.TryGetValue(type, out var entitySet);
-            var rebuilt = new List<Entity>(entitySet?.Count ?? 0);
-            if (entitySet != null)
-            {
-                foreach (var entity in entitySet)
-                {
-                    rebuilt.Add(entity);
-                }
-            }
-
-            cache.Items = rebuilt;
-            cache.Version = structuralVersion;
-            return rebuilt;
+            var cache = CacheFor<Entity>(cachedEntityLists, typeof(T), typeof(T), typeof(T));
+            return cache.IsCurrent ? cache.Items : cache.Store([.. cache.First.Entities]);
         }
 
         private void ClearCaches()
@@ -328,7 +356,7 @@ namespace GameEngine.Core
             cachedEntityLists.Clear();
             cachedTupleLists.Clear();
             cachedTuple2Lists.Clear();
-            cachedTagLists.Clear();
+            liveTags.Clear();
         }
 
         /// Fill <paramref name="buffer"/> with all renderable entity state.
@@ -344,10 +372,10 @@ namespace GameEngine.Core
             // A camera entity is not required to carry a CTransform (none of the demo scenes
             // give it one), so it has to be found through its own component set rather than
             // while walking the transforms.
-            if (componentEntityMap.TryGetValue(typeof(CCamera), out var cameraEntities))
+            if (componentIndexes.TryGetValue(typeof(CCamera), out var cameras))
             {
                 CCamera? activeCamera = null;
-                foreach (var entity in cameraEntities)
+                foreach (var entity in cameras.Entities)
                 {
                     if (!entity.TryGetComponent<CCamera>(out var cam))
                         continue;
