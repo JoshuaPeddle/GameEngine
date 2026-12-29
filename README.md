@@ -53,6 +53,7 @@ to watch. Codex, the trust model and the sandbox image are in
 | `GameEngine.Editor.Desktop` | Editor entry point |
 | `GameEngine.Editor.Operations` | Everything the editor can do, without a UI |
 | `GameEngine.Editor.Mcp` | MCP server that lets an AI agent make and play games ([setup](docs/15-editor-mcp.md)) |
+| `GameEngine.Editor.Cli` | The same operations as commands |
 | `GameEngine.Editor.PlayWorker` | Runs a scene for the editor operations in its own process |
 | `GameEngine.Editor.ImageGen` | ComfyUI client for generating sprite art |
 | `GameEngine.Core.Tests` | Unit and integration tests for the engine |

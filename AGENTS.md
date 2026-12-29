@@ -40,6 +40,7 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
 | `GameEngine.Editor.Operations` | Every editor operation without a UI, and the catalogue clients read. Add an operation here, not in a client. |
 | `GameEngine.Editor.Mcp` | The MCP server: that catalogue over stdio. See `docs/15-editor-mcp.md` for its trust model and setup. |
+| `GameEngine.Editor.Cli` | The same catalogue as commands, for shells and scripts |
 | `GameEngine.Editor.PlayWorker` | Runs one game scene in its own process, on the engine the game references |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
 | `docs/` | Review, findings register (`GE-nn`), action plan. Not published. |
