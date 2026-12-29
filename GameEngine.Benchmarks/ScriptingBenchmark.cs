@@ -65,6 +65,8 @@ public static class ScriptingBenchmark
         world.Update();
         Measure("find one entity by tag, 1000 before it", () => sink = world.GetEntityWithTag("last"));
 
+        Measure("list a tag nobody has, 1000 entities", () => sink = world.GetEntitiesWithTag("missing"));
+
         var churned = World();
         Measure("6 queries after an unrelated component is added", () =>
         {

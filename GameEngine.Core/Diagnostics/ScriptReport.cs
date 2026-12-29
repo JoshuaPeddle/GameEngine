@@ -133,7 +133,7 @@ public sealed record ScriptOperationUse
     public required long MostInOneFrame { get; init; }
     public required long EntitiesVisited { get; init; }
 
-    /// <summary>Searches that found nothing.</summary>
+    /// <summary>Times a tag was asked for that no entity had. Cheap, but often a misspelling.</summary>
     public required long Misses { get; init; }
 
     /// <summary>Total over every frame. A walk is not timed, because its body is the game's own code.</summary>

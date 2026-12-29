@@ -54,7 +54,7 @@ vocabulary. Property names are case-insensitive.
 | To | Write |
 |---|---|
 | Build an entity | `entities.CreateEntity("coin").With(new CTransform(at)).With<CInput>()` |
-| Load assets | `LoadAssets().GetAnimation("Player")`. Shared between scenes; do not dispose. |
+| Load assets | `LoadAssets().GetAnimation("Player")`. Shared between scenes. Do not dispose it, and call it in every `Initialize`. |
 | Steer with keys or swipes | `input.MapDirections(player)` on an entity with `CInput` |
 | Run something once per press | `input.OnPressed(GeKeys.Space, Jump)` |
 | Put several keys on one action | `input.MapKeys("Jump", GeKeys.W, GeKeys.Space)`, then `input.OnPressed("Jump", Jump)` |

@@ -71,7 +71,7 @@ public sealed partial class ScriptStats
         for (int i = 0; i < operations.Count; i++)
         {
             var used = total.Operation(i);
-            if (used[(int)Cost.Count] == 0) continue;
+            if (used[(int)Cost.Count] == 0 && used[(int)Cost.Misses] == 0) continue;
             described.Add(new ScriptOperationUse
             {
                 Operation = operations[i].Kind,
@@ -152,7 +152,7 @@ public sealed partial class ScriptStats
                 Seconds = Seconds(ticks, frameCount),
                 Share = Share(ticks),
                 Message = message + OnlyOnce(),
-                Fix = FixFor(operation, used[(int)Cost.Count], used[(int)Cost.Misses], count)
+                Fix = FixFor(operation.Kind, count)
             };
         }
 
@@ -263,14 +263,11 @@ public sealed partial class ScriptStats
             ? " Only one frame was slow, so this may be the machine and not the game." : string.Empty;
     }
 
-    private string? FixFor(Operation operation, long uses, long misses, long perFrame) => operation.Kind switch
+    private static string? FixFor(ScriptOperation operation, long perFrame) => operation switch
     {
-        ScriptOperation.TagSearch when misses * 2 > uses =>
-            $"Most of these searches found nothing, and a search that finds nothing is never cached.{SuggestTag(operation.Detail)} "
-            + "Keep the Entity that CreateEntity returned, or mark the entities with a component and use "
-            + "GetEntitiesWithComponents<T>(), which is cached even while it is empty.",
         ScriptOperation.TagSearch when perFrame > 1 =>
-            "Search once and keep the result in a local. A cached result is dropped whenever an entity with that tag is created, removed or renamed.",
+            "Search once, before the loop, and keep the result in a local. A cached result is dropped whenever an entity "
+            + "takes or loses that tag, so give the entities a component instead of renaming them.",
         ScriptOperation.QueryRebuild when perFrame > 1 =>
             "Query once, before the loop that adds or removes components. To mark an entity, set a field on a component it already has.",
         ScriptOperation.AssetDecode =>
@@ -278,13 +275,6 @@ public sealed partial class ScriptStats
         ScriptOperation.FileRead => "Read files in Initialize and keep what you need in a field.",
         _ => null
     };
-
-    private string SuggestTag(string? tag)
-    {
-        if (tag == null) return string.Empty;
-        var tags = engine.EntityManager.GetEntities().Select(entity => entity.Tag).ToHashSet();
-        return tags.Contains(tag) ? string.Empty : $" Nothing is tagged '{tag}'.{Components.Suggest.Hint(tag, tags)}";
-    }
 
     private string WhereIs(Operation operation)
     {

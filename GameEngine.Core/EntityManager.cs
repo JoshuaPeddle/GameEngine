@@ -36,12 +36,19 @@ namespace GameEngine.Core
             }
         }
 
-        private sealed record TagQuery(Entity First, List<Entity>? Items);
+        // One of these exists for each tag a live entity has, and for no other, so a tag nobody has
+        // is answered without a search and without being remembered.
+        private sealed class TagIndex
+        {
+            public int Count;
+            public Entity? First;
+            public List<Entity>? Items;
+        }
 
         private readonly Dictionary<Type, object> cachedEntityLists = [];
         private readonly Dictionary<Type, object> cachedTupleLists = [];
         private readonly Dictionary<Type, object> cachedTuple2Lists = [];
-        private readonly Dictionary<string, TagQuery> cachedTags = [];
+        private readonly Dictionary<string, TagIndex> liveTags = [];
 
         private readonly List<SpriteBatch> _spriteBatches = [];
 
@@ -65,7 +72,7 @@ namespace GameEngine.Core
                 {
                     entities.Add(entity);
                     entity.State = EntityState.Live;
-                    cachedTags.Remove(entity.Tag);
+                    AddTag(entity.Tag);
                     foreach (var component in entity.ComponentEntries)
                         AddToIndex(component.Key, entity);
                 }
@@ -86,7 +93,7 @@ namespace GameEngine.Core
             {
                 entitiesById.Remove(entity.Id);
                 entity.State = EntityState.Detached;
-                cachedTags.Remove(entity.Tag);
+                RemoveTag(entity.Tag);
                 foreach (var component in entity.ComponentEntries)
                     RemoveFromIndex(component.Key, entity);
             }
@@ -170,15 +177,39 @@ namespace GameEngine.Core
             return GetCachedEntityList<T>(caller, line);
         }
 
-        // Only a match is remembered. A game may look for a new name every frame, and remembering
-        // each miss would grow without bound; a match is forgotten when its entity goes away.
+        private void AddTag(string tag)
+        {
+            if (!liveTags.TryGetValue(tag, out var index))
+                liveTags[tag] = index = new TagIndex();
+
+            index.Count++;
+            index.First = null;
+            index.Items = null;
+        }
+
+        private void RemoveTag(string tag)
+        {
+            var index = liveTags[tag];
+            if (--index.Count == 0)
+                liveTags.Remove(tag);
+
+            index.First = null;
+            index.Items = null;
+        }
+
         public Entity? GetEntityWithTag(string tag,
             [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
-            return cachedTags.TryGetValue(tag, out var cached) ? cached.First : FindTagged(tag, caller, line);
+            if (!liveTags.TryGetValue(tag, out var index))
+            {
+                ScriptStats.Current?.Missed(tag, caller, line);
+                return null;
+            }
+
+            return index.First ??= FindFirst(tag, caller, line);
         }
 
-        private Entity? FindTagged(string tag, string caller, int line)
+        private Entity? FindFirst(string tag, string caller, int line)
         {
             var stats = ScriptStats.Current;
             var began = stats?.Begin() ?? default;
@@ -191,9 +222,7 @@ namespace GameEngine.Core
                     match = entity;
             }
 
-            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: visited, missed: match == null);
-            if (match != null)
-                cachedTags[tag] = new TagQuery(match, null);
+            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: visited);
             return match;
         }
 
@@ -216,28 +245,29 @@ namespace GameEngine.Core
         public IReadOnlyList<Entity> GetEntitiesWithTag(string tag,
             [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
-            if (cachedTags.TryGetValue(tag, out var cached) && cached.Items != null)
-                return cached.Items;
+            if (!liveTags.TryGetValue(tag, out var index))
+            {
+                ScriptStats.Current?.Missed(tag, caller, line);
+                return Array.Empty<Entity>();
+            }
 
-            return CollectTagged(tag, caller, line);
+            return index.Items ??= CollectTagged(tag, index.Count, caller, line);
         }
 
         // Kept apart from the lookup above so that a cached answer stays a small, fast method.
-        private IReadOnlyList<Entity> CollectTagged(string tag, string caller, int line)
+        private List<Entity> CollectTagged(string tag, int count, string caller, int line)
         {
             var stats = ScriptStats.Current;
             var began = stats?.Begin() ?? default;
-            List<Entity>? matches = null;
+            var matches = new List<Entity>(count);
             foreach (var entity in entities)
             {
                 if (entity.Tag == tag)
-                    (matches ??= []).Add(entity);
+                    matches.Add(entity);
             }
 
-            if (matches != null)
-                cachedTags[tag] = new TagQuery(matches[0], matches);
-            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: entities.Count, missed: matches == null);
-            return matches ?? (IReadOnlyList<Entity>)[];
+            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: entities.Count);
+            return matches;
         }
 
         public IReadOnlyList<Entity> GetEntitiesWithComponent<T>(
@@ -347,8 +377,8 @@ namespace GameEngine.Core
             if (entity.State != EntityState.Live)
                 return;
 
-            cachedTags.Remove(previous);
-            cachedTags.Remove(entity.Tag);
+            RemoveTag(previous);
+            AddTag(entity.Tag);
         }
 
         private IReadOnlyList<Entity> GetCachedEntityList<T>(string caller, int line) where T : Component
@@ -380,7 +410,7 @@ namespace GameEngine.Core
             cachedEntityLists.Clear();
             cachedTupleLists.Clear();
             cachedTuple2Lists.Clear();
-            cachedTags.Clear();
+            liveTags.Clear();
         }
 
         /// Fill <paramref name="buffer"/> with all renderable entity state.

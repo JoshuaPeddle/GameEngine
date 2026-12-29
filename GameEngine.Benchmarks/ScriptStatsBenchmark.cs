@@ -122,27 +122,31 @@ public static class ScriptStatsBenchmark
 
     private sealed class BadScene : LookupScene
     {
-        private int alive;
+        private int close;
 
         public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
         {
             UpdateEnemies(entities);
-            ShowScore(entities);
+            CountPairs(entities);
         }
 
         private void UpdateEnemies(EntityManager entities)
         {
             for (int i = 0; i < 400; i++)
-                if (entities.GetEntityWithTag("plyaer") != null) alive++;
+#pragma warning disable GAME007 // The mistake this scene is here to make.
+                foreach (var entity in entities.GetEntities())
+#pragma warning restore GAME007
+                    if (entity.Id == i) close++;
         }
 
-#pragma warning disable GAME007 // The mistake this scene is here to make.
-        private void ShowScore(EntityManager entities)
+        private void CountPairs(EntityManager entities)
         {
-            for (int i = 0; i < 100; i++)
-                alive = entities.GetEntities().Count(entity => entity.Active);
+            using var _ = Measure();
+            var enemies = entities.GetEntitiesWithTag("enemy");
+            for (int i = 0; i < 300; i++)
+                for (int j = 0; j < enemies.Count; j++)
+                    if (enemies[i].GetComponent<CTransform>().Position.X < enemies[j].GetComponent<CTransform>().Position.X) close++;
         }
-#pragma warning restore GAME007
     }
 
     private sealed class NoSaves : IEmberbrookSaveStore

@@ -194,7 +194,7 @@ public sealed partial class ScriptStats
 
     // Only the outermost operation is timed, so reading a file inside a decode is not paid for twice.
     internal void End(OperationStart start, ScriptOperation kind, string? detail, string caller = "", int line = 0,
-        int count = 1, long visited = 0, bool missed = false)
+        int count = 1, long visited = 0)
     {
         long now = Stopwatch.GetTimestamp();
         bool outermost = operationDepth == 1;
@@ -209,10 +209,19 @@ public sealed partial class ScriptStats
         var values = frame.Operation(index);
         values[(int)Cost.Count] += count;
         values[(int)Cost.Visited] += visited;
-        if (missed) values[(int)Cost.Misses]++;
         if (!outermost || start.Ticks == 0) return;
         values[(int)Cost.Ticks] += now - start.Ticks;
         values[(int)Cost.Bytes] += bytes - start.Bytes;
+    }
+
+    // Asking for a tag nobody has costs nothing, but it is how a misspelled one shows itself.
+    internal void Missed(string tag, string caller, int line)
+    {
+        if (CurrentScope < 0) return;
+        int index = FindOperation(CurrentScope, ScriptOperation.TagSearch, caller, line);
+        if (index < 0) return;
+        operations[index].Detail = tag;
+        frame.Operation(index)[(int)Cost.Misses]++;
     }
 
     // The source counts the file. Whoever parses it charges the time that takes to the same row.
