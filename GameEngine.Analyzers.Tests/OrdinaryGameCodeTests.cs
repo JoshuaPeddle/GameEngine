@@ -153,4 +153,95 @@ public class OrdinaryGameCodeTests
                 input.ActionMapper.MapActionToComponent<CInput>("Jump", player, (_, active) => { if (active) Jump(); }, oneShot: true);
             }
             """).Diagnose(), Is.Empty);
+
+    [Test]
+    public void AGameSplitOverSeveralFiles() =>
+        Assert.That(GameProject.Of("""
+            public abstract class LevelScene : Scene
+            {
+                protected Assets Art = null!;
+                protected Entity Hero = null!;
+                protected abstract string LevelPath { get; }
+
+                public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> reset)
+                {
+                    Art = LoadAssets();
+                    LevelManager.LoadLevelIntoScene(LevelPath, entities, input, audio, Art);
+                    Hero = Prefabs.Hero(entities, Art);
+                    input.MapDirections(Hero);
+                    input.OnPressed(GeKeys.Space, () => Prefabs.Shot(entities, Hero.Center));
+                }
+
+                public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
+                {
+                    foreach (var contact in systems.Get<PhysicsSystem>().CollisionEvents)
+                        if (contact.TryMatch(Tags.Hero, Tags.Pickup, out _, out var pickup)) pickup.Destroy();
+                    if (entities.GetEntitiesWithTag(Tags.Pickup).Count == 0) ChangeScene(Next());
+                }
+
+                protected abstract Scene Next();
+            }
+
+            public partial class CaveScene : LevelScene
+            {
+                protected override string LevelPath => "levels/cave.json";
+                protected override Scene Next() => new CaveScene();
+            }
+            """).WithSource("""
+            public static class Tags { public const string Hero = "hero"; public const string Pickup = "pickup"; public const string Shot = "shot"; }
+
+            public static class Prefabs
+            {
+                public static Entity Hero(EntityManager entities, Assets art) => entities.CreateEntity(Tags.Hero)
+                    .With(new CTransform(Vec2.Zero)).With(new CAnimation(art.GetAnimation("Player"))).With<CInput>();
+
+                public static Entity Shot(EntityManager entities, Vec2 from) => entities.CreateEntity(Tags.Shot).With(new CTransform(from));
+            }
+            """).WithSource("""
+            public partial class CaveScene
+            {
+                private double dark;
+
+                public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
+                {
+                    base.Update(entities, systems, deltaSeconds);
+                    dark += deltaSeconds;
+                    if (dark < 5) return;
+                    dark = 0;
+                    foreach (var entity in entities.GetEntities())
+                        if (entity.Tag == Tags.Shot) entity.Destroy();
+                }
+            }
+            """).WithFile("/game/assets.json", Manifest).WithFile("/game/levels/cave.json", Level).Diagnose(), Is.Empty);
+
+    [Test]
+    public void SystemsThatDoWorkEveryFrame() =>
+        Assert.That(GameProject.Of("""
+            public class CHoming : Component { public string Target = ""; }
+
+            public class HomingSystem : ISystem
+            {
+                private readonly Dictionary<string, Entity?> found = [];
+
+                public void Update(EntityManager entities, double deltaSeconds)
+                {
+                    found.Clear();
+                    foreach (var (entity, homing, transform) in entities.GetEntitiesWithComponents<CHoming, CTransform>())
+                    {
+                        if (!found.TryGetValue(homing.Target, out var target)) found[homing.Target] = target = entities.GetEntityWithTag(homing.Target);
+                        if (target is not { Active: true }) { entity.Destroy(); continue; }
+                        transform.Velocity = target.Center - transform.Position;
+                    }
+                }
+            }
+
+            public class CleanupSystem : ISystem
+            {
+                public void Update(EntityManager entities, double deltaSeconds)
+                {
+                    foreach (var entity in entities.GetEntities())
+                        if (entity.TryGetComponent<CTransform>(out var transform) && transform.Position.Y > 2_000 || entity.Tag == "gone") entity.Destroy();
+                }
+            }
+            """).Diagnose(), Is.Empty);
 }
