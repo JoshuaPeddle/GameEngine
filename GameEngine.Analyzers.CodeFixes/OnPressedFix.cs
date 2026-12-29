@@ -11,7 +11,7 @@ namespace GameEngine.Analyzers;
 
 /// <summary>
 /// Turns <c>input.ActionMapper.MapActionToComponent(action, entity, (_, active) => { if (active) Jump(); }, oneShot: true)</c>
-/// into <c>input.OnPressed(action, () => Jump())</c>. Offered only when the callback leaves its component alone.
+/// into <c>input.OnPressed(action, () => Jump())</c>. Offered only when the keys are certainly mapped first, because OnPressed throws otherwise.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp), Shared]
 public sealed class OnPressedFix : CodeFixProvider
@@ -29,6 +29,7 @@ public sealed class OnPressedFix : CodeFixProvider
                     Expression: MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "ActionMapper" } mapper }
                 } call
             || ActionOf(call) is not { } action
+            || !context.Diagnostics[0].Properties.ContainsKey(Rules.KeysMappedKey)
             || callback.Block is not { Statements.Count: 1 } body || body.Statements[0] is not IfStatementSyntax filter) return;
 
         context.RegisterCodeFix(CodeAction.Create("Use OnPressed", _ =>

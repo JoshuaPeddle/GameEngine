@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 
 namespace GameEngine.Analyzers;
@@ -17,15 +18,38 @@ public sealed class InputAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(start =>
         {
-            if (EngineTypes.Find(start.Compilation) is not { ActionMapper: { } mapper }) return;
-            start.RegisterOperationAction(operation => Check(operation, mapper), OperationKind.Invocation);
+            if (EngineTypes.Find(start.Compilation) is not { ActionMapper: { } mapper } types) return;
+            var filters = new ConcurrentBag<(ITypeSymbol? Component, Diagnostic Warning)>();
+            var removed = new ConcurrentDictionary<ITypeSymbol, bool>(SymbolEqualityComparer.Default);
+            bool removesAny = false;
+
+            start.RegisterOperationAction(operation =>
+            {
+                var call = (IInvocationOperation)operation.Operation;
+                if (call.TargetMethod.Name == "RemoveComponent" && EngineTypes.Is(call.TargetMethod.ContainingType, types.Entity))
+                {
+                    if (call.TargetMethod.TypeArguments.FirstOrDefault() is INamedTypeSymbol component) removed[component] = true;
+                    else removesAny = true;
+                }
+                else if (call.TargetMethod.Name == "MapActionToComponent" && EngineTypes.Is(call.TargetMethod.ContainingType, mapper))
+                {
+                    Check(operation, call, filters);
+                }
+            }, OperationKind.Invocation);
+
+            // A binding stops when its component is removed, and OnPressed has none to lose.
+            start.RegisterCompilationEndAction(end =>
+            {
+                if (removesAny) return;
+                foreach (var (component, warning) in filters)
+                    if (component is INamedTypeSymbol && !removed.ContainsKey(component)) end.ReportDiagnostic(warning);
+            });
         });
     }
 
-    private static void Check(OperationAnalysisContext context, INamedTypeSymbol mapper)
+    private static void Check(OperationAnalysisContext context, IInvocationOperation call,
+        ConcurrentBag<(ITypeSymbol?, Diagnostic)> filters)
     {
-        var call = (IInvocationOperation)context.Operation;
-        if (call.TargetMethod.Name != "MapActionToComponent" || !EngineTypes.Is(call.TargetMethod.ContainingType, mapper)) return;
         if (EngineTypes.Argument(call, "oneShot")?.Value.ConstantValue is not { HasValue: true, Value: true }) return;
         if (EngineTypes.Argument(call, "updateAction") is not { } argument
             || EngineTypes.Unwrap(argument.Value) is not IDelegateCreationOperation { Target: IAnonymousFunctionOperation callback }
@@ -36,7 +60,45 @@ public sealed class InputAnalyzer : DiagnosticAnalyzer
         if (!Mentions(callback.Body, active))
             context.ReportDiagnostic(Diagnostic.Create(Rules.RunsTwice, callback.Syntax.GetLocation()));
         else if (!Mentions(callback.Body, component) && OnlyActsWhen(active, callback.Body))
-            context.ReportDiagnostic(Diagnostic.Create(Rules.UseOnPressed, callback.Syntax.GetLocation()));
+            filters.Add((component.Type, Diagnostic.Create(Rules.UseOnPressed, callback.Syntax.GetLocation(),
+                KeysAreMappedBefore(call)
+                    ? ImmutableDictionary<string, string?>.Empty.Add(Rules.KeysMappedKey, "true")
+                    : ImmutableDictionary<string, string?>.Empty)));
+    }
+
+    // OnPressed throws for an action no key drives yet. Only MapKeys promises that one does, and
+    // only when it certainly runs first.
+    private static bool KeysAreMappedBefore(IInvocationOperation binding)
+    {
+        if (binding.Instance is not IPropertyReferenceOperation { Instance: { } input }
+            || EngineTypes.Argument(binding, "actionName") is not { } action) return false;
+
+        for (IOperation? inner = binding; inner?.Parent != null; inner = inner.Parent)
+        {
+            if (inner is IAnonymousFunctionOperation or ILocalFunctionOperation) return false;
+            if (inner.Parent is not IBlockOperation block) continue;
+            foreach (var statement in block.Operations.TakeWhile(statement => statement != inner))
+                if (statement is IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod.Name: "MapKeys", Instance: { } mapped } map }
+                    && IsSame(mapped, input) && EngineTypes.Argument(map, "actionName") is { } name && IsSame(name.Value, action.Value))
+                    return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSame(IOperation first, IOperation second)
+    {
+        first = EngineTypes.Unwrap(first);
+        second = EngineTypes.Unwrap(second);
+        if (EngineTypes.ConstantString(first) is { } text) return text == EngineTypes.ConstantString(second);
+        return (first, second) switch
+        {
+            (IParameterReferenceOperation a, IParameterReferenceOperation b) => SymbolEqualityComparer.Default.Equals(a.Parameter, b.Parameter),
+            (ILocalReferenceOperation a, ILocalReferenceOperation b) => SymbolEqualityComparer.Default.Equals(a.Local, b.Local),
+            (IFieldReferenceOperation a, IFieldReferenceOperation b) => SymbolEqualityComparer.Default.Equals(a.Field, b.Field),
+            (IPropertyReferenceOperation a, IPropertyReferenceOperation b) => SymbolEqualityComparer.Default.Equals(a.Property, b.Property),
+            _ => false
+        };
     }
 
     private static bool Mentions(IOperation body, IParameterSymbol parameter) => body.Descendants()

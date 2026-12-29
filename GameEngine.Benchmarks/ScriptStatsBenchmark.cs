@@ -133,9 +133,7 @@ public static class ScriptStatsBenchmark
         private void UpdateEnemies(EntityManager entities)
         {
             for (int i = 0; i < 400; i++)
-#pragma warning disable GAME007 // The mistake this scene is here to make.
                 foreach (var entity in entities.GetEntities())
-#pragma warning restore GAME007
                     if (entity.Id == i) close++;
         }
 

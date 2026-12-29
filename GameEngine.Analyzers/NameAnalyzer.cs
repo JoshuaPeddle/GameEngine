@@ -23,6 +23,10 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> TagLookups =
         ["GetEntityWithTag", "GetEntitiesWithTag", "RequireEntityWithTag"];
 
+    // Parts of the engine that use entities without ever creating one.
+    private static readonly ImmutableHashSet<string> EngineAssemblies =
+        ["GameEngine.Core", "GameEngine.UI.Avalonia", "GameEngine.Runner.Avalonia", "GameEngine.Audio.Sdl"];
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         [Rules.UnknownAsset, Rules.MisspelledTag];
 
@@ -34,27 +38,27 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             if (EngineTypes.Find(start.Compilation) is not { } types) return;
-            var project = new Project(types);
+            var origins = new Origins(start.Compilation);
+            origins.Register(start);
+            var project = new Project(types, origins);
             start.RegisterOperationAction(operation => project.Call((IInvocationOperation)operation.Operation), OperationKind.Invocation);
+            start.RegisterOperationAction(operation => project.Refer((IMethodReferenceOperation)operation.Operation), OperationKind.MethodReference);
             start.RegisterOperationAction(operation => project.Create((IObjectCreationOperation)operation.Operation), OperationKind.ObjectCreation);
             start.RegisterOperationAction(operation => project.Compare((IBinaryOperation)operation.Operation), OperationKind.Binary);
-            start.RegisterOperationAction(operation => project.Assign((ISimpleAssignmentOperation)operation.Operation), OperationKind.SimpleAssignment);
-            start.RegisterSyntaxNodeAction(node => project.Literal((LiteralExpressionSyntax)node.Node), SyntaxKind.StringLiteralExpression);
-            start.RegisterSyntaxNodeAction(node => project.Interpolation((InterpolatedStringExpressionSyntax)node.Node),
-                SyntaxKind.InterpolatedStringExpression);
+            start.RegisterOperationAction(operation => project.Assign(operation.Operation), OperationKind.SimpleAssignment,
+                OperationKind.CompoundAssignment, OperationKind.CoalesceAssignment);
+            start.RegisterSyntaxNodeAction(node => project.Mention((LiteralExpressionSyntax)node.Node), SyntaxKind.StringLiteralExpression);
             start.RegisterCompilationEndAction(end => project.Report(end));
         });
     }
 
-    private sealed class Project(EngineTypes types)
+    private sealed class Project(EngineTypes types, Origins origins)
     {
-        private readonly ConcurrentBag<(string Section, string Kind, string Name, Location Location)> assetLookups = [];
+        private readonly ConcurrentBag<(IOperation Assets, string Section, string Kind, string Name, Location Location)> assetLookups = [];
         private readonly ConcurrentBag<(string Tag, Location Location)> tagLookups = [];
         private readonly ConcurrentBag<(string Value, Location Location)> literals = [];
-        private readonly ConcurrentBag<(string Prefix, string Suffix)> assembled = [];
-        private readonly ConcurrentBag<string> created = [];
-        private readonly ConcurrentBag<string?> manifests = [];
-        private int levelLoads;
+        private readonly ConcurrentBag<IOperation?> tagsGiven = [];
+        private readonly ConcurrentBag<IOperation?> levelsLoaded = [];
 
         public void Call(IInvocationOperation call)
         {
@@ -62,34 +66,42 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
             var owner = method.ContainingType;
             if (EngineTypes.Is(owner, types.Assets) && AssetLookups.TryGetValue(method.Name, out var lookup))
             {
-                if (EngineTypes.Argument(call, "name") is { } name && EngineTypes.ConstantString(name.Value) is { } asset)
-                    assetLookups.Add((lookup.Section, lookup.Kind, asset, name.Value.Syntax.GetLocation()));
-                return;
+                if (EngineTypes.Argument(call, "name") is { } name && EngineTypes.ConstantString(name.Value) is { } asset && call.Instance != null)
+                    assetLookups.Add((call.Instance, lookup.Section, lookup.Kind, asset, name.Value.Syntax.GetLocation()));
             }
-
-            if ((EngineTypes.Is(owner, types.EntityManager) && TagLookups.Contains(method.Name))
+            else if ((EngineTypes.Is(owner, types.EntityManager) && TagLookups.Contains(method.Name))
                 || (EngineTypes.Is(owner, types.CollisionEvent) && method.Name == "TryMatch"))
             {
                 foreach (var argument in call.Arguments)
                     if (argument is { ArgumentKind: ArgumentKind.Explicit, Parameter: { } parameter }
                         && parameter.Name.EndsWith("tag", StringComparison.OrdinalIgnoreCase))
                         LookUpTag(argument.Value);
-                return;
             }
-
-            if (EngineTypes.Is(owner, types.Scene) && method.Name == "LoadAssets") LoadManifest(call.Arguments);
-            if (EngineTypes.Is(owner, types.AssetManifest) && method.Name.StartsWith("Load", StringComparison.Ordinal)) LoadManifest(call.Arguments);
-            if (EngineTypes.Is(owner, types.AssetManifest) && method.Name.StartsWith("Parse", StringComparison.Ordinal)) manifests.Add(null);
-            if ((EngineTypes.Is(owner, types.LevelFile) && method.IsStatic && method.Name.StartsWith("Load", StringComparison.Ordinal))
-                || (EngineTypes.Is(owner, types.LevelManager) && method.Name == "LoadLevelIntoScene"))
-                Interlocked.Increment(ref levelLoads);
-            CreateTags(call.Arguments);
+            else if (EngineTypes.Is(owner, types.EntityManager) && method.Name == "CreateEntity")
+            {
+                tagsGiven.Add(EngineTypes.Argument(call, "tag")?.Value);
+            }
+            else if (EngineTypes.Is(owner, types.LevelManager) && method.Name == "LoadLevelIntoScene")
+            {
+                levelsLoaded.Add(EngineTypes.Argument(call, "levelPath")?.Value);
+            }
+            else if (EngineTypes.Is(owner, types.LevelFile) && method.IsStatic && method.Name.StartsWith("Load", StringComparison.Ordinal))
+            {
+                levelsLoaded.Add(method.Name == "LoadFromFile" ? EngineTypes.Argument(call, "filePath")?.Value : null);
+            }
         }
 
+        public void Refer(IMethodReferenceOperation reference)
+        {
+            if (reference.Method.Name == "CreateEntity" && EngineTypes.Is(reference.Method.ContainingType, types.EntityManager)) tagsGiven.Add(null);
+        }
+
+        // A level or an entity put together in code can hold any tag.
         public void Create(IObjectCreationOperation creation)
         {
-            if (EngineTypes.Is(creation.Type, types.Assets)) LoadManifest(creation.Arguments);
-            CreateTags(creation.Arguments);
+            if (creation.Type is { Name: "EntityData" or "LevelBuilder" or "LevelFile" } type
+                && type.ContainingNamespace.ToDisplayString() == "GameEngine.Core.Utils")
+                tagsGiven.Add(null);
         }
 
         public void Compare(IBinaryOperation comparison)
@@ -99,24 +111,13 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
             else if (types.IsTagOf(comparison.RightOperand, out _)) LookUpTag(comparison.LeftOperand);
         }
 
-        public void Assign(ISimpleAssignmentOperation assignment)
+        public void Assign(IOperation operation)
         {
-            if (types.IsTagOf(assignment.Target, out _) && EngineTypes.ConstantString(assignment.Value) is { } tag) created.Add(tag);
+            if (operation is IAssignmentOperation assignment && types.IsTagOf(assignment.Target, out _))
+                tagsGiven.Add(operation is ICompoundAssignmentOperation ? null : assignment.Value);
         }
 
-        public void Literal(LiteralExpressionSyntax literal)
-        {
-            literals.Add((literal.Token.ValueText, literal.GetLocation()));
-            if (literal.Parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } sum)
-                assembled.Add(sum.Left == literal ? (literal.Token.ValueText, string.Empty) : (string.Empty, literal.Token.ValueText));
-        }
-
-        public void Interpolation(InterpolatedStringExpressionSyntax text)
-        {
-            string prefix = (text.Contents.FirstOrDefault() as InterpolatedStringTextSyntax)?.TextToken.ValueText ?? string.Empty;
-            string suffix = (text.Contents.LastOrDefault() as InterpolatedStringTextSyntax)?.TextToken.ValueText ?? string.Empty;
-            assembled.Add((prefix, suffix));
-        }
+        public void Mention(LiteralExpressionSyntax literal) => literals.Add((literal.Token.ValueText, literal.GetLocation()));
 
         public void Report(CompilationAnalysisContext context)
         {
@@ -126,60 +127,57 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
             ReportTags(context, declared);
         }
 
-        // Says nothing unless every manifest the code loads is one the compiler was shown.
+        // Says nothing about an Assets it cannot trace to a manifest the compiler was shown.
         private void ReportAssets(CompilationAnalysisContext context, DeclaredNames declared)
         {
-            if (!declared.HasManifest || manifests.Any(path => path == null || !declared.Covers(path))) return;
-            foreach (var (section, kind, name, location) in assetLookups)
+            var sources = new ManifestSources(types, origins);
+            foreach (var (assets, section, kind, name, location) in assetLookups)
             {
-                var known = declared.Assets(section);
+                if (sources.PathsOf(assets) is not { } paths || !paths.All(declared.Covers)) continue;
+                var known = declared.Assets(section, paths);
                 if (known.Contains(name)) continue;
                 string? suggestion = Spelling.Closest(name, known);
                 context.ReportDiagnostic(Diagnostic.Create(Rules.UnknownAsset, location, Suggest(suggestion),
-                    kind, name, declared.ManifestNames, suggestion == null ? string.Empty : $" Did you mean '{suggestion}'?"));
+                    kind, name, string.Join(", ", paths), suggestion == null ? string.Empty : $" Did you mean '{suggestion}'?"));
             }
         }
 
-        // A tag can come from anywhere, so one is reported only when no other text in the project
-        // could be it and it is a near miss for a tag the project is seen to create.
+        // Says nothing unless every tag in the project can be traced to where it is written.
         private void ReportTags(CompilationAnalysisContext context, DeclaredNames declared)
         {
-            if (levelLoads > 0 && !declared.HasLevels) return;
+            if (tagLookups.IsEmpty || OthersMayCreateEntities(context.Compilation)) return;
+
+            var sources = new TagSources(types, origins);
+            foreach (var given in tagsGiven)
+                if (given == null) sources.Open();
+                else sources.Add(given);
+
+            var levels = new TagSources(types, origins);
+            foreach (var path in levelsLoaded)
+                if (path == null) levels.Open();
+                else levels.Add(path);
+            if (sources.IsOpen || levels.IsOpen || !levels.Tags.All(declared.CoversLevel)) return;
+            if (!levelsLoaded.IsEmpty && levels.Tags.Count == 0) return;
+            foreach (string tag in declared.LevelTags) sources.Tags.Add(tag);
+
             var lookupLocations = new HashSet<Location>(tagLookups.Select(lookup => lookup.Location));
             var mentioned = new HashSet<string>(literals.Where(literal => !lookupLocations.Contains(literal.Location))
-                .Select(literal => literal.Value).Concat(created).Concat(declared.LevelTags), StringComparer.Ordinal);
-            var makes = new HashSet<string>(created.Concat(declared.LevelTags), StringComparer.Ordinal);
+                .Select(literal => literal.Value), StringComparer.Ordinal);
 
             foreach (var (tag, location) in tagLookups)
             {
-                if (mentioned.Contains(tag) || CouldBeAssembled(tag) || Spelling.Closest(tag, makes) is not { } suggestion) continue;
+                if (mentioned.Contains(tag) || sources.CouldMake(tag) || Spelling.Closest(tag, sources.Tags) is not { } suggestion) continue;
                 context.ReportDiagnostic(Diagnostic.Create(Rules.MisspelledTag, location, Suggest(suggestion), tag, suggestion));
             }
         }
 
-        private bool CouldBeAssembled(string tag) => assembled.Any(part =>
-            part.Prefix.Length + part.Suffix.Length > 0
-            && tag.StartsWith(part.Prefix, StringComparison.Ordinal) && tag.EndsWith(part.Suffix, StringComparison.Ordinal));
+        private static bool OthersMayCreateEntities(Compilation compilation) => compilation.SourceModule.ReferencedAssemblySymbols
+            .Any(assembly => !EngineAssemblies.Contains(assembly.Name)
+                && assembly.Modules.Any(module => module.ReferencedAssemblies.Any(reference => reference.Name == "GameEngine.Core")));
 
         private void LookUpTag(IOperation value)
         {
             if (EngineTypes.ConstantString(value) is { } tag) tagLookups.Add((tag, EngineTypes.Unwrap(value).Syntax.GetLocation()));
-        }
-
-        // Games wrap CreateEntity in helpers of their own, which nearly always call the parameter a tag.
-        private void CreateTags(ImmutableArray<IArgumentOperation> arguments)
-        {
-            foreach (var argument in arguments)
-                if (argument.Parameter is { Type.SpecialType: SpecialType.System_String } parameter
-                    && parameter.Name.EndsWith("tag", StringComparison.OrdinalIgnoreCase)
-                    && EngineTypes.ConstantString(argument.Value) is { } tag)
-                    created.Add(tag);
-        }
-
-        private void LoadManifest(ImmutableArray<IArgumentOperation> arguments)
-        {
-            var path = arguments.FirstOrDefault(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_String);
-            manifests.Add(path == null ? null : EngineTypes.ConstantString(path.Value));
         }
 
         private static ImmutableDictionary<string, string?> Suggest(string? suggestion) => suggestion == null

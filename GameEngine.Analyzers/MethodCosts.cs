@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using System.Collections.Immutable;
 
 namespace GameEngine.Analyzers;
 
@@ -7,10 +8,7 @@ namespace GameEngine.Analyzers;
 internal sealed class MethodCosts
 {
     private static readonly HashSet<string> SkiaLoads =
-    [
-        "SKBitmap.Decode", "SKImage.FromEncodedData", "SKCodec.Create", "SKTypeface.FromFile", "SKTypeface.FromStream",
-        "SKSurface.Create"
-    ];
+        ["SKBitmap.Decode", "SKImage.FromEncodedData", "SKCodec.Create", "SKTypeface.FromFile"];
 
     private readonly EngineTypes types;
     private readonly INamedTypeSymbol owner;
@@ -18,27 +16,25 @@ internal sealed class MethodCosts
     private MethodCosts(EngineTypes types, INamedTypeSymbol owner) => (this.types, this.owner) = (types, owner);
 
     public List<(string What, Location Location)> Loads { get; } = [];
-    public List<(IMethodSymbol Method, bool InLoop)> Calls { get; } = [];
+    public List<IMethodSymbol> Calls { get; } = [];
 
-    /// <summary>Walks over every entity, with the query that would find the same ones if there is one.</summary>
-    public List<(Location Location, string? Query, bool InLoop)> Walks { get; } = [];
+    /// <summary>It may hand the game to another scene, so an Update that calls it may not run again.</summary>
+    public bool MayLeaveScene { get; private set; }
+
+    /// <summary>Walks over every entity to pick some out, with the query that finds the same ones.</summary>
+    public List<(Location Location, string Query)> Walks { get; } = [];
 
     public static MethodCosts Of(IOperation body, EngineTypes types, INamedTypeSymbol owner)
     {
         var costs = new MethodCosts(types, owner);
-        costs.Visit(body, new Place(Certain: true, LoopIsCertain: false));
+        costs.Visit(body, certain: true);
+        costs.MayLeaveScene = body.Descendants().OfType<IArgumentOperation>().Any(argument => costs.IsScene(argument.Parameter?.Type));
         return costs;
     }
 
-    // Certain: reached every time the method runs. LoopIsCertain: inside a loop that is.
-    private readonly record struct Place(bool Certain, bool LoopIsCertain)
-    {
-        public bool Counts => Certain || LoopIsCertain;
-        public Place Maybe => new(false, LoopIsCertain);
-        public Place Repeated => new(false, Certain || LoopIsCertain);
-    }
-
-    private void Visit(IOperation? operation, Place place)
+    // Certain means reached every time the method runs. A condition, a loop or an exit that may
+    // come first ends that, because how often the code then runs is not written down here.
+    private void Visit(IOperation? operation, bool certain)
     {
         switch (operation)
         {
@@ -47,107 +43,121 @@ internal sealed class MethodCosts
             case IBlockOperation block:
                 foreach (var statement in block.Operations)
                 {
-                    Visit(statement, place);
-                    if (MayLeave(statement)) place = place.Maybe;
+                    Visit(statement, certain);
+                    if (MayLeave(statement)) certain = false;
                 }
 
                 return;
             case IConditionalOperation condition:
-                Visit(condition.Condition, place);
-                Visit(condition.WhenTrue, place.Maybe);
-                Visit(condition.WhenFalse, place.Maybe);
+                Visit(condition.Condition, certain);
+                Visit(condition.WhenTrue, certain: false);
+                Visit(condition.WhenFalse, certain: false);
                 return;
             case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } either:
-                Visit(either.LeftOperand, place);
-                Visit(either.RightOperand, place.Maybe);
+                Visit(either.LeftOperand, certain);
+                Visit(either.RightOperand, certain: false);
                 return;
             case ICoalesceOperation coalesce:
-                Visit(coalesce.Value, place);
-                Visit(coalesce.WhenNull, place.Maybe);
+                Visit(coalesce.Value, certain);
+                Visit(coalesce.WhenNull, certain: false);
                 return;
             case ICoalesceAssignmentOperation assignment:
-                Visit(assignment.Target, place);
-                Visit(assignment.Value, place.Maybe);
+                Visit(assignment.Target, certain);
+                Visit(assignment.Value, certain: false);
                 return;
             case IConditionalAccessOperation access:
-                Visit(access.Operation, place);
-                Visit(access.WhenNotNull, place.Maybe);
-                return;
-            case ISwitchOperation or ISwitchExpressionOperation or ICatchClauseOperation:
-                VisitChildren(operation, place.Maybe);
+                Visit(access.Operation, certain);
+                Visit(access.WhenNotNull, certain: false);
                 return;
             case IForEachLoopOperation loop:
-                if (types.IsWorldList(loop.Collection)) Walk(loop.Collection, QueryFor(loop), place);
-                else Visit(loop.Collection, place);
-                Visit(loop.Body, place.Repeated);
+                if (types.IsWorldList(loop.Collection)) Walk(loop.Collection, QueryFor(loop), certain);
+                else Visit(loop.Collection, certain);
+                Visit(loop.Body, certain: false);
                 return;
-            case ILoopOperation:
-                VisitChildren(operation, place.Repeated);
+            case ILoopOperation or ISwitchOperation or ISwitchExpressionOperation or ICatchClauseOperation:
+                VisitChildren(operation, certain: false);
                 return;
             case IObjectCreationOperation creation:
-                if (creation.Type is { } type && Creates(type)) Load($"new {type.Name}", creation, place);
-                VisitChildren(creation, place);
+                if (EngineTypes.Is(creation.Type, types.Assets) && LoadsTheSameEachTime(creation.Arguments)) Load("new Assets", creation, certain);
+                VisitChildren(creation, certain);
                 return;
             case IInvocationOperation call:
-                Call(call, place);
-                VisitChildren(call, place);
+                Call(call, certain);
+                VisitChildren(call, certain);
                 return;
             default:
-                VisitChildren(operation, place);
+                VisitChildren(operation, certain);
                 return;
         }
     }
 
-    private void VisitChildren(IOperation operation, Place place)
+    private void VisitChildren(IOperation operation, bool certain)
     {
-        foreach (var child in operation.ChildOperations) Visit(child, place);
+        foreach (var child in operation.ChildOperations) Visit(child, certain);
     }
 
-    private void Call(IInvocationOperation call, Place place)
+    private void Call(IInvocationOperation call, bool certain)
     {
         var method = call.TargetMethod;
         string name = $"{method.ContainingType.Name}.{method.Name}";
-        if (IsLoad(method, name)) Load(name, call, place);
+        if (IsLoad(method, name) && LoadsTheSameEachTime(call.Arguments)) Load(name, call, certain);
 
         if (method.IsExtensionMethod && method.ContainingType.Name == "Enumerable" && call.Arguments.Length > 0
             && types.IsWorldList(call.Arguments[0].Value))
-            Walk(call.Arguments[0].Value, QueryFor(call), place);
+            Walk(call.Arguments[0].Value, QueryFor(call), certain);
 
         bool isOwn = EngineTypes.Is(method.ContainingType, owner) && !method.IsVirtual && !method.IsAbstract;
-        if (isOwn && place.Counts) Calls.Add((method.OriginalDefinition, !place.Certain));
+        if (isOwn && certain) Calls.Add(method.OriginalDefinition);
     }
 
-    // A load inside a loop may be working through a queue that is usually empty, so only one
-    // that is certain to run counts.
-    private void Load(string what, IOperation operation, Place place)
+    private bool IsScene(ITypeSymbol? type) => type is INamedTypeSymbol named
+        && (EngineTypes.Is(named, types.Scene) || EngineTypes.Inherits(named, types.Scene));
+
+    // A path that can change may be a loading screen working through a list, or a slide show.
+    private static bool LoadsTheSameEachTime(ImmutableArray<IArgumentOperation> arguments) =>
+        arguments.FirstOrDefault(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_String) is { } path
+        && EngineTypes.ConstantString(path.Value) != null;
+
+    private void Load(string what, IOperation operation, bool certain)
     {
-        if (place is { Certain: true }) Loads.Add((what, operation.Syntax.GetLocation()));
+        if (certain) Loads.Add((what, operation.Syntax.GetLocation()));
     }
 
-    private void Walk(IOperation list, string? query, Place place)
+    private void Walk(IOperation list, string? query, bool certain)
     {
-        if (place.Counts) Walks.Add((EngineTypes.Unwrap(list).Syntax.GetLocation(), query, !place.Certain));
+        if (certain && query != null) Walks.Add((EngineTypes.Unwrap(list).Syntax.GetLocation(), query));
     }
 
-    private bool Creates(ITypeSymbol type) =>
-        EngineTypes.Is(type, types.Assets)
-        || type.Name == "ScaledAnimation" && type.ContainingNamespace.ToDisplayString() == "GameEngine.Core"
-        || type.Name == "SKBitmap" && type.ContainingNamespace.Name == "SkiaSharp";
-
-    private bool IsLoad(IMethodSymbol method, string name) =>
+    private static bool IsLoad(IMethodSymbol method, string name) =>
         method.ContainingNamespace?.ToDisplayString() switch
         {
             "SkiaSharp" => SkiaLoads.Contains(name),
-            "System.IO" => method.ContainingType.Name == "File" && (method.Name.StartsWith("Read", StringComparison.Ordinal)
-                || method.Name.StartsWith("Open", StringComparison.Ordinal)),
-            "GameEngine.Core" => name is "Animation.AsScaledAnimation" or "AssetManifest.Load" or "IAssetSource.Open" or "Assets.Open",
+            "System.IO" => method.ContainingType.Name == "File" && method.Name.StartsWith("ReadAll", StringComparison.Ordinal),
+            "GameEngine.Core" => name is "AssetManifest.Load" or "IAssetSource.Open" or "Assets.Open",
             "GameEngine.Core.Utils" => name is "LevelManager.LoadLevelIntoScene" or "LevelFile.LoadFromFile",
             _ => false
         };
 
     private static bool MayLeave(IOperation statement) => statement.DescendantsAndSelf().Any(operation =>
-        operation is IReturnOperation or IBranchOperation { BranchKind: BranchKind.GoTo }
-        && !IsInsideNestedFunction(operation, statement));
+        !IsInsideNestedFunction(operation, statement)
+        && (operation is IReturnOperation || (operation is IBranchOperation branch && !statement.DescendantsAndSelf().Contains(TargetOf(branch)))));
+
+    private static IOperation? TargetOf(IBranchOperation branch)
+    {
+        for (var current = branch.Parent; current != null; current = current.Parent)
+        {
+            bool isTarget = current switch
+            {
+                ILoopOperation loop => SymbolEqualityComparer.Default.Equals(branch.Target, loop.ExitLabel)
+                    || SymbolEqualityComparer.Default.Equals(branch.Target, loop.ContinueLabel),
+                ISwitchOperation choice => SymbolEqualityComparer.Default.Equals(branch.Target, choice.ExitLabel),
+                _ => false
+            };
+            if (isTarget) return current;
+        }
+
+        return null;
+    }
 
     private static bool IsInsideNestedFunction(IOperation operation, IOperation limit)
     {

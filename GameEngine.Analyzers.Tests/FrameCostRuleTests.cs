@@ -19,13 +19,12 @@ public class FrameCostRuleTests
     [TestCase("var art = new Assets(\"a.json\", AssetSource);", "new Assets")]
     [TestCase("LevelManager.LoadLevelIntoScene(\"1.json\", world, keys, null, cache!);", "LevelManager.LoadLevelIntoScene")]
     [TestCase("using var picture = SKBitmap.Decode(\"boss.png\");", "SKBitmap.Decode")]
-    [TestCase("using var picture = new SKBitmap(64, 64);", "new SKBitmap")]
     [TestCase("var text = File.ReadAllText(\"score.txt\");", "File.ReadAllText")]
     [TestCase("seconds += AssetSource.Open(\"a.bin\").Length;", "IAssetSource.Open")]
     public void LoadingInEveryFrameIsReported(string body, string what) =>
         Assert.That(Update(body), Is.EqualTo(new[]
         {
-            $"GAME006: {what} runs in every frame, because TestScene.Update calls it unconditionally. "
+            $"GAME006: {what} loads the same thing again in every frame, because TestScene.Update calls it unconditionally. "
             + "Do it in Initialize and keep the result in a field."
         }));
 
@@ -68,32 +67,16 @@ public class FrameCostRuleTests
         Assert.That(Update(body), Is.One("GAME007", query));
 
     [Test]
-    public void WalkingEveryEntityInsideALoopIsReported()
-    {
-        var project = InUpdate("""
-            foreach (var enemy in world.GetEntitiesWithTag("player"))
-                foreach (var other in world.GetEntities())
-                    seconds += other.Id - enemy.Id;
-            """);
-        Assert.Multiple(() =>
-        {
-            Assert.That(project.Diagnose(), Is.One("GAME007", "again for each pass of a loop"));
-            Assert.That(project.TextUnder("GAME007"), Is.EqualTo("world.GetEntities()"));
-        });
-    }
+    public void TheWarningIsOnTheWalk() =>
+        Assert.That(InUpdate("foreach (var e in world.GetEntities()) if (e.Tag == \"player\") seconds++;").TextUnder("GAME007"),
+            Is.EqualTo("world.GetEntities()"));
 
     [Test]
-    public void AWalkInAMethodCalledFromALoopIsReported() =>
-        Assert.That(Update("""
-            foreach (var enemy in world.GetEntitiesWithTag("player"))
-                if (enemy.Active) Nearest(enemy);
-            """, """
-            private void Nearest(Entity to)
-            {
-                foreach (var other in entities.GetEntities()) seconds += other.Id - to.Id;
-            }
-            """), Is.One("GAME007", "again for each pass of a loop"));
+    public void AWalkInAMethodUpdateAlwaysCallsIsReported() =>
+        Assert.That(Update("Count();", "private void Count() => seconds += entities.GetEntities().Count(e => e.Tag == \"player\");"),
+            Is.One("GAME007", "GetEntitiesWithTag(\"player\")"));
 
+    [TestCase("foreach (var a in world.GetEntities()) foreach (var b in world.GetEntities()) seconds += a.Id * b.Id;", TestName = "every pair, which a game may need")]
     [TestCase("foreach (var entity in world.GetEntities()) seconds += entity.Id;", TestName = "one walk that uses every entity")]
     [TestCase("seconds += world.GetEntities().Count;", TestName = "asking how many there are")]
     [TestCase("foreach (var entity in world.GetEntities()) { if (entity.Tag == \"player\") seconds++; seconds += entity.Id; }", TestName = "a filter on only part of the body")]

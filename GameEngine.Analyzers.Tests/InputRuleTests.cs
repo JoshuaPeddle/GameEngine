@@ -30,6 +30,23 @@ public class InputRuleTests
         Assert.That(changed, Does.Contain(expected).And.Not.Contain("MapActionToComponent"));
     }
 
+    [TestCase("input.AddAction(GeKeys.Space, \"Jump\");", "", TestName = "AddAction, which can be ignored")]
+    [TestCase("", "input.MapKeys(\"Jump\", GeKeys.Space);", TestName = "keys mapped afterwards")]
+    [TestCase("input.MapKeys(\"Leap\", GeKeys.Space);", "", TestName = "keys mapped to another action")]
+    [TestCase("if (paused) input.MapKeys(\"Jump\", GeKeys.Space);", "", TestName = "keys mapped only sometimes")]
+    [TestCase("", "", TestName = "keys not mapped here")]
+    public void NoFixIsOfferedThatCouldThrowFor(string before, string after) =>
+        Assert.That(GameProject.Scene($$"""
+            private bool paused;
+            private void Jump() => seconds++;
+            partial void Bind(InputManager input)
+            {
+                {{before}}
+                input.ActionMapper.MapActionToComponent<CInput>("Jump", player, (_, active) => { if (active) Jump(); }, oneShot: true);
+                {{after}}
+            }
+            """).Fix(new OnPressedFix()), Is.EqualTo("no fix"));
+
     [TestCase("(input, active) => input.Up = active", TestName = "a callback that uses the state")]
     [TestCase("(input, active) => { if (active) input.Up = true; }", TestName = "a callback that needs its component")]
     [TestCase("(_, active) => { if (active) Jump(); else paused = false; }", TestName = "a callback that handles the release")]

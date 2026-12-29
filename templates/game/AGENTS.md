@@ -76,9 +76,9 @@ vocabulary. Property names are case-insensitive.
 ## Compiler warnings from the engine
 
 `GAME001` to `GAME007` point at mistakes that compile: a misspelled asset or tag, a `oneShot`
-callback that runs twice, reviving a destroyed entity, and loading or searching everything in every
-frame. They fail this build, because warnings are errors here. The message says what to write
-instead. Each is explained at
+callback that runs twice, reviving a destroyed entity, and loading or searching for the same thing
+in every frame. `GAME001`, `GAME003` and `GAME005` fail this build. The others are warnings: act on
+one when it is right about your game, and suppress it where it is not. Each is explained at
 https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md
 
 ## Conventions

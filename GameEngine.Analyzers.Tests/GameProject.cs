@@ -33,6 +33,8 @@ internal sealed class GameProject
             .Select(path => MetadataReference.CreateFromFile(path))];
 
     private readonly Dictionary<string, string> files = [];
+    private readonly List<string> otherSources = [];
+    private readonly List<MetadataReference> otherProjects = [];
     private readonly string source;
 
     private GameProject(string source) => this.source = Usings + source;
@@ -67,6 +69,23 @@ internal sealed class GameProject
         return this;
     }
 
+    public GameProject WithSource(string other)
+    {
+        otherSources.Add(Usings + other);
+        return this;
+    }
+
+    /// <summary>References another project that uses the engine.</summary>
+    public GameProject WithProject(string other)
+    {
+        var built = CSharpCompilation.Create("Shared", [CSharpSyntaxTree.ParseText(Usings + other)], References, Options);
+        using var image = new MemoryStream();
+        var emitted = built.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        otherProjects.Add(MetadataReference.CreateFromImage(image.ToArray()));
+        return this;
+    }
+
     public string[] Diagnose() => [.. Analyze(source).Select(diagnostic =>
         $"{diagnostic.Id}: {diagnostic.GetMessage()}")];
 
@@ -98,7 +117,9 @@ internal sealed class GameProject
     private ImmutableArray<Diagnostic> Analyze(string text)
     {
         var compilation = CSharpCompilation.Create("Game",
-            [CSharpSyntaxTree.ParseText(text, path: "Game.cs")], References, Options);
+            [CSharpSyntaxTree.ParseText(text, path: "Game.cs"),
+                .. otherSources.Select((other, index) => CSharpSyntaxTree.ParseText(other, path: $"Other{index}.cs"))],
+            [.. References, .. otherProjects], Options);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty, text);
 
         ImmutableArray<AdditionalText> additional = [.. files.Select(file => new InMemoryFile(file.Key, file.Value))];
