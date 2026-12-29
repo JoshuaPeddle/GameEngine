@@ -1,0 +1,265 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.Loader;
+using GameEngine.Core;
+using GameEngine.Core.Components;
+using GameEngine.Core.Systems;
+using GameEngine.Core.Utils;
+using SkiaSharp;
+using Pointer = GameEngine.Core.Pointer;
+
+namespace GameEngine.Editor.PlayWorker;
+
+internal sealed class PlaySession
+{
+    private readonly Engine _engine;
+    private readonly Scene _startScene;
+    private readonly PlayLog _log;
+    private readonly double _tickSeconds;
+    private readonly SoundRecorder _sounds;
+    private readonly HashSet<GeKeys> _held = [];
+    private readonly List<double> _tickMilliseconds = [];
+    private long _tick;
+    private long _allocatedBytes;
+    private double _drawMilliseconds;
+    private string? _problem;
+
+    private PlaySession(Engine engine, Scene scene, PlayLog log, SoundRecorder sounds, int tickRate)
+    {
+        _engine = engine;
+        _startScene = scene;
+        _log = log;
+        _sounds = sounds;
+        _tickSeconds = 1.0 / tickRate;
+    }
+
+    public static PlaySession Start(string gameAssembly, PlayRequest request, PlayLog log)
+    {
+        var folder = Path.GetDirectoryName(gameAssembly)!;
+        var context = AssemblyLoadContext.GetLoadContext(typeof(PlaySession).Assembly)!;
+        var scene = request.Level != null
+            ? new LevelPreviewScene(request.Level, request.Width ?? 1600, request.Height ?? 1600)
+            : CreateScene(context.LoadFromAssemblyPath(gameAssembly), request.Scene);
+
+        ApplySeed(scene, request.Seed);
+
+        var sounds = new SoundRecorder();
+        AudioBackends.Factory = () => sounds;
+
+        var engine = new Engine(audioEnabled: true, assetSource: new FileAssetSource(folder));
+        engine.RenderOptions.DrawFps = false;
+        engine.RenderOptions.DrawBoundingBoxes = false;
+        engine.SizeChanged(scene.VirtualWidth, scene.VirtualHeight);
+        engine.ChangeScene(scene);
+        engine.Tick(0);
+        engine.NotifyFirstPresent();
+
+        return new PlaySession(engine, scene, log, sounds, request.TickRate);
+    }
+
+    public PlayResponse Handle(PlayRequest request)
+    {
+        _tickMilliseconds.Clear();
+        _allocatedBytes = 0;
+        var images = new List<PlayImage>();
+
+        for (var index = 0; index < request.Steps.Length; index++)
+        {
+            var next = index + 1 < request.Steps.Length ? request.Steps[index + 1] : null;
+            Run(request.Steps[index], next);
+
+            if (request.Steps[index].Screenshot == true)
+                images.Add(Capture(request.View));
+        }
+
+        if (request.FinalScreenshot && request.Steps.LastOrDefault()?.Screenshot != true)
+            images.Add(Capture(request.View));
+
+        var describe = new PlayDescription(_engine, CurrentScene, request.View);
+        var state = describe.ToJson(_tick, _tick * _tickSeconds, _problem);
+        PlayDescription.AddTimings(state, _tickMilliseconds, _allocatedBytes, images.Count > 0 ? _drawMilliseconds : null);
+        PlayDescription.AddLogs(state, _log, _sounds);
+
+        return new PlayResponse { Id = request.Id, State = state, Images = [.. images] };
+    }
+
+    // Engine keeps its current scene private; the name is what tells an agent that a menu
+    // handed over to a level, so the start scene is only the fallback.
+    private Scene CurrentScene =>
+        typeof(Engine).GetField("currentScene", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_engine) as Scene
+        ?? _startScene;
+
+    private void Run(PlayStep step, PlayStep? next)
+    {
+        var ticks = step.Ticks ?? (step.Drag != null ? 10 : step.Tap != null ? 2 : 1);
+        var hold = Keys(step);
+
+        foreach (var key in hold.Where(_held.Add))
+            _engine.Systems.Get<InputSystem>().KeyDown(key);
+
+        var from = step.Tap ?? step.Drag?.From;
+        if (from != null)
+            Point(Pointer.PointerEventType.Press, from);
+
+        for (var tick = 1; tick <= ticks; tick++)
+        {
+            if (step.Drag is { } drag)
+            {
+                var progress = (double)tick / ticks;
+                Point(Pointer.PointerEventType.Move, new PlayPoint(
+                    drag.From.X + (drag.To.X - drag.From.X) * progress,
+                    drag.From.Y + (drag.To.Y - drag.From.Y) * progress));
+            }
+
+            Tick();
+        }
+
+        var to = step.Tap ?? step.Drag?.To;
+        if (to != null)
+            Point(Pointer.PointerEventType.Release, to);
+
+        var stillHeld = next == null ? [] : Keys(next);
+        foreach (var key in hold.Where(key => !stillHeld.Contains(key)))
+        {
+            _held.Remove(key);
+            _engine.Systems.Get<InputSystem>().KeyUp(key);
+        }
+    }
+
+    private static HashSet<GeKeys> Keys(PlayStep step) =>
+        (step.Hold ?? []).Select(name => Enum.Parse<GeKeys>(name, ignoreCase: true)).ToHashSet();
+
+    private void Point(Pointer.PointerEventType type, PlayPoint point) =>
+        _engine.InputManager.HandlePointerEvent(type, new Pointer.PointerEvent(new Vec2(point.X, point.Y), 0, isCaptured: true));
+
+    private void Tick()
+    {
+        _tick++;
+        _sounds.Tick = _tick;
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var started = Stopwatch.GetTimestamp();
+        _engine.Tick(_tickSeconds);
+        _tickMilliseconds.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        _allocatedBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+        // A scene change holds the simulation until the host has painted it once.
+        var resolution = _engine.InputManager.VirtualResolution;
+        if (resolution != _engine.InputManager.RealResolution)
+            _engine.SizeChanged((int)resolution.X, (int)resolution.Y);
+        _engine.NotifyFirstPresent();
+
+        _problem ??= FindNonFiniteEntity();
+    }
+
+    private string? FindNonFiniteEntity()
+    {
+        foreach (var entity in _engine.EntityManager.GetEntities())
+        {
+            if (!entity.TryGetComponent<CTransform>(out var transform))
+                continue;
+
+            if (double.IsFinite(transform.Position.X + transform.Position.Y + transform.Velocity.X + transform.Velocity.Y))
+                continue;
+
+            return $"Entity '{entity.Tag}' (id {entity.Id}) has a position or velocity that is not a finite number, "
+                + $"first seen on tick {_tick}.";
+        }
+
+        return null;
+    }
+
+    private PlayImage Capture(PlayView view)
+    {
+        var size = _engine.InputManager.VirtualResolution;
+        var scale = Math.Min(1, (view.ImageSize ?? 640) / Math.Max(size.X, size.Y));
+        var width = Math.Max(1, (int)Math.Round(size.X * scale));
+        var height = Math.Max(1, (int)Math.Round(size.Y * scale));
+
+        using var surface = SKSurface.Create(new SKImageInfo(width, height))
+            ?? throw new PlayException($"Could not allocate a {width}x{height} screenshot.");
+
+        surface.Canvas.Clear(SKColors.Black);
+        _engine.RenderOptions.DrawBoundingBoxes = view.ShowBoxes == true;
+
+        var started = Stopwatch.GetTimestamp();
+        _engine.Systems.Get<RenderSystem>()
+            .DrawEntitiesToCanvas(surface.Canvas, _engine.GetRenderSnapshot(), new SKRect(0, 0, width, height));
+        _drawMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return new PlayImage(_tick, width, height, data.ToArray());
+    }
+
+    private static Scene CreateScene(Assembly game, string? name)
+    {
+        var scenes = game.GetTypes().Where(type => type.IsSubclassOf(typeof(Scene)) && !type.IsAbstract).ToList();
+        var startable = scenes.Where(type => type.GetConstructor(Type.EmptyTypes) != null).ToList();
+        var known = startable.Count == 0 ? "none" : string.Join(", ", startable.Select(type => type.Name).Order());
+
+        if (name == null && startable.Count == 1)
+            name = startable[0].Name;
+
+        if (name == null)
+            throw new PlayException($"Name the scene to start. Scenes in this game: {known}.");
+
+        var match = startable.FirstOrDefault(type => type.Name == name || type.FullName == name);
+        if (match != null)
+            return (Scene)Activator.CreateInstance(match)!;
+
+        throw new PlayException(scenes.Any(type => type.Name == name || type.FullName == name)
+            ? $"Scene '{name}' has no parameterless constructor, so it cannot be started on its own. Scenes that can: {known}."
+            : $"This game has no scene called '{name}'. Scenes in this game: {known}.");
+    }
+
+    private static void ApplySeed(Scene scene, int? seed)
+    {
+        if (seed == null)
+            return;
+
+        var property = scene.GetType().GetProperty("Seed", BindingFlags.Instance | BindingFlags.Public);
+        if (property is not { CanWrite: true } || property.PropertyType != typeof(int))
+            throw new PlayException(
+                $"{scene.GetType().Name} takes no seed. Give it 'public int Seed {{ get; set; }}' and build its Random from that.");
+
+        property.SetValue(scene, seed.Value);
+    }
+}
+
+internal sealed class LevelPreviewScene(string levelPath, int width, int height) : Scene
+{
+    public override int VirtualWidth => width;
+
+    public override int VirtualHeight => height;
+
+    public override void Initialize(
+        EntityManager entityManager, InputManager inputManager, AudioSystem? audioPlayer, Action<Scene?> resetScene) =>
+        LevelManager.LoadLevelIntoScene(levelPath, entityManager, inputManager, audioPlayer,
+            new Assets(AssetManifest.DefaultFileName, AssetSource));
+}
+
+internal sealed class SoundRecorder : SilentAudioBackend
+{
+    private const int MaxSounds = 100;
+
+    private readonly List<string> _played = [];
+
+    public long Tick { get; set; }
+
+    public override string Name => "recording";
+
+    public override bool TryPlay(int voice, string soundName, string path, SoundType soundType, float volume, int priority)
+    {
+        if (_played.Count < MaxSounds)
+            _played.Add($"{soundName} at tick {Tick}");
+        return true;
+    }
+
+    public string[] Take()
+    {
+        var taken = _played.ToArray();
+        _played.Clear();
+        return taken;
+    }
+}

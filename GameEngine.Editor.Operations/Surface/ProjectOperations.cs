@@ -1,0 +1,160 @@
+using System.ComponentModel;
+using GameEngine.Editor.Operations.Building;
+using GameEngine.Editor.Operations.Projects;
+using GameEngine.Editor.Operations.Reference;
+
+namespace GameEngine.Editor.Operations.Surface;
+
+internal sealed class ProjectOperations(EditorSession session)
+{
+    [Operation("project_create", "Create a game project", OpenWorld = false)]
+    [Description("Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want.")]
+    public async Task<OperationResult> Create(
+        [Description("Project and C# namespace name: letters, digits, underscores and dots, starting with a letter. Example: SpaceJelly.")] string name,
+        [Description("Name players see. Defaults to the project name.")] string? displayName = null,
+        [Description("Store identifier like com.mystudio.spacejelly, the same on Android and iOS. Without one the project keeps a placeholder that stores reject.")] string? applicationId = null,
+        [Description("Which way a phone is held. Defaults to any.")] GameOrientation? orientation = null,
+        CancellationToken cancellation = default)
+    {
+        var packages = session.Packages ?? throw new OperationException(
+            "New projects need the engine's NuGet packages, which were not found beside this server. The doctor operation says how to add them.");
+
+        var created = await ProjectCreator.CreateAsync(session.Projects.Root, name, packages, session.Options.StateFolder, cancellation);
+        if (!created.Success)
+            throw new OperationException(created.Message.Replace(session.Projects.Root + Path.DirectorySeparatorChar, string.Empty));
+
+        var project = await session.OpenAsync(name);
+        var changes = new ProjectSettings(project).Change(new ProjectSettings.Values(
+            displayName ?? name,
+            applicationId ?? ProjectSettings.PlaceholderPrefix + new string([.. name.Where(char.IsLetterOrDigit)]).ToLowerInvariant(),
+            "1.0", 1, orientation));
+
+        // Part of making the project, so not something undo should take apart.
+        foreach (var change in changes)
+            Workspace.ChangeJournal.Replace(project.Files.ResolveForWriting(change.Path), change.Content);
+
+        return OperationResult.Of($"Created {name} with engine {packages.Version} and opened it.", Describe(project));
+    }
+
+    [Operation("project_open", "Open a project", Idempotent = true)]
+    [Description("Opens a game in the projects folder; the other operations then act on it. Without a name, lists the projects and says which is open. Opening another project stops a running game.")]
+    public async Task<OperationResult> Open(
+        [Description("Folder name of the project.")] string? name = null)
+    {
+        if (name == null)
+        {
+            var names = GameProject.List(session.Projects);
+            var open = session.Current == null ? null : Path.GetFileName(session.Current.Files.Root);
+            return OperationResult.Of(
+                $"{names.Count} project{(names.Count == 1 ? "" : "s")} in the projects folder; {(open == null ? "none is open" : $"{open} is open")}.",
+                new { projects = names, open });
+        }
+
+        var project = await session.OpenAsync(name);
+        return OperationResult.Of($"Opened {project.Game.Name}.", Describe(project));
+    }
+
+    [Operation("project_inspect", "Look over the open project", ReadOnly = true, Idempotent = true)]
+    [Description("Describes the open project: scenes, levels, assets, platforms, tests, identifiers and settings, plus content problems such as a level the engine would refuse or a texture file that is missing.")]
+    public OperationResult Inspect()
+    {
+        var project = session.Require();
+        project.Refresh();
+        var problems = ContentCheck.Run(project);
+        var description = Describe(project);
+        return OperationResult.Of(
+            $"{project.Game.Name}: {project.Game.Scenes().Count} scenes, {project.Game.Levels().Count} levels, {problems.Count} content problems.",
+            new { project = description, contentProblems = problems });
+    }
+
+    [Operation("project_configure", "Change name, identifiers, version or orientation", Idempotent = true)]
+    [Description("Sets the game's display name, store identifier, version, build number or orientation in every platform's own files at once. Only what is given changes. Undoable.")]
+    public async Task<OperationResult> Configure(
+        [Description("Name players see, 1 to 60 characters.")] string? displayName = null,
+        [Description("Store identifier like com.mystudio.spacejelly. It cannot change after the first store release.")] string? applicationId = null,
+        [Description("Version players see, like 1.0 or 1.2.3.")] string? version = null,
+        [Description("Whole number that has to go up with every store upload.")] int? buildNumber = null,
+        GameOrientation? orientation = null,
+        CancellationToken cancellation = default)
+    {
+        var project = session.Require();
+        project.Refresh();
+        var wanted = new ProjectSettings.Values(displayName, applicationId, version, buildNumber, orientation);
+        if (wanted == new ProjectSettings.Values(null, null, null, null, null))
+            throw new OperationException("Give at least one of displayName, applicationId, version, buildNumber or orientation.");
+
+        var settings = new ProjectSettings(project);
+        var changed = await project.Journal.CommitAsync("change project settings", settings.Change(wanted), cancellation);
+        return OperationResult.Of(
+            changed.Count == 0 ? "The settings already had those values." : $"Changed settings in {changed.Count} files.",
+            new { settings = settings.Read(), changed });
+    }
+
+    [Operation("engine_reference", "Look up the engine", ReadOnly = true, Idempotent = true)]
+    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give a type name, such as Entity or CameraEffects, for its public members.")]
+    public OperationResult Reference(
+        [Description("A topic or a type name.")] string topic) =>
+        OperationResult.Of($"Reference: {topic}.", new { text = EngineReference.Read(topic) });
+
+    [Operation("doctor", "Check what this machine can do", ReadOnly = true, Idempotent = true, OpenWorld = true)]
+    [Description("Tries out what building, playing, testing and packaging need on this machine (SDKs, workloads, rendering, fonts, network, disk) and says how to fix each gap. Its only network use is one request to nuget.org.")]
+    public async Task<OperationResult> Doctor(CancellationToken cancellation = default)
+    {
+        var checks = await Building.Doctor.RunAsync(session, cancellation);
+        bool Has(params string[] names) => names.All(name => checks.Any(check => check.Name == name && check.Ok));
+
+        var problems = checks.Count(check => !check.Ok);
+        return OperationResult.Of(problems == 0 ? "Everything is in place." : $"{problems} of {checks.Count} checks found a gap.", new
+        {
+            can = new
+            {
+                createProjects = Has("dotnet-sdk", "engine-packages", "state-folder"),
+                play = Has("dotnet-sdk", "rendering", "state-folder"),
+                test = Has("dotnet-sdk", "rendering", "loopback-sockets"),
+                packageDesktop = Has("dotnet-sdk"),
+                packageBrowser = Has("dotnet-sdk"),
+                packageAndroid = Has("workload-android", "java", "android-sdk"),
+                packageIos = Has("workload-ios", "xcode")
+            },
+            checks
+        });
+    }
+
+    internal static object Describe(OpenProject project)
+    {
+        var game = project.Game;
+        var settings = new ProjectSettings(project);
+        object assets;
+        try
+        {
+            var manifest = ContentCheck.ReadManifest(project);
+            assets = manifest == null
+                ? "This project has no assets.json."
+                : new
+                {
+                    textures = manifest.Textures.Count,
+                    animations = manifest.Animations.Select(animation => animation.Name).Take(60),
+                    sounds = manifest.Sounds.Select(sound => sound.Name).Take(60)
+                };
+        }
+        catch (OperationException problem)
+        {
+            assets = problem.Message;
+        }
+
+        return new
+        {
+            name = game.Name,
+            gameFolder = game.RelativeFolder.TrimEnd('/'),
+            startScene = game.StartScene(),
+            scenes = game.Scenes(),
+            levels = game.Levels(),
+            assets,
+            platforms = game.Heads.OrderBy(head => head.Key).ToDictionary(
+                head => head.Key.ToString().ToLowerInvariant(), head => project.Files.Relative(head.Value)),
+            tests = game.TestProjects.Select(project.Files.Relative),
+            settings = settings.Read(),
+            settingsProblems = settings.Disagreements() is { Count: > 0 } disagreements ? disagreements : null
+        };
+    }
+}

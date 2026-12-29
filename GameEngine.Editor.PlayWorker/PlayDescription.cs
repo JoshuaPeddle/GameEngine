@@ -1,0 +1,231 @@
+using System.Globalization;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using GameEngine.Core;
+using GameEngine.Core.Components;
+
+namespace GameEngine.Editor.PlayWorker;
+
+internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
+{
+    private const int FewEnoughToDescribe = 3;
+
+    public JsonObject ToJson(long tick, double seconds, string? problem)
+    {
+        var entities = engine.EntityManager.GetEntities();
+        var state = new JsonObject
+        {
+            ["scene"] = scene.GetType().Name,
+            ["size"] = $"{scene.VirtualWidth}x{scene.VirtualHeight}",
+            ["tick"] = tick,
+            ["seconds"] = Math.Round(seconds, 3),
+            ["healthy"] = engine.Fault == null && problem == null
+        };
+
+        if (engine.Fault is { } fault)
+        {
+            state["fault"] = new JsonObject
+            {
+                ["message"] = fault.ToString(),
+                ["where"] = new JsonArray([.. UserFrames(fault.Exception).Select(frame => JsonValue.Create(frame))])
+            };
+        }
+
+        if (problem != null)
+            state["problem"] = problem;
+
+        if (Members(scene, typeof(Scene)) is { Count: > 0 } sceneState)
+            state["sceneState"] = sceneState;
+
+        state["entityCounts"] = Counts(entities);
+        state["entities"] = Describe(entities);
+        state["stateHash"] = Hash(entities);
+        return state;
+    }
+
+    public static void AddTimings(JsonObject state, List<double> ticks, long allocatedBytes, double? drawMilliseconds)
+    {
+        var timings = new JsonObject();
+        if (ticks.Count > 0)
+        {
+            var sorted = ticks.Order().ToArray();
+            timings["ticks"] = ticks.Count;
+            timings["averageMs"] = Math.Round(ticks.Average(), 3);
+            timings["p95Ms"] = Math.Round(sorted[(int)((sorted.Length - 1) * 0.95)], 3);
+            timings["worstMs"] = Math.Round(sorted[^1], 3);
+            timings["allocatedBytesPerTick"] = allocatedBytes / ticks.Count;
+        }
+
+        if (drawMilliseconds is { } draw)
+            timings["softwareDrawMs"] = Math.Round(draw, 3);
+
+        if (timings.Count > 0)
+            state["performance"] = timings;
+    }
+
+    public static void AddLogs(JsonObject state, PlayLog log, SoundRecorder sounds)
+    {
+        var (lines, dropped) = log.Take();
+        if (lines.Length > 0)
+            state["log"] = new JsonArray([.. lines.Select(line => JsonValue.Create(line))]);
+        if (dropped > 0)
+            state["olderLogLinesDropped"] = dropped;
+
+        var played = sounds.Take();
+        if (played.Length > 0)
+            state["sounds"] = new JsonArray([.. played.Select(sound => JsonValue.Create(sound))]);
+    }
+
+    private static JsonObject Counts(IReadOnlyList<Entity> entities)
+    {
+        var counts = new JsonObject();
+        foreach (var group in entities.GroupBy(entity => entity.Tag).OrderBy(group => group.Key, StringComparer.Ordinal).Take(100))
+            counts[group.Key] = group.Count();
+        return counts;
+    }
+
+    private JsonArray Describe(IReadOnlyList<Entity> entities)
+    {
+        var groups = entities.GroupBy(entity => entity.Tag);
+        var chosen = view.Tags != null
+            ? groups.Where(group => view.Tags.Contains(group.Key))
+            : groups.Where(group => group.Count() <= FewEnoughToDescribe);
+
+        return new JsonArray([.. chosen
+            .SelectMany(group => group)
+            .OrderBy(entity => entity.Id)
+            .Take(view.Limit ?? 20)
+            .Select(Describe)]);
+    }
+
+    private static JsonNode Describe(Entity entity)
+    {
+        var described = new JsonObject { ["id"] = entity.Id, ["tag"] = entity.Tag };
+        if (!entity.Active)
+            described["active"] = false;
+
+        foreach (var component in entity.Components.Values.OrderBy(component => component.GetType().Name, StringComparer.Ordinal))
+            described[component.GetType().Name] = WithoutDefaults(Members(component, typeof(Component)));
+
+        return described;
+    }
+
+    // Nearly every entity has these values, and repeating them hides the ones that matter.
+    private static readonly Dictionary<string, string> Defaults = new()
+    {
+        ["scale"] = """{"x":1,"y":1}""",
+        ["velocity"] = """{"x":0,"y":0}""",
+        ["rotation"] = "0",
+        ["layer"] = "0",
+        ["shouldDraw"] = "true",
+        ["textAlign"] = "\"Center\""
+    };
+
+    private static JsonObject WithoutDefaults(JsonObject members)
+    {
+        foreach (var (name, value) in members.ToArray())
+        {
+            if (value != null && Defaults.TryGetValue(name, out var usual) && value.ToJsonString() == usual)
+                members.Remove(name);
+        }
+
+        return members;
+    }
+
+    // Only values a reader can act on: numbers, flags, text and vectors. Bitmaps, paints and
+    // whatever else a component holds would be noise at best.
+    private static JsonObject Members(object owner, Type stopAt)
+    {
+        var values = new JsonObject();
+        for (var type = owner.GetType(); type != null && type != stopAt && type != typeof(object); type = type.BaseType)
+        {
+            const BindingFlags declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly;
+
+            foreach (var field in type.GetFields(declared))
+                Add(values, field.Name, field.FieldType, () => field.GetValue(owner));
+
+            foreach (var property in type.GetProperties(declared))
+            {
+                if (property.CanRead && property.GetIndexParameters().Length == 0 && property.GetMethod!.IsPublic)
+                    Add(values, property.Name, property.PropertyType, () => property.GetValue(owner));
+            }
+        }
+
+        return values;
+    }
+
+    private static readonly string[] NotWorthReporting =
+        ["PreviousPosition", "VirtualWidth", "VirtualHeight", "FrameActivity", "Width", "Height"];
+
+    private static void Add(JsonObject values, string name, Type type, Func<object?> read)
+    {
+        if (values.ContainsKey(name) || NotWorthReporting.Contains(name))
+            return;
+
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (underlying == typeof(nint) || underlying == typeof(nuint))
+            return;
+
+        if (!underlying.IsPrimitive && !underlying.IsEnum && underlying != typeof(string)
+            && underlying != typeof(decimal) && underlying != typeof(Vec2))
+            return;
+
+        object? value;
+        try
+        {
+            value = read();
+        }
+        catch (TargetInvocationException exception)
+        {
+            value = $"threw {exception.InnerException?.GetType().Name}";
+        }
+
+        values[char.ToLowerInvariant(name[0]) + name[1..]] = value switch
+        {
+            null => null,
+            Vec2 vector => new JsonObject { ["x"] = Number(vector.X), ["y"] = Number(vector.Y) },
+            bool flag => flag,
+            string text => text.Length <= 300 ? text : text[..300] + "...",
+            float or double or decimal => Number(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+            Enum or char => value.ToString(),
+            ulong large => large,
+            _ => Convert.ToInt64(value, CultureInfo.InvariantCulture)
+        };
+    }
+
+    private static JsonNode Number(double value) =>
+        double.IsFinite(value) ? JsonValue.Create(Math.Round(value, 3)) : JsonValue.Create(value.ToString(CultureInfo.InvariantCulture));
+
+    private static IEnumerable<string> UserFrames(Exception exception)
+    {
+        var cause = exception;
+        while (cause.InnerException != null)
+            cause = cause.InnerException;
+
+        return (cause.StackTrace ?? string.Empty)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(frame => !frame.Contains("GameEngine.Editor.PlayWorker"))
+            .Take(8);
+    }
+
+    // Two runs of the same replay that end on the same hash behaved the same way.
+    private string Hash(IReadOnlyList<Entity> entities)
+    {
+        var text = new StringBuilder();
+        foreach (var entity in entities)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{entity.Tag}|{entity.Active}");
+            if (entity.TryGetComponent<CTransform>(out var transform))
+                text.Append(CultureInfo.InvariantCulture,
+                    $"|{transform.Position.X:R},{transform.Position.Y:R},{transform.Velocity.X:R},{transform.Velocity.Y:R},{transform.Rotation:R}");
+            if (entity.TryGetComponent<CText>(out var label))
+                text.Append('|').Append(label.Text);
+            text.Append('\n');
+        }
+
+        text.Append(Members(scene, typeof(Scene)).ToJsonString());
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..16];
+    }
+}

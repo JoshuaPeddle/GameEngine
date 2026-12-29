@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <!-- Compile-only: the engine and Skia a scene runs against are the ones its own build
+       references, resolved at run time by GameLoadContext, never the editor's copies. -->
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" ExcludeAssets="runtime;native" PrivateAssets="all" />
+    <ProjectReference Include="..\GameEngine.Core\GameEngine.Core.csproj" Private="false" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

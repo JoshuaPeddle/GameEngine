@@ -1,0 +1,14 @@
+Entities with a CTransform and a CBoundingBox collide. Every contact is a CollisionEvent in systems.Get<PhysicsSystem>().CollisionEvents during Update, with A, B, Overlap, VelocityA and VelocityB (velocities at the moment of impact). A and B come in either order.
+
+blockMovement means solid:
+- a solid pushes a non-solid out of itself,
+- two solids separate, and one that is not moving stays put,
+- two non-solids only report the contact; use that for pickups, bullets and triggers.
+
+There is no bounce or friction. To bounce, set the velocity yourself in Update from VelocityA or VelocityB.
+
+CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall. To jump, set a negative Y velocity while standing on something, which shows as a contact with the ground that tick.
+
+Fast bodies are swept, so they do not pass through thin walls. Boxes never rotate and are not affected by CTransform.Scale.
+
+To move something without physics, such as a platform on a path, change its CTransform.Position in Update.
