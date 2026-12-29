@@ -26,6 +26,17 @@ public static class HtmlReport
         [Cause.Unclear] = "unclear: the evidence disagrees with itself or is weaker than the source"
     };
 
+    private static readonly (string, string)[] Meanings =
+    [
+        ("trees cover", "share of the ground, roofs left out, that lies under tree crowns seen from straight above, in squares of 24 m. It is an area, not a count of trees or of squares that hold a tree."),
+        ("roads offset", "distance from the stored middle of the road to the real one, sideways."),
+        ("roads platform", "the widest the paving can be, from kerb to kerb or from shoulder to shoulder. Only a stored road wider than that is an error."),
+        ("buildings roof shape", "for buildings of 250 m2 and more: the roof is at least this far off over a quarter of its area."),
+        ("parking lot", "part of a flat, paved lot that is stored as bushes although the height data shows things as high as vehicles."),
+        ("within tolerance", "share of the measured places, or of the measured road length. Drawn tiles count for the part of the town they stand for."),
+        ("confidence", "chance that the error is larger than the tolerance, given the stated accuracy of the evidence.")
+    ];
+
     public static void Save(Report r, IReadOnlyList<Finding> worst, IReadOnlyList<Finding> examples, string path, Comparison? comparison, IReadOnlyList<Judgement> judgements, IReadOnlyList<string>? photos = null)
     {
         var h = new StringBuilder();
@@ -40,6 +51,12 @@ public static class HtmlReport
             h.Append("<h2>One move that fixes many places</h2><div class=card><ul>");
             foreach (var s in r.Shifts) h.Append($"<li>{E(s.What)}{(s.Independent ? "" : " (not independent evidence)")}</li>");
             h.Append("</ul></div>");
+        }
+        foreach (var a in r.NamedAreas)
+        {
+            h.Append($"<h2>{E(a.Name)}</h2><p class=soft>A named area, looked at whole in every run. {a.Findings} differences, visibility sum {N(a.Notice)}.</p><div class=card><table><tr><th>What<th>Compared<th>With<th>Within tolerance<th>Typical difference<th>Samples</tr>");
+            foreach (var s in a.Scores) h.Append($"<tr><td>{E(s.Theme)} {E(s.Quantity.Replace('_', ' '))}<td>{s.Compared}, {s.Proves}<td>{E(s.Against)}<td class=n>{s.Within:0%} ({s.WithinLow:0%} to {s.WithinHigh:0%})<td class=n>{(s.Unit.Length == 0 ? "" : $"{N(s.Bias)} {E(s.Unit)}")}<td class=n>{s.Samples}</tr>");
+            h.Append("</table><ul>").Append(string.Concat(a.Worst.Select(w => $"<li>{E(w)}</li>"))).Append("</ul></div>");
         }
         h.Append("<h2>Repeated mistakes</h2><p class=soft>Each line is probably one thing to fix. Sorted by how much a driver would notice in total.</p><div class=card><table><tr><th>What<th>Places<th>Typical error (middle 80%)<th>Cause<th>Example</tr>");
         foreach (var p in r.Patterns.Take(30))
@@ -69,6 +86,7 @@ public static class HtmlReport
             h.Append("</table></div>");
         }
         h.Append("<h2>Where the errors are</h2><p class=soft>Darker squares hold more and larger visible errors. Numbers are the worst places above. A pale square can also mean that nothing was measured there.</p><div class=card><img src='heat.png' alt='Map of errors'></div>");
+        h.Append("<h2>What the words mean</h2><div class=card><ul>").Append(string.Concat(Meanings.Select(m => $"<li><b>{m.Item1}</b>: {m.Item2}</li>"))).Append("</ul></div>");
         h.Append("<h2>What this run cannot say</h2><div class=card><ul>").Append(string.Concat(r.NotChecked.Select(n => $"<li>{E(n)}</li>"))).Append("</ul></div>");
         if (photos is { Count: > 0 })
             h.Append("<h2>Beside photos</h2><p class=soft>From the same camera place, for a reader to judge. Credits and licences are in the photo layer.</p>").Append(string.Concat(photos.Select(p => $"<div class=card><img loading=lazy src='{E(p)}' alt='Photo beside the game'></div>")));

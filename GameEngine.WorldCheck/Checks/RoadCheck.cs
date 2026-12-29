@@ -99,9 +99,12 @@ public sealed class RoadCheck : IWorldCheck
         var drawn = Drawn(c, open);
         if (drawn is { } d)
         {
+            foreach (var m in new[] { width, offset }) m.SampleWeight = d.Weight;
             width.Add(new Reading(Stage.Capture, "capture", d.Edges.Width, d.Edges.Sigma));
             offset.Add(new Reading(Stage.Capture, "capture", d.Edges.Offset, d.Edges.Sigma));
-            Keep(New("height", 0.15).Add(c.FromPackage("roads", 0, 0.03)).Add(new Reading(Stage.Capture, "capture", d.Lift, 0.03)));
+            var height = New("height", 0.15).Add(c.FromPackage("roads", 0, 0.03)).Add(new Reading(Stage.Capture, "capture", d.Lift, 0.03));
+            height.SampleWeight = d.Weight;
+            Keep(height);
         }
         else if (open.Count >= 4 && Frames(c, open) is { Count: >= 4 } seen && seen.Count(s => s.Frame.ClassAt(s.At.Point) is Classes.Road or Classes.Paint) < seen.Count * 0.3)
             presence.Add(new Reading(Stage.Capture, "capture", 0, 0.1));
@@ -133,7 +136,7 @@ public sealed class RoadCheck : IWorldCheck
         return seen;
     }
 
-    private static (Edges Edges, double Lift)? Drawn(CheckContext c, List<Station> open)
+    private static (Edges Edges, double Lift, double Weight)? Drawn(CheckContext c, List<Station> open)
     {
         var at = Frames(c, open);
         if (at.Count < 4) return null;
@@ -141,7 +144,7 @@ public sealed class RoadCheck : IWorldCheck
         bool? Paved(P2 p) => frames.FirstOrDefault(f => f.Pixel(p) >= 0) is { } f ? f.ClassAt(p) is Classes.Road or Classes.Paint : null;
         if (Profiles.Surface([.. at.Select(a => a.At)], Paved, frames[0].Step) is not { } e) return null;
         var lifts = at.Select(a => a.Frame.HeightAt(a.At.Point) - c.Ground(a.At.Point)).Where(double.IsFinite).ToArray();
-        return (e, lifts.Length > 0 ? Statistics.Median(lifts) : double.NaN);
+        return (e, lifts.Length > 0 ? Statistics.Median(lifts) : double.NaN, frames.Max(f => f.Weight));
     }
 
     private static List<Measurement> Missing(CheckContext c, (Layer Layer, RoadNet Net, P2 Shift)[] others)

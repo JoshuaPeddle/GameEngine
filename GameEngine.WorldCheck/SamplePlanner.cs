@@ -25,6 +25,12 @@ public static class SamplePlanner
             chosen.Add((j.Point, "major junction", 1));
             forJunctions--;
         }
+        // Named areas are looked at in every run, whole, so that progress there does not depend on the draw. They stand only for themselves.
+        foreach (var area in c.Options.NamedAreas)
+        {
+            var points = c.Net.Roads.Where(r => r.Driven).SelectMany(r => Lines.Stations(r.Line, 10)).Select(s => s.Point).Where(area.Bounds.Contains);
+            chosen.AddRange(points.GroupBy(p => ((int)Math.Floor(p.X / 96), (int)Math.Floor(p.Y / 96))).OrderBy(g => g.Key).Select(g => (new P2((g.Key.Item1 + 0.5) * 96, (g.Key.Item2 + 0.5) * 96), area.Name, 1.0)));
+        }
         var requests = new List<CaptureRequest>();
         foreach (var ((at, stratum, weight), i) in chosen.Select((t, i) => (t, i)))
             foreach (bool bare in new[] { true, false })

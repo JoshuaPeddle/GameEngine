@@ -86,6 +86,25 @@ public class ToolTests
     }
 
     [Test]
+    public void ANamedAreaIsPlannedWholeAndReportedOnItsOwn()
+    {
+        var package = SyntheticWorld.Create(3).Package();
+        var area = new NamedArea { Name = "Model street", Box = [-100, -100, 100, 100] };
+        var context = new CheckContext(package, null, [], new CheckOptions { Area = SyntheticWorld.Area, NamedAreas = [area] });
+        var tiles = SamplePlanner.Plan(context, 4).Requests.Where(r => r.Stratum == "Model street").ToArray();
+        var near = new Measurement { Subject = new Subject { Theme = "roads", Kind = "residential", Id = "a", Position = default, RoadDistance = 0 }, Quantity = "width", Tolerance = 0.5 };
+        near.Add(new Reading(Stage.Package, "package", 8, 0)).Add(new Reading(Stage.Capture, "capture", 6, 0.1));
+        var result = Report.From(context, "x", [near], []).NamedAreas.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(tiles, Has.Length.GreaterThanOrEqualTo(8));
+            Assert.That(tiles.Select(t => t.Weight), Is.All.EqualTo(1));
+            Assert.That(result.Findings, Is.EqualTo(1));
+            Assert.That(result.Scores.Single().Within, Is.Zero);
+        });
+    }
+
+    [Test]
     public void CapturesSurviveTheTripThroughFiles()
     {
         var frame = new ModelRenderer(SyntheticWorld.Create(3).Package()).Top("a", default, 64, 128);

@@ -87,7 +87,7 @@ public static class Proof
         var random = new Random(seed);
         var truth = SyntheticWorld.Create(seed);
         var plants = new List<Plant>();
-        var houses = new Queue<int>(Enumerable.Range(0, truth.Houses.Count).Where(i => SyntheticWorld.Area.Grow(-25).Contains(truth.Houses[i].Centre)).OrderBy(_ => random.Next()));
+        var houses = new Queue<int>(Enumerable.Range(0, truth.Houses.Count).Where(i => SyntheticWorld.Area.Grow(-25).Contains(truth.Houses[i].Centre) && truth.Houses[i].Length < 20).OrderBy(_ => random.Next()));
         var roads = new Queue<int>(Enumerable.Range(0, truth.Roads.Count).Where(i => truth.Roads[i].Line.All(SyntheticWorld.Area.Grow(-10).Contains)).OrderBy(_ => random.Next()));
         double Sign() => random.Next(2) == 0 ? -1 : 1;
         void House(SyntheticWorld w, int count, string error, string quantity, Cause cause, string unit, Func<TownHouse, (TownHouse House, double Size)?> change)
@@ -131,6 +131,14 @@ public static class Proof
         foreach (var g in row.Where(SyntheticWorld.Area.Contains).GroupBy(p => ((int)Math.Floor(p.X / 80), (int)Math.Floor(p.Y / 80))).Where(g => g.Count() >= 5))
             plants.Add(new Plant("wire stored as a row of trees", "trees", "wires", Cause.Data, g.First(), $"wires:{g.Key.Item1},{g.Key.Item2}", g.Count(), "trees"));
 
+        for (int i = 0; i < truth.Houses.Count; i++)
+            if (truth.Houses[i].Length > 20) plants.Add(new Plant("two-height building stored with one height", "buildings", "roof_shape", Cause.Processing, truth.Houses[i].Centre, $"building:{i}", 4, "m"));
+        foreach (var lot in truth.Lots)
+        {
+            package.Bushes.AddRange(truth.Raised.Where(r => r.Height < 2.5 && lot.Contains(r.Shape.Centroid)).Select(r => r.Shape));
+            plants.Add(new Plant("parked vehicles stored as bushes", "parking", "lot", Cause.Processing, lot.Centroid, "", 0, "%"));
+        }
+
         var drawing = package.Copy();
         Road(drawing, 6, "road drawn 1.4 m too narrow", "width", Cause.Drawing, r => (r with { Width = r.Width - 1.4 }, 1.4));
         House(drawing, 5, "building not drawn", "presence", Cause.Drawing, "", h => (h with { Hidden = true }, 1));
@@ -156,7 +164,7 @@ public static class Proof
         var findings = measurements.SelectMany(Judge.Findings).ToList();
         foreach (var p in plants)
         {
-            var here = findings.Where(f => f.Theme == p.Theme && f.Quantity == p.Quantity && (p.Covers(f.Subject) || p.Quantity == "presence" && (new P2(f.X, f.Y) - p.At).Length < 6));
+            var here = findings.Where(f => f.Theme == p.Theme && f.Quantity == p.Quantity && (p.Covers(f.Subject) || p.Quantity == "lot" && (new P2(f.X, f.Y) - p.At).Length < 45 || p.Quantity == "presence" && (new P2(f.X, f.Y) - p.At).Length < 6));
             tally.Found.Add((p, here.OrderByDescending(f => f.Cause == p.Cause).ThenByDescending(f => f.Confidence).FirstOrDefault()));
         }
         foreach (int i in newer)
@@ -170,7 +178,7 @@ public static class Proof
         bool Explained(Finding f)
         {
             var at = new P2(f.X, f.Y);
-            return plants.Any(p => p.Covers(f.Subject) || (p.At - at).Length < (p.Theme == "buildings" ? 16 : 0) || p.Theme == "roads" && f.Theme is "junctions" && (p.At - at).Length < 80)
+            return plants.Any(p => p.Covers(f.Subject) || (p.At - at).Length < (p.Theme == "parking" ? 60 : p.Quantity == "roof_shape" ? 30 : p.Theme == "buildings" ? 16 : 0) || p.Theme == "roads" && f.Theme is "junctions" && (p.At - at).Length < 80)
                 || f.Theme == "trees" && ((at - bare).Length < 75 || row.Any(q => (q - at).Length < 20));
         }
         void Alarm(string key, Finding f) => (tally.Alarms.TryGetValue(key, out var list) ? list : tally.Alarms[key] = []).Add($"{f.What} ({f.Cause}, {f.X:0}, {f.Y:0}, seed {seed})");

@@ -43,6 +43,7 @@ public sealed class Report
     public LayerUse[] Layers { get; init; } = [];
     public Score[] Scores { get; init; } = [];
     public Tally[] Totals { get; init; } = [];
+    public AreaResult[] NamedAreas { get; init; } = [];
     public CommonShift[] Shifts { get; init; } = [];
     public Pattern[] Patterns { get; init; } = [];
     public int FindingCount { get; init; }
@@ -55,12 +56,23 @@ public sealed class Report
         var patterns = Judge.Patterns(measurements, findings);
         var layers = c.Sources.Layers.Concat(c.References).GroupBy(l => l.Id).ToDictionary(g => g.Key, g => g.First());
         var scores = Judge.Scores(measurements, layers, (l, _) => c.Coverage(l));
+        AreaResult In(NamedArea area)
+        {
+            var here = findings.Where(f => area.Bounds.Contains(new P2(f.X, f.Y))).ToList();
+            foreach (var f in here) f.Place = area.Name;
+            return new AreaResult
+            {
+                Name = area.Name, Box = area.Box, Findings = here.Count, Notice = Math.Round(here.Sum(f => f.Notice), 1), Totals = Count(here), Worst = [.. here.Take(8).Select(f => FormattableString.Invariant($"{f.Cause}: {f.What} ({f.Street}, {f.X:0}, {f.Y:0})"))],
+                Scores = [.. Judge.Scores([.. measurements.Where(m => area.Bounds.Contains(m.Subject.Position))], layers, (l, _) => c.Coverage(l))]
+            };
+        }
         return new Report
         {
+            NamedAreas = [.. c.Options.NamedAreas.Select(In)],
             Name = name, Build = c.Build, Seed = c.Options.Seed, Mode = c.Options.Quick ? "quick" : "full", Area = [Math.Round(c.Area.X0), Math.Round(c.Area.Y0), Math.Round(c.Area.X1), Math.Round(c.Area.Y1)], Captures = c.Tops.Count, Tiles = [.. c.Tops.Select(t => new[] { t.Centre.X, t.Centre.Y, t.Size }).DistinctBy(t => (t[0], t[1]))],
             Measurements = measurements.Count, Checked = [.. scores.Select(s => $"{s.Theme} {s.Quantity}").Distinct()], NotChecked = Gaps(c, scores), Notes = [.. c.Notes], Facts = [.. PackageTotals(c).Concat(c.Facts.Select(f => $"Published: {f.Theme}, {f.What}: {f.Value} {f.Unit} ({f.Source})"))],
             Layers = [.. layers.Values.Select(l => new LayerUse { Id = l.Id, Theme = l.Theme, Role = c.IsSource(l) ? "source" : "evidence", Date = l.Info.Date ?? "unknown", AccuracyM = l.Accuracy, Coverage = Math.Round(c.Coverage(l), 3), Licence = l.Info.Licence, Note = l.Info.Note, UsedToBuild = l.Info.UsedToBuild.ValueKind == JsonValueKind.Undefined ? "not stated" : l.Info.UsedToBuild.ToString() })],
-            Scores = [.. scores], Totals = [.. findings.GroupBy(f => (f.Theme, f.Quantity, f.Cause, f.Independent)).Select(g => new Tally { Theme = g.Key.Theme, Quantity = g.Key.Quantity, Cause = g.Key.Cause, Independent = g.Key.Independent, Places = g.Count() }).OrderByDescending(t => t.Places)],
+            Scores = [.. scores], Totals = Count(findings),
             Shifts = [.. Judge.Shifts(measurements)], Patterns = [.. patterns], FindingCount = findings.Count, Findings = [.. findings], Seconds = seconds
         };
     }
@@ -73,6 +85,8 @@ public sealed class Report
         foreach (var g in inside.GroupBy(r => r.Class).OrderByDescending(g => g.Sum(r => r.Length)))
             yield return FormattableString.Invariant($"Package: {g.Key} roads in the checked area: {g.Sum(r => r.Length) / 1000:0.0} km, {g.Sum(r => r.Length * (r.Feature.Number("lanes") is var n && double.IsFinite(n) ? n : 2)) / 1000:0.0} km of lanes, median width {Statistics.Median(g.Select(r => r.Width)):0.0} m");
     }
+
+    private static Tally[] Count(IEnumerable<Finding> findings) => [.. findings.GroupBy(f => (f.Theme, f.Quantity, f.Cause, f.Independent)).Select(g => new Tally { Theme = g.Key.Theme, Quantity = g.Key.Quantity, Cause = g.Key.Cause, Independent = g.Key.Independent, Places = g.Count() }).OrderByDescending(t => t.Places)];
 
     private static string[] Gaps(CheckContext c, List<Score> scores)
     {

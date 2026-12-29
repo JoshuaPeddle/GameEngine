@@ -60,6 +60,7 @@ public sealed class BuildingCheck : IWorldCheck
         var tall = New("height", Math.Max(0.9, 0.15 * height)).Add(c.FromPackage("buildings", height));
         var rise = New("roof_rise", 0.45, visible: 1.5).Add(c.FromPackage("buildings", model.Roof == "flat" ? 0 : height - model.Eave));
         var roof = New("roof", 0.5, "", 0.25).Add(c.FromPackage("buildings", 0, 0.05, text: Word(model.Roof)));
+        var form = New("roof_shape", 1.2, visible: 1.5);
         var ridge = New("ridge", 15, "degrees", side * Math.PI / 720, 180);
         if (model.Roof is "gable" or "shed") ridge.Add(c.FromPackage("buildings", model.Ridge));
         var kind = New("class", 0.5, "", 0.2).Add(c.FromPackage("buildings", 0, f.Estimated("class") ? 0.1 : 0.02, text: Group(f.Text("kind"))));
@@ -99,13 +100,25 @@ public sealed class BuildingCheck : IWorldCheck
             presence.Add(c.Read(layer, "presence", middle > 1.5 ? 1 : 0, Math.Abs(middle - 1.5) < 0.4 ? 0.6 : 0.2));
             if (middle < 1.5) continue;
             if (shape.Area > 25 && Alignment.Slide(shape, Above, middle) is { } slide) position.Add(c.Read(layer, "position", slide.Shift.X, Math.Sqrt(slide.Sigma * slide.Sigma + layer.Accuracy * layer.Accuracy), slide.Shift.Y));
+            if (shape.Area >= 250 && form.Readings.Count == 0)
+            {
+                AddForm(c.FromPackage("buildings", 0), model.RoofAt, layer.Raster!.Sample);
+                form.Add(c.Read(layer, "roof", 0, 0.1));
+            }
             AddRoof(Roofs.Fit(shape, Above, layer.Raster!.Spacing), 0, (q, x, s, text) => c.Read(layer, q, x, Math.Max(s, 0.1), text: text));
         }
 
         foreach (var frame in c.Tops.Where(t => t.Bounds.Contains(new P2(shape.Bounds.X0, shape.Bounds.Y0)) && t.Bounds.Contains(new P2(shape.Bounds.X1, shape.Bounds.Y1))).OrderByDescending(t => t.TreesHidden).Take(1))
             Capture(frame);
 
-        foreach (var m in new[] { presence, position, rotation, size, tall, rise, roof, ridge, kind }) if (m.Readings.Count > 1 && m.Of(Stage.Package) is not null) yield return m;
+        foreach (var m in new[] { presence, position, rotation, size, tall, rise, roof, ridge, kind, form }) if (m.Readings.Count > 1 && m.Of(Stage.Package) is not null) yield return m;
+
+        // One simple roof cannot stand for a building with parts of different heights, so large ones are compared point by point.
+        void AddForm(Reading like, Func<P2, double> roofAt, Func<P2, double> real)
+        {
+            var off = Inside(shape, 1.2).Select(p => Math.Abs(roofAt(p) - real(p))).Where(double.IsFinite).ToArray();
+            if (off.Length >= 20) form.Add(like with { X = Statistics.Quantile(off, 0.75), Sigma = 0.25, Text = null, Y = 0 });
+        }
 
         void AddRoof(RoofShape? fit, double floor, Func<string, double, double, string?, Reading> read)
         {
@@ -119,6 +132,7 @@ public sealed class BuildingCheck : IWorldCheck
 
         void Capture(CaptureFrame frame)
         {
+            foreach (var m in new[] { presence, position, size, tall, rise, roof, ridge, form }) m.SampleWeight = frame.Weight;
             uint id = Classes.ObjectId(Classes.Building, f.Index);
             var box = shape.Bounds.Grow(8);
             var drawn = Mask.Over(box, Math.Max(frame.Step, 0.2));
@@ -132,6 +146,7 @@ public sealed class BuildingCheck : IWorldCheck
             size.Add(new Reading(Stage.Capture, "capture", area - overhang, side * frame.Step + 1));
             double Inside01(P2 p) => frame.Pixel(p) is >= 0 and var k && (frame.HasObjects ? frame.ObjectAt(k) == id : frame.Class[k] == Classes.Building) ? 1 : 0;
             if (Alignment.Slide(shape, Inside01, 1) is { } slide) position.Add(new Reading(Stage.Capture, "capture", slide.Shift.X, 0.2, slide.Shift.Y));
+            if (frame.HasHeights && form.Readings.Count > 0 && surfaces.FirstOrDefault(l => l.Covers(f.Centre)) is { } seen) AddForm(new Reading(Stage.Capture, "capture", 0, 0), frame.HeightAt, seen.Raster!.Sample);
             if (frame.HasHeights)
                 AddRoof(Roofs.Fit(shape, p => Inside01(p) > 0 ? frame.HeightAt(p) : double.NaN, frame.Step), model.Base, (_, x, s, text) => new Reading(Stage.Capture, "capture", x, s, 0, text));
         }

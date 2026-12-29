@@ -50,7 +50,10 @@ public sealed class TreeCheck : IWorldCheck
                 if (c.Others("terrain").FirstOrDefault(t => t.Raster?.Spacing <= 2 && t.Covers(centre)) is { } ground)
                     Add((x, s, q) => c.Read(l, q, x, s), p => Lowest(l.Raster!, p) - ground.Raster!.Sample(p), p => l.Raster!.Sample(p) - ground.Raster!.Sample(p));
             if (c.Tops.FirstOrDefault(t => !t.TreesHidden && t.Bounds.Contains(centre + new P2(Cell / 2, Cell / 2)) && t.Bounds.Contains(centre - new P2(Cell / 2, Cell / 2))) is { } frame)
+            {
+                cover.SampleWeight = height.SampleWeight = frame.Weight;
                 Add((x, s, _) => new Reading(Stage.Capture, "capture", x, s), p => frame.ClassAt(p) == Classes.Tree ? !frame.HasHeights ? 6 : frame.HeightAt(p) - c.Ground(p) : 0);
+            }
             return new[] { cover, height }.Where(m => m.Of(Stage.Package) is not null && m.Readings.Count > 1).ToArray();
         }).ToList();
     }
@@ -61,6 +64,40 @@ public sealed class TreeCheck : IWorldCheck
         double z = r.Sample(p);
         foreach (var d in new[] { new P2(2, 0), new P2(0, 2), new P2(1.5, 1.5), new P2(1.5, -1.5) }) z = Math.Min(z, Math.Max(r.Sample(p + d), r.Sample(p - d)));
         return z;
+    }
+}
+
+// Rows of parked vehicles stand about as high as scrub. On flat, mostly paved ground they are vehicles.
+public sealed class LotCheck : IWorldCheck
+{
+    private const double Cell = 30;
+    public string Theme => "parking";
+
+    public IEnumerable<Measurement> Run(CheckContext c)
+    {
+        var cover = c.Package.Of("landcover").Where(l => l.Raster is not null).OrderBy(l => l.Raster!.Spacing).FirstOrDefault();
+        var surface = c.Others("surface_height").FirstOrDefault(l => l.Raster?.Spacing <= 1.5);
+        var ground = c.Others("terrain").FirstOrDefault(l => l.Raster?.Spacing <= 2);
+        if (cover is null || surface is null || ground is null) return [];
+        var cells = c.Net.Roads.Where(r => r.Driven).SelectMany(r => Lines.Stations(r.Line, 25)).Where(s => c.Area.Contains(s.Point))
+            .SelectMany(s => new[] { -100.0, -70, -40, 0, 40, 70, 100 }.Select(o => s.Point + s.Direction.Right * o)).Select(p => ((int)Math.Floor(p.X / Cell), (int)Math.Floor(p.Y / Cell))).Distinct().Order().ToArray();
+        return cells.AsParallel().AsOrdered().Select(key =>
+        {
+            var points = Enumerable.Range(0, 225).Select(i => new P2((key.Item1 + (i % 15 + 0.5) / 15) * Cell, (key.Item2 + (i / 15 + 0.5) / 15) * Cell)).ToArray();
+            var classes = points.Select(cover.Raster!.Nearest).ToArray();
+            double paved = classes.Count(v => v is Classes.Other or Classes.Parking or Classes.Road) / 225.0;
+            var bushes = points.Where((_, i) => classes[i] == Classes.Tree).ToArray();
+            if (paved < 0.35) return null;
+            double Above(P2 p) => surface.Raster!.Sample(p) - ground.Raster!.Sample(p);
+            var middle = new P2((key.Item1 + 0.5) * Cell, (key.Item2 + 0.5) * Cell);
+            var levels = points.Select(ground.Raster!.Sample).ToArray();
+            if (levels.Any(z => !double.IsFinite(z)) || Statistics.Quantile(levels, 0.95) - Statistics.Quantile(levels, 0.05) > 1.5) return null;
+            var high = bushes.Select(Above).ToArray();
+            bool vehicles = bushes.Length >= 14 && Statistics.Quantile(high, 0.9) < 3.4 && high.Count(h => h is > 0.7 and < 3.2) > 0.55 * high.Length;
+            var subject = c.Place(new Subject { Theme = "parking", Kind = "paved lot", Id = $"lot:{key.Item1},{key.Item2}", Position = bushes.Length > 0 ? bushes[bushes.Length / 2] : middle, Extent = 10 });
+            var m = new Measurement { Subject = subject, Quantity = "lot", Unit = "%", Tolerance = 5, VisiblePerUnit = 0.3 }.Add(c.FromPackage("landcover", vehicles ? 100.0 * bushes.Length / 225 : 0, 1)).Add(c.Read(surface, "cover", 0, 1));
+            return m;
+        }).OfType<Measurement>().ToList();
     }
 }
 
@@ -158,7 +195,10 @@ public sealed class TerrainCheck : IWorldCheck
             m.Add(c.FromPackage("terrain", 0, 0.05));
             foreach (var l in others.Where(l => l.Covers(p.At))) m.Add(c.Read(l, "height", Statistics.Median(around.Select(l.Raster!.Sample)) - z, Math.Max(0.08, l.Info.HeightAccuracyM)));
             if (c.Tops.FirstOrDefault(t => t.Bounds.Contains(p.At)) is { HasHeights: true } frame && frame.ClassAt(p.At) is Classes.Ground or Classes.Road or Classes.Paint or Classes.Kerb or Classes.Parking)
+            {
                 m.Add(new Reading(Stage.Capture, "capture", frame.HeightAt(p.At) - c.Ground(p.At), 0.05));
+                m.SampleWeight = frame.Weight;
+            }
             return m;
         }).Where(m => m.Readings.Count > 1).ToList();
     }
@@ -197,6 +237,7 @@ public sealed class PointCheck(string theme, double reach, double tolerance) : I
                 bool seen = false;
                 for (int y = -r; y <= r && !seen; y++) for (int x = -r; x <= r && !seen; x++) seen = frame.Class[at + y * frame.Width + x] == cls;
                 presence.Add(new Reading(Stage.Capture, "capture", seen ? 1 : 0, 0.1));
+                presence.SampleWeight = frame.Weight;
             }
             results.AddRange(new[] { presence, position, height }.Where(m => m.Of(Stage.Package) is not null && m.Readings.Count > 1));
         }

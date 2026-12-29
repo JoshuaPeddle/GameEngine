@@ -31,6 +31,7 @@ public sealed class JunctionCheck : IWorldCheck
             if (frame is not null) Add((x, s) => new Reading(Stage.Capture, "capture", x, s), p => Paved(frame.ClassAt(p)));
             foreach (var l in here)
                 Add((x, s) => c.Read(l, "width", x, s), l.Raster is { } r ? p => r.Nearest(p) is Classes.Road or Classes.Paint : p => l.Index.Query(Box.Around(p, 0.01)).Any(i => l.Features[i].Polygon?.Contains(p) == true));
+            if (frame is not null) area.SampleWeight = arms.SampleWeight = frame.Weight;
             return new[] { area, arms }.Where(m => m.Readings.Count > 1).ToArray();
         }).ToList();
     }

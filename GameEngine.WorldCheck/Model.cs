@@ -31,6 +31,7 @@ public sealed class Measurement
     public double Period { get; init; }
     public double VisiblePerUnit { get; init; } = 1;
     public double Weight { get; init; } = 1;
+    public double SampleWeight { get; set; } = 1;
     public bool UpperBound { get; init; }
     public P2 Across { get; init; }
     public List<Reading> Readings { get; } = [];
@@ -87,6 +88,7 @@ public sealed class Finding
     public double Notice { get; init; }
     public double RoadDistance { get; init; }
     public string? Pattern { get; set; }
+    public string? Place { get; set; }
     public string? Picture { get; set; }
     public string Key => FormattableString.Invariant($"{Theme}/{Quantity}/{Problem}/{Cause}");
 }
@@ -147,4 +149,22 @@ public sealed class CommonShift
     public double WithinNow { get; init; }
     public double WithinAfter { get; init; }
     public string What { get; init; } = "";
+}
+
+public sealed class NamedArea
+{
+    public string Name { get; init; } = "";
+    public double[] Box { get; init; } = [];
+    internal Box Bounds => new(Box[0], Box[1], Box[2], Box[3]);
+}
+
+public sealed class AreaResult
+{
+    public string Name { get; init; } = "";
+    public double[] Box { get; init; } = [];
+    public int Findings { get; init; }
+    public double Notice { get; init; }
+    public Tally[] Totals { get; init; } = [];
+    public Score[] Scores { get; init; } = [];
+    public string[] Worst { get; init; } = [];
 }

@@ -48,10 +48,13 @@ call or a missing file.
   "sources": "sources/layers.json",
   "references": ["reference/reference.json"],
   "area": [-3000, -3000, 3000, 3000],
+  "named_areas": [{ "name": "Model street", "box": [100, 200, 500, 600] }],
   "capture_command": ["/path/to/game", "capture"],
   "seed": 1, "quick_tiles": 40, "full_tiles": 240
 }
 ```
+
+Named areas are captured whole in every run and get their own section, so progress there does not depend on which tiles were drawn.
 
 `limits.json`. A limit fails only when the whole uncertainty range is below it, and also when nothing was measured:
 
@@ -96,8 +99,9 @@ Without a capture command the checker still compares package, sources and eviden
 |---|---|
 | roads | presence, sideways offset, width, smooth road bed, surface, lanes, drawn height, dark joints |
 | junctions | paved area, number of arms, lines painted across side roads |
-| buildings | presence, position, rotation, size, height, roof kind, roof rise, ridge direction, kind |
-| trees | cover, height, wires stored as trees |
+| buildings | presence, position, rotation, size, height, roof kind, roof rise, ridge direction, kind, roof shape of large buildings point by point |
+| trees | cover (share of the ground under crowns seen from straight above), height, wires stored as trees |
+| parking | vehicles on flat paved lots stored as bushes |
 | water, terrain, poles, signs, paint | presence, size, height, position, centre line |
 | seams | things lined up along the map grid, steps in rasters; needs no evidence |
 | views | skyline against photos, after estimating and removing the photo's own pose error |

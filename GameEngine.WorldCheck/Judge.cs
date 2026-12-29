@@ -102,6 +102,8 @@ public static class Judge
         "cover" => error > 0 ? "too much" : "too little",
         "lined_up" => "lined up",
         "wires" => "really wires",
+        "lot" => "vehicles as bushes",
+        "roof_shape" => "wrong roof shape",
         "dark_joints" => "dark joints",
         _ => "wrong " + m.Quantity.Replace('_', ' ')
     };
@@ -128,6 +130,8 @@ public static class Judge
             "position" or "offset" => $"{thing}: {stage} {by} away from {real.Layer}",
             "lined_up" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} {thing} stand on one straight line along the map grid where {real.X:0.#} would be usual"),
             "wires" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} trees stand where {real.Layer} shows an overhead wire"),
+            "roof_shape" => string.Create(CultureInfo.InvariantCulture, $"{thing}: {stage} roof is off by {game.X:0.0} m over a quarter of its area or more, compared with {real.Layer}"),
+            "lot" => string.Create(CultureInfo.InvariantCulture, $"parking lot: {game.X:0}% of it stored as bushes, where {real.Layer} shows objects the height of vehicles on flat ground"),
             "dark_joints" => string.Create(CultureInfo.InvariantCulture, $"{thing}: {game.X:0} dark stripes across the drawn road"),
             "ridge" or "rotation" => $"{thing}: {m.Quantity} turned by {by} against {real.Layer}",
             _ => $"{thing}: {m.Quantity.Replace('_', ' ')} {stage} {problem} by {by} ({Show(m, game)}, {real.Layer} {Show(m, real)})"
@@ -156,7 +160,7 @@ public static class Judge
             string id = $"{k.Theme}.{k.Quantity}.{k.Kind}.{k.Problem}.{k.Cause}.{k.Evidence}".ToLowerInvariant().Replace(' ', '-');
             foreach (var f in g) f.Pattern = id;
             string size = g.First().Unit.Length == 0 || k.Quantity == "presence" ? "" : string.Create(CultureInfo.InvariantCulture, $", typically by {Math.Abs(Statistics.Median(errors)):0.0#} {g.First().Unit}");
-            string words = k.Quantity is "presence" or "wires" or "lined_up" or "dark_joints" ? k.Problem : k.Problem.StartsWith("wrong", StringComparison.Ordinal) ? k.Problem : $"{k.Quantity.Replace('_', ' ')} {k.Problem}";
+            string words = k.Quantity is "presence" or "wires" or "lined_up" or "dark_joints" or "lot" or "roof_shape" ? k.Problem : k.Problem.StartsWith("wrong", StringComparison.Ordinal) ? k.Problem : $"{k.Quantity.Replace('_', ' ')} {k.Problem}";
             patterns.Add(new Pattern
             {
                 Id = id, Theme = k.Theme, Quantity = k.Quantity, Kind = k.Kind, Problem = k.Problem, Cause = k.Cause, Evidence = k.Evidence, Wrong = wrong, Measured = measured, Unit = g.First().Unit,
@@ -233,9 +237,11 @@ public static class Judge
             }
             foreach (var ((from, to, layer, independent), list) in pairs.OrderBy(p => p.Key.Item1).ThenBy(p => p.Key.Item2).ThenBy(p => p.Key.Item3, StringComparer.Ordinal))
             {
-                double weight = list.Sum(l => l.M.Weight), squares = list.Sum(l => l.M.Weight * l.M.Weight), effective = weight * weight / Math.Max(squares, 1e-12);
+                // Tiles are drawn more often from rare kinds of street, so each counts for as much of the town as it stands for.
+                double Weigh(Measurement m) => m.Weight * (from == Stage.Capture ? m.SampleWeight : 1);
+                double weight = list.Sum(l => Weigh(l.M)), squares = list.Sum(l => Weigh(l.M) * Weigh(l.M)), effective = weight * weight / Math.Max(squares, 1e-12);
                 var differences = list.Select(l => l.M.Difference(l.A, l.B)).ToArray();
-                double within = list.Zip(differences).Where(p => Math.Abs(p.Second) <= p.First.M.Tolerance).Sum(p => p.First.M.Weight) / weight;
+                double within = list.Zip(differences).Where(p => Math.Abs(p.Second) <= p.First.M.Tolerance).Sum(p => Weigh(p.First.M)) / weight;
                 var (low, high) = Statistics.Wilson(within, effective);
                 var (biasLow, biasHigh) = Statistics.MedianInterval(differences);
                 layers.TryGetValue(layer, out var info);

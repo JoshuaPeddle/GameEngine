@@ -19,6 +19,8 @@ public class ProofTests
     [TestCase("height 2.5 m wrong", 0.8)]
     [TestCase("sloped roof stored flat", 0.7)]
     [TestCase("ridge turned by 90 degrees", 0.8)]
+    [TestCase("two-height building stored with one height", 1.0)]
+    [TestCase("parked vehicles stored as bushes", 0.5)]
     [TestCase("wire stored as a row of trees", 0.3)]
     [TestCase("house 4 m too high, seen in a street photo", 0.5)]
     public void PlantedErrorsAreFoundWithTheRightCause(string error, double least)

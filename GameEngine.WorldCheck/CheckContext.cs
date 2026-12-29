@@ -67,6 +67,7 @@ public sealed class CheckOptions
     public int Seed { get; init; } = 1;
     public bool Quick { get; init; }
     public Box? Area { get; init; }
+    public IReadOnlyList<NamedArea> NamedAreas { get; init; } = [];
     public IReadOnlyCollection<string> Only { get; init; } = [];
     public double RoadReach { get; init; } = 80;
 }

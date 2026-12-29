@@ -12,6 +12,7 @@ public sealed class CheckConfig
     public string[] References { get; init; } = [];
     public string[]? CaptureCommand { get; init; }
     public double[]? Area { get; init; }
+    public NamedArea[] NamedAreas { get; init; } = [];
     public int Seed { get; init; } = 1;
     public int QuickTiles { get; init; } = 40;
     public int FullTiles { get; init; } = 240;
@@ -23,19 +24,19 @@ public sealed class CheckConfig
         string At(string p) => Path.GetFullPath(Path.Combine(folder, p));
         return new CheckConfig
         {
-            Name = config.Name, Package = At(config.Package), Sources = config.Sources is { } s ? At(s) : null, References = [.. config.References.Select(At)], CaptureCommand = config.CaptureCommand, Area = config.Area,
+            Name = config.Name, Package = At(config.Package), Sources = config.Sources is { } s ? At(s) : null, References = [.. config.References.Select(At)], CaptureCommand = config.CaptureCommand, Area = config.Area, NamedAreas = config.NamedAreas,
             Seed = config.Seed, QuickTiles = config.QuickTiles, FullTiles = config.FullTiles
         };
     }
 
     public CheckContext Open(bool quick = false, int? seed = null, IReadOnlyCollection<string>? only = null) => new(LayerSet.Load(Package), Sources is null ? null : LayerSet.Load(Sources), References.Select(LayerSet.Load),
-        new CheckOptions { Seed = seed ?? Seed, Quick = quick, Only = only ?? [], Area = Area is { Length: 4 } a ? new Box(a[0], a[1], a[2], a[3]) : null });
+        new CheckOptions { NamedAreas = NamedAreas, Seed = seed ?? Seed, Quick = quick, Only = only ?? [], Area = Area is { Length: 4 } a ? new Box(a[0], a[1], a[2], a[3]) : null });
 }
 
 public static class WorldChecker
 {
     public static IReadOnlyList<IWorldCheck> Checks { get; } =
-        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WireCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6), new SeamCheck(), new SurfaceCheck(), new StreetCheck()];
+        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WireCheck(), new LotCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6), new SeamCheck(), new SurfaceCheck(), new StreetCheck()];
 
     public static void Capture(string[] command, string requests, string output)
     {

@@ -123,7 +123,7 @@ public sealed class SurfaceCheck : IWorldCheck
                     worst = Math.Max(worst, across.Count(a => a) / 24.0);
                 }
                 var subject = c.Place(new Subject { Theme = "junctions", Kind = "side road", Name = arm.Name, Street = arm.Name, Id = FormattableString.Invariant($"mouth:{arm.Index}@{j.Point.X:0},{j.Point.Y:0}"), Position = j.Point + into * (edge / slant), Extent = arm.Width }, true);
-                yield return new Measurement { Subject = subject, Quantity = "mouth", Unit = "", Tolerance = 0.5, VisiblePerUnit = 0.5 }.Add(c.FromPackage("roads", 0, 0.05, text: "open")).Add(new Reading(Stage.Capture, "capture", 0, 0.05, Text: worst > 0.75 ? "a line painted across" : "open"));
+                yield return new Measurement { Subject = subject, Quantity = "mouth", SampleWeight = t.Weight, Unit = "", Tolerance = 0.5, VisiblePerUnit = 0.5 }.Add(c.FromPackage("roads", 0, 0.05, text: "open")).Add(new Reading(Stage.Capture, "capture", 0, 0.05, Text: worst > 0.75 ? "a line painted across" : "open"));
             }
     }
 
@@ -147,7 +147,7 @@ public sealed class SurfaceCheck : IWorldCheck
                 if (light[i] < 0.82 * around) { dips++; i += 12; }
             }
             var subject = c.Place(new Subject { Theme = "roads", Kind = road.Class, Name = road.Name, Street = road.Name, Id = $"road:{road.Index}#{t.Id}", Position = stations[stations.Length / 2].Point, Extent = 4, Along = stations.Length * Step }, true);
-            yield return new Measurement { Subject = subject, Quantity = "dark_joints", Unit = "stripes", Tolerance = 0.5, VisiblePerUnit = 0.5 }.Add(c.FromPackage("roads", 0)).Add(new Reading(Stage.Capture, "capture", dips, 0.2));
+            yield return new Measurement { Subject = subject, Quantity = "dark_joints", SampleWeight = t.Weight, Unit = "stripes", Tolerance = 0.5, VisiblePerUnit = 0.5 }.Add(c.FromPackage("roads", 0)).Add(new Reading(Stage.Capture, "capture", dips, 0.2));
         }
     }
 }

@@ -31,8 +31,11 @@ public sealed class SyntheticWorld
     public List<TownTree> Trees { get; private init; } = [];
     public List<P2> Poles { get; private init; } = [];
     public List<(P2 A, P2 B)> Wires { get; private init; } = [];
+    public List<(Polygon Shape, double Height)> Raised { get; private init; } = [];
+    public List<Polygon> Lots { get; private init; } = [];
+    public List<Polygon> Bushes { get; private init; } = [];
 
-    public SyntheticWorld Copy() => new() { Roads = [.. Roads], Houses = [.. Houses], Trees = [.. Trees], Poles = [.. Poles], Wires = [.. Wires] };
+    public SyntheticWorld Copy() => new() { Roads = [.. Roads], Houses = [.. Houses], Trees = [.. Trees], Poles = [.. Poles], Wires = [.. Wires], Raised = [.. Raised], Lots = [.. Lots], Bushes = [.. Bushes] };
 
     public static double Hills(P2 p) => 100 + 4 * Math.Sin(p.X / 140) + 3 * Math.Cos(p.Y / 170) + 0.004 * p.X;
 
@@ -71,10 +74,25 @@ public sealed class SyntheticWorld
                     double bearing = s.Direction.Bearing + random.NextDouble() * 6 - 3;
                     world.Houses.Add(new TownHouse(centre, bearing % 180, length, depth, roof < 0.12 ? eave : eave + depth / 2 * (0.3 + random.NextDouble() * 0.3), eave, roof < 0.12 ? "flat" : roof < 0.8 ? "gable" : "hip"));
                 }
+        // In the middle of some blocks: a large building with a tall part, or a car park with rows of vehicles.
+        Polygon Slab(P2 c, double l, double w) => new([[c - u * (l / 2) - v * (w / 2), c - u * (l / 2) + v * (w / 2), c + u * (l / 2) + v * (w / 2), c + u * (l / 2) - v * (w / 2)]]);
+        foreach (var (a, b, lot) in new[] { (-62.0, -60.0, false), (62.0, 60.0, false), (-62.0, 60.0, true), (62.0, -60.0, true) })
+        {
+            var c = At(a, b);
+            if (lot)
+            {
+                world.Lots.Add(Slab(c, 62, 56));
+                for (double row = -22; row <= 22; row += 11)
+                    for (double k = -27; k <= 27; k += 2.8) world.Raised.Add((Slab(c + v * row + u * k, 1.9, 4.6), 1.4 + random.NextDouble() * 0.5));
+                continue;
+            }
+            world.Houses.Add(new TownHouse(c, turn, 32, 18, 5, 5, "flat"));
+            world.Raised.Add((Slab(c + u * 8, 15.9, 17.9), 9));
+        }
         for (int i = 0; i < 5000 && world.Trees.Count < 900; i++)
         {
             var p = At(random.NextDouble() * 600 - 300, random.NextDouble() * 600 - 300);
-            if (world.Houses.Any(h => (h.Centre - p).Length < 11) || world.Roads.Any(r => Distance(r.Line, p) < 7.5) || world.Trees.Any(t => (t.At - p).Length < 3.2)) continue;
+            if (world.Houses.Any(h => (h.Centre - p).Length < Math.Max(11, h.Length * 0.75)) || world.Lots.Any(l => l.Contains(p)) || world.Roads.Any(r => Distance(r.Line, p) < 7.5) || world.Trees.Any(t => (t.At - p).Length < 3.2)) continue;
             world.Trees.Add(new TownTree(p, 5 + random.NextDouble() * 8, 1.8 + random.NextDouble() * 1.4));
         }
         foreach (var road in world.Roads.Where((_, i) => i % 2 == 0))
@@ -129,7 +147,8 @@ public sealed class SyntheticWorld
             RoadLayer(), HouseLayer(),
             Vector("trees", "trees", "points", Trees.Select((t, i) => (t, i)).Where(p => !p.t.Hidden).Select(p => new Feature { Index = p.i, Point = p.t.At, Properties = Properties(("height", p.t.Height), ("crown", p.t.Crown)) }), "2024", 0.5, false, "map"),
             Vector("poles", "poles", "points", Poles.Select((p, i) => new Feature { Index = i, Point = p, Properties = Properties(("height", 9.0)) }), "2024", 0.5, false, "map"),
-            Grid("terrain", "terrain", Hills, 2, false, "2024", "map")
+            Grid("terrain", "terrain", Hills, 2, false, "2024", "map"),
+            Grid("cover", "landcover", p => Bushes.Any(b => b.Contains(p)) ? Classes.Tree : Lots.Any(l => l.Contains(p)) ? Classes.Other : Classes.Ground, 2, false, "2024", "map")
         ]
     };
 
@@ -154,6 +173,7 @@ public sealed class SyntheticWorld
         var boxes = Roads.Select(r => (r, Box.Of(r.Line).Grow(31))).ToArray();
         var models = Houses.Where(h => !h.Hidden).Select((h, i) => new BuildingModel(i, h.Outline, Hills(h.Centre), h.Height, h.Eave, h.Roof, h.Ridge)).ToArray();
         var houses = new SpatialIndex(models.Select(m => m.Footprint.Bounds));
+        var raised = new SpatialIndex(Raised.Select(r => r.Shape.Bounds));
         var trees = new SpatialIndex(Trees.Select(t => Box.Around(t.At, t.Crown)));
         double Noise(P2 p, int salt)
         {
@@ -172,6 +192,7 @@ public sealed class SyntheticWorld
                 foreach (int i in houses.Query(Box.Around(q, 0.01))) if (models[i].Footprint.Contains(q)) z = Math.Max(z, models[i].RoofAt(q));
                 foreach (int i in trees.Query(Box.Around(q, 0.01)))
                     if ((Trees[i].At - q).Length is var d && d < Trees[i].Crown) z = Math.Max(z, Hills(q) + Trees[i].Height * (1 - 0.5 * d / Trees[i].Crown));
+                foreach (int i in raised.Query(Box.Around(q, 0.01))) if (Raised[i].Shape.Contains(q)) z = Math.Max(z, Hills(q) + Raised[i].Height);
                 foreach (var (a, b) in Wires) if ((Lines.Nearest(q, a, b) - q).Length < 0.7) z = Math.Max(z, Hills(q) + 8);
                 sum += z == double.MinValue ? Ground(q, boxes) : z;
             }
