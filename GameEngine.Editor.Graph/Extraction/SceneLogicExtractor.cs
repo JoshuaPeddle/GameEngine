@@ -260,7 +260,7 @@ public sealed partial class SceneLogicExtractor
         {
             if (variable.Initializer == null) continue;
             var value = CodeModel.Strip(variable.Initializer.Value);
-            if (value is InvocationExpressionSyntax call && Spawn(call, scope) is { } spawned) AddSpawn(call, spawned, call, Place.Value, code.Declared(variable), scope, steps);
+            if (value is InvocationExpressionSyntax call && SpawnChain(call, scope) is { } chain) AddSpawnChain(chain, call, Place.Value, code.Declared(variable), scope, steps);
             else if (value is AnonymousFunctionExpressionSyntax held && !(code.Declared(variable) is ILocalSymbol symbol && code.IsSettled(symbol)) && effects.HasEffects(held.Body)) Later(held, "code kept in " + Words.Lower(variable.Identifier.Text), scope, steps);
             else Evaluate(value, null, Place.Value, scope, steps);
         }
@@ -344,13 +344,13 @@ public sealed partial class SceneLogicExtractor
     private void Switch(SwitchStatementSyntax choice, Binding scope, StepList steps)
     {
         Evaluate(choice.Expression, null, Place.Value, scope, steps);
-        string subject = text.Describe(choice.Expression, scope);
+        string subject = text.SwitchSubject(choice.Expression, scope);
         var branches = choice.Sections.Select(section =>
         {
             var cases = section.Labels.Select(label => label switch
             {
-                CaseSwitchLabelSyntax c => text.Describe(c.Value, scope).Trim('"'),
-                CasePatternSwitchLabelSyntax p => text.PatternWords(p.Pattern, scope) + (p.WhenClause == null ? "" : " when " + text.Condition(p.WhenClause.Condition, scope)),
+                CaseSwitchLabelSyntax c => text.CaseWords(c.Value, choice.Expression, scope),
+                CasePatternSwitchLabelSyntax p => text.CaseWords(p.Pattern, choice.Expression, scope) + (p.WhenClause == null ? "" : " when " + text.Condition(p.WhenClause.Condition, scope)),
                 _ => "anything else"
             }).ToList();
             var body = new StepList();

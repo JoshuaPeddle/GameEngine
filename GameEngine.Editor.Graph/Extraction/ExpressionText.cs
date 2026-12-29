@@ -214,6 +214,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         {
             if (method.Name is "TryGetComponent" or "HasComponent" && method.TypeArguments.Length == 1 && Receiver(call) is { } owner)
                 return $"{Describe(owner, scope)} {(negated ? "has no" : "has")} {Words.ComponentName(method.TypeArguments[0].Name)}";
+            if (method.ContainingType?.Name == "CollisionEvent" && CodeModel.InEngine(method) && ContactWords(call, method, scope) is { } contact)
+                return negated ? $"not ({contact})" : contact;
             if (method.Name is "Contains" or "ContainsKey" or "TryGetValue" && call.ArgumentList.Arguments.Count > 0 && Receiver(call) is { } holder)
                 return $"{Describe(holder, scope)} {(negated ? "does not contain" : "contains")} {Describe(call.ArgumentList.Arguments[0].Expression, scope)}";
             if (method.Name is "StartsWith" && call.ArgumentList.Arguments.Count > 0 && Receiver(call) is { } text)
@@ -226,6 +228,35 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         string head = claim.Split(" (")[0];
         return head.StartsWith("for ", StringComparison.Ordinal) || head.Contains(" is ", StringComparison.Ordinal) || head.Contains(" has ", StringComparison.Ordinal) ? $"not ({claim})" : "not " + claim;
     }
+
+    // Both helpers also refuse a contact with something destroyed earlier in the same frame.
+    private string? ContactWords(InvocationExpressionSyntax call, IMethodSymbol method, Binding scope)
+    {
+        const string alive = ", with neither gone yet";
+        var arguments = call.ArgumentList.Arguments;
+        return method.Name switch
+        {
+            "TryMatch" when arguments.Count >= 2 => $"{TagWords(arguments[0].Expression, scope)} hits {TagWords(arguments[1].Expression, scope)}{alive}",
+            "TryGetOther" when arguments.Count >= 1 => $"{Describe(arguments[0].Expression, scope)} hits something{alive}",
+            _ => null
+        };
+    }
+
+    private string TagWords(ExpressionSyntax e, Binding scope) => code.Constant(code.Resolve(e, scope).Argument.Expression) is string tag ? Tag(tag) : Describe(e, scope);
+
+    // The cases of a `switch` on a tag are tags too.
+    public string CaseWords(PatternSyntax pattern, ExpressionSyntax subject, Binding scope)
+    {
+        if (!IsTag(subject)) return PatternWords(pattern, scope);
+        var choices = Alternatives(pattern).ToList();
+        return choices.All(c => c is ConstantPatternSyntax k && code.Constant(k.Expression) is string)
+            ? Words.List(choices.Select(c => Tag((string)code.Constant(((ConstantPatternSyntax)c).Expression)!)).ToList()) : PatternWords(pattern, scope);
+    }
+
+    public string CaseWords(ExpressionSyntax value, ExpressionSyntax subject, Binding scope) =>
+        IsTag(subject) && code.Constant(value) is string tag ? Tag(tag) : Describe(value, scope).Trim('"');
+
+    public string SwitchSubject(ExpressionSyntax e, Binding scope) => Subject(e, scope);
 
     private static ExpressionSyntax? Receiver(InvocationExpressionSyntax call) => CodeModel.Receiver(call);
 
@@ -483,6 +514,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         if (symbol is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum }) return Words.Split(symbol.Name);
         if (symbol is { IsStatic: true } || member.Expression is ThisExpressionSyntax or BaseExpressionSyntax) return Words.Lower(member.Name.Identifier.Text);
         if (IsRulebook(member.Expression)) return Words.Lower(member.Name.Identifier.Text);
+        if (symbol?.Name == "Center" && CodeModel.Is(symbol.ContainingType, "Entity")) return "centre of " + Describe(member.Expression, scope);
+        if (symbol?.Name == "AngleDegrees" && CodeModel.InEngine(symbol)) return $"angle of {Part(member.Expression, scope)} in degrees";
         if (symbol?.ContainingType?.Name == "CollisionEvent" && member.Name.Identifier.Text is "A" or "B") return member.Name.Identifier.Text == "A" ? "the first thing" : "the second thing";
         string owner = Describe(member.Expression, scope);
         return member.Name.Identifier.Text switch
@@ -540,6 +573,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         switch (code.IsOwn(method) && name is not ("DistanceTo" or "Distance") ? "" : name)
         {
             case "DistanceTo" or "Distance" when arguments.Count == 1: return $"distance from {on} to {Part(arguments[0], scope)}";
+            case "VelocityOf" when arguments.Count == 1 && method?.ContainingType?.Name == "CollisionEvent": return $"velocity of {First()} on impact";
             case "Normalize": return "direction of " + on;
             case "Length" or "LengthSquared" or "Count" when arguments.Count == 0: return (name == "Count" ? "number of " : name == "Length" ? "length of " : "squared length of ") + on;
             case "Any" or "All" or "Count" when arguments is [LambdaExpressionSyntax { ExpressionBody: { } test } each] && Only(each) is { } item:
@@ -555,6 +589,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case "GetEntitiesWithComponent" or "GetEntitiesWithComponents" or "GetEntitiesWith" when method!.TypeArguments.Length > 0:
                 return "entities with " + Words.List(method.TypeArguments.Select(t => Words.ComponentName(t.Name)).ToList(), "and");
             case "GetValues" when method!.TypeArguments.Length == 1: return "every " + Words.Lower(method.TypeArguments[0].Name);
+            case "With" when receiver != null && CodeModel.Is(method?.ContainingType, "Entity"): return on;
+            case "CreateEntity" when arguments.Count == 1 && CodeModel.Is(method?.ContainingType, "EntityManager"): return TagWords(arguments[0], scope);
             case "NextDouble": return "a random amount";
             case "Next" when code.Type(receiver ?? call)?.Name == "Random": return "a random number";
         }

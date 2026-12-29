@@ -172,9 +172,9 @@ public sealed partial class SceneLogicExtractor
             steps.Add(new DecisionStep(null, [new LogicBranch(text.Exists(left, scope, negated: true), false, inner.ToBlock(), Span(node), -1)], Span(node), Site()));
             return;
         }
-        if (value is InvocationExpressionSyntax call && Spawn(call, scope) is { } spawned)
+        if (value is InvocationExpressionSyntax call && SpawnChain(call, scope) is { } chain)
         {
-            AddSpawn(call, spawned, node, whole == null ? Place.Value : place, target, scope, steps);
+            AddSpawnChain(chain, node, whole == null ? Place.Value : place, target, scope, steps);
             return;
         }
         if (value is AnonymousFunctionExpressionSyntax kept)
@@ -301,7 +301,7 @@ public sealed partial class SceneLogicExtractor
         if (EffectIndex.IsNameOf(call)) return;
         var node = whole ?? call;
         int Site() => sites.Get(node, whole == null ? Place.Value : place, scope);
-        if (Spawn(call, scope) is { } spawned) { AddSpawn(call, spawned, node, whole == null ? Place.Value : place, null, scope, steps); return; }
+        if (SpawnChain(call, scope) is { } chain) { AddSpawnChain(chain, node, whole == null ? Place.Value : place, null, scope, steps); return; }
         if (code.Symbol(call) is not IMethodSymbol method)
         {
             foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
@@ -379,12 +379,11 @@ public sealed partial class SceneLogicExtractor
     private void AddComponent(InvocationExpressionSyntax call, IMethodSymbol method, SyntaxNode node, int site, Binding scope, StepList steps)
     {
         var owner = CodeModel.Receiver(call);
-        string component = Words.ComponentName(method.TypeArguments.Length > 0 && call.ArgumentList.Arguments.Count == 0 ? method.TypeArguments[0].Name
-            : Binding.Argument(call, 0) is { } added ? code.Type(added)?.Name ?? "component" : "component");
+        string component = ComponentGiven(call, method);
         string? tag = owner != null && code.Symbol(CodeModel.Strip(owner)) is { } handle ? spawnNames.GetValueOrDefault(handle)
             : owner != null && steps.FindLast(s => s is ActionStep { Kind: StepKind.Spawn }) is >= 0 and var latest && Chained(owner) ? ((ActionStep)steps[latest]).Subject : null;
         int index = steps.FindLast(s => s is ActionStep { Kind: StepKind.Spawn } spawn && spawn.Subject == tag);
-        if (tag != null && index >= 0)
+        if (tag != null && index >= 0 && steps.IsCertainSince(index))
         {
             var spawn = (ActionStep)steps[index];
             steps[index] = spawn with { Extra = spawn.Extra == null ? "with " + component : spawn.Extra + ", " + component };
@@ -402,6 +401,39 @@ public sealed partial class SceneLogicExtractor
         steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn, (spawned.IsLabel ? "Put up text: " : "Spawn ") + spawned.Tag, Span(node), sites.Get(node, place, scope),
             code.Symbol(call) is IMethodSymbol helper && code.IsOwn(helper) && effects.KeepsWhatItSpawns(helper) ? MethodNode(helper, scope.Self) : null, spawned.Tag));
     }
+
+    private sealed record Chain(InvocationExpressionSyntax Root, SpawnedEntity Entity, IReadOnlyList<InvocationExpressionSyntax> Parts);
+
+    // `CreateEntity("coin").With(...).With(...)` makes one entity, however long it gets.
+    private Chain? SpawnChain(InvocationExpressionSyntax call, Binding scope)
+    {
+        var parts = new List<InvocationExpressionSyntax>();
+        while (Spawn(call, scope) is null)
+        {
+            if (code.Symbol(call) is not IMethodSymbol { Name: "With" } method || KnownCalls.Kind(method) != KnownCall.AddComponent) return null;
+            if (CodeModel.Receiver(call) is not { } owner || CodeModel.Strip(owner) is not InvocationExpressionSyntax inner) return null;
+            parts.Insert(0, call);
+            call = inner;
+        }
+        return new Chain(call, Spawn(call, scope)!, parts);
+    }
+
+    private void AddSpawnChain(Chain chain, SyntaxNode node, Place place, ISymbol? handle, Binding scope, StepList steps)
+    {
+        AddSpawn(chain.Root, chain.Entity, node, place, handle, scope, steps);
+        int at = steps.Count - 1;
+        foreach (var part in chain.Parts)
+        {
+            foreach (var argument in part.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
+            string component = ComponentGiven(part, (IMethodSymbol)code.Symbol(part)!);
+            var spawn = (ActionStep)steps[at];
+            steps[at] = spawn with { Extra = spawn.Extra == null ? "with " + component : spawn.Extra + ", " + component };
+        }
+    }
+
+    private string ComponentGiven(InvocationExpressionSyntax call, IMethodSymbol method) =>
+        Words.ComponentName(method.TypeArguments.Length > 0 && call.ArgumentList.Arguments.Count == 0 ? method.TypeArguments[0].Name
+            : Binding.Argument(call, 0) is { } added ? code.Type(added)?.Name ?? "component" : "component");
 
     private SpawnedEntity? Spawn(InvocationExpressionSyntax call, Binding scope)
     {
@@ -534,6 +566,8 @@ public sealed partial class SceneLogicExtractor
         string words = next == null || ExpressionText.IsNull(next) || next is ThisExpressionSyntax ? "Restart this scene"
             : next is not BaseObjectCreationExpressionSyntax ? "Go to " + (type?.TypeKind == TypeKind.Class && type.Name != "Scene" ? Words.Lower(type.Name) : "the scene in " + text.Describe(next, Binding.None))
             : SymbolEqualityComparer.Default.Equals(type, scene) ? "Restart this scene" : "Go to " + Words.Lower(type?.Name ?? "another scene");
-        steps.Add(new ActionStep(StepKind.Scene, words, Span(node), site));
+        // The scene's own helper refuses once the scene is on its way out.
+        string aside = code.Symbol(call) is IMethodSymbol { ContainingType.Name: "Scene" } ? " (unless this scene is already being left)" : "";
+        steps.Add(new ActionStep(StepKind.Scene, words + aside, Span(node), site));
     }
 }

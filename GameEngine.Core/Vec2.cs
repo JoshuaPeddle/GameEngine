@@ -134,6 +134,9 @@
 
         public double Angle => Math.Atan2(Y, X);
 
+        /// <summary>The same angle in degrees, which is what CTransform.Rotation takes.</summary>
+        public double AngleDegrees => Angle * 180 / Math.PI;
+
         public Vec2 Round(int digits)
         {
             return new Vec2(Math.Round(X, digits), Math.Round(Y, digits));

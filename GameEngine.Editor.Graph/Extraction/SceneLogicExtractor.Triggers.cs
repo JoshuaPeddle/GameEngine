@@ -90,9 +90,17 @@ public sealed partial class SceneLogicExtractor
                 return;
             case "MapDirections" when Given("entity") is { } moved:
                 string who = text.Describe(moved, scope);
-                foreach (var way in new[] { "up", "down", "left", "right" })
-                    triggers.Add(new Pending("key:" + way + who, new LogicEvent("", TriggerKind.Key, $"Every frame, by the {way} keys", null,
-                        new LogicBlock([new ActionStep(StepKind.State, Words.Sentence($"{who} {way} = whether they are down"), Span(origin ?? call), -1, Subject: $"{who} {way}")]), Span(origin ?? call)), new EventEntry(call, scope)));
+                foreach (var (way, first2, second2) in new[] { ("Up", "W", "Up"), ("Down", "S", "Down"), ("Left", "A", "Left"), ("Right", "D", "Right") })
+                {
+                    Bound(first2, way);
+                    Bound(second2, way);
+                    waiting.Enqueue(() =>
+                    {
+                        string title = Title(Label(way), false, null), subject = $"{who} {way.ToLowerInvariant()}";
+                        var step = new ActionStep(StepKind.State, Words.Sentence($"{subject} = whether {Label(way)} is down"), Span(origin ?? call), -1, Subject: subject);
+                        triggers.Add(new Pending("key:" + title, new LogicEvent("", TriggerKind.Key, title, null, new LogicBlock([step]), Span(origin ?? call)), new EventEntry(call.Expression, scope)));
+                    });
+                }
                 return;
             case "OnPressed" when Given("handler") is { } pressed:
                 var first = Given("key") ?? Given("actionName");
@@ -113,9 +121,10 @@ public sealed partial class SceneLogicExtractor
         }
 
         // The engine keeps a key's first action and ignores a second one.
-        void Key(ExpressionSyntax key, string action)
+        void Key(ExpressionSyntax key, string action) => Bound(KeyName(key, scope), action);
+
+        void Bound(string label, string action)
         {
-            string label = KeyName(key, scope);
             if (!actionByKey.TryAdd(label, action) && actionByKey[label] != action) return;
             if (!keysByAction.TryGetValue(action, out var keys)) keysByAction[action] = keys = [];
             if (!keys.Contains(label)) keys.Add(label);
@@ -219,7 +228,11 @@ public sealed partial class SceneLogicExtractor
         if (block.Statements.Count == 1)
             foreach (var term in ExpressionText.Flatten(test.Condition, SyntaxKind.LogicalAndExpression))
                 if (Asks(term) is { } wanted) return wanted;
-        return Exits.IsBare(test.Statement) && Asks(CodeModel.Strip(test.Condition)) is { } refused ? !refused : null;
+        // `if (!held || ...) return;` lets nothing past unless the key is down.
+        if (Exits.IsBare(test.Statement))
+            foreach (var term in ExpressionText.Flatten(test.Condition, SyntaxKind.LogicalOrExpression))
+                if (Asks(term) is { } refused) return !refused;
+        return null;
 
         bool? Asks(ExpressionSyntax term) => term is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } not ? !Asks(CodeModel.Strip(not.Operand))
             : SymbolEqualityComparer.Default.Equals(code.Symbol(term), flag) ? true : null;

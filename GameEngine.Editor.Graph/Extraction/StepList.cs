@@ -39,6 +39,9 @@ internal sealed class StepList
         implied.Add(step);
     }
 
+    // Whether anything from this step on might not run after all.
+    public bool IsCertainSince(int index) => pending == null && steps.Skip(index).All(s => s is ActionStep);
+
     public int FindLast(Predicate<LogicStep> match) => steps.FindLastIndex(match);
 
     public LogicBlock ToBlock()

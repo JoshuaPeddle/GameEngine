@@ -24,7 +24,7 @@ namespace GameEngine.Demo
         public override void Initialize(EntityManager entityManager, InputManager inputManager, AudioSystem? audioPlayer, Action<Scene> ResetScene)
         {
             inputManager.ReleaseGesturesEnabled = true;
-            assets ??= new("assets.json", AssetSource);
+            assets = LoadAssets();
 
             var snakeHead = entityManager.CreateEntity("SnakeHead");
             snakeHead.AddComponent(new CTransform(new Vec2(40, 80)));

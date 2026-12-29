@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameEngine.Core.Components;
 using GameEngine.Core.Systems;
 using static GameEngine.Core.Pointer;
 
@@ -66,6 +67,67 @@ namespace GameEngine.Core
                 actionMap[key] = actionName;
                 actionStates[actionName] = IsAnyKeyHeldFor(actionName);
             }
+        }
+
+        /// <summary>
+        /// Maps keys to one action. Unlike <see cref="AddAction"/>, which leaves a key on the
+        /// action it already had, a key that drives a different action is an error.
+        /// </summary>
+        public void MapKeys(string actionName, params ReadOnlySpan<GeKeys> keys)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(actionName);
+            foreach (var key in keys)
+            {
+                if (actionMap.TryGetValue(key, out var existing) && existing != actionName)
+                    throw new InvalidOperationException(
+                        $"Key {key} already drives the action '{existing}', so it cannot also drive '{actionName}'. "
+                        + $"Handle '{existing}' instead, or call RemoveAction(GeKeys.{key}) first.");
+            }
+
+            foreach (var key in keys)
+                AddAction(key, actionName);
+        }
+
+        /// <summary>Runs a handler once each time the action starts, and not again while it is held.</summary>
+        public void OnPressed(string actionName, Action handler)
+        {
+            ArgumentNullException.ThrowIfNull(handler);
+            if (!actionMap.Values.Contains(actionName))
+                throw new ArgumentException(
+                    $"No key is mapped to the action '{actionName}'.{Suggest.Hint(actionName, actionMap.Values)} "
+                    + "Call MapKeys first.", nameof(actionName));
+
+            bool held = false;
+            BindAction(actionName, active =>
+            {
+                bool pressed = active && !held;
+                held = active;
+                if (pressed) handler();
+            });
+        }
+
+        /// <summary>Runs a handler once each time the key goes down, naming the action after the key.</summary>
+        public void OnPressed(GeKeys key, Action handler)
+        {
+            MapKeys(key.ToString(), key);
+            OnPressed(key.ToString(), handler);
+        }
+
+        /// <summary>
+        /// Steers an entity's CInput with WASD, the arrow keys and touch swipes, through the
+        /// actions Up, Down, Left and Right.
+        /// </summary>
+        public void MapDirections(Entity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            MapKeys("Up", GeKeys.W, GeKeys.Up);
+            MapKeys("Down", GeKeys.S, GeKeys.Down);
+            MapKeys("Left", GeKeys.A, GeKeys.Left);
+            MapKeys("Right", GeKeys.D, GeKeys.Right);
+            ActionMapper.MapActionToComponent<CInput>("Up", entity, (input, held) => input.Up = held);
+            ActionMapper.MapActionToComponent<CInput>("Down", entity, (input, held) => input.Down = held);
+            ActionMapper.MapActionToComponent<CInput>("Left", entity, (input, held) => input.Left = held);
+            ActionMapper.MapActionToComponent<CInput>("Right", entity, (input, held) => input.Right = held);
         }
 
         // Removes one key's mapping and nothing else. An action several keys share — D and
@@ -255,6 +317,11 @@ namespace GameEngine.Core
             this.inputManager = inputManager;
         }
 
+        /// <summary>
+        /// Feeds an action's state to a component every frame. With oneShot it is told only when
+        /// that state changes, so the callback still runs twice per press: true, then false.
+        /// Use <see cref="InputManager.OnPressed(string, Action)"/> to run something once.
+        /// </summary>
         public void MapActionToComponent<T>(
             string actionName,
             Entity entity,

@@ -479,6 +479,116 @@ public class TruthTests
         Says(code + " score++;", expected + "\nScore +1", "private static bool IsLow(int x) => x < 3; private bool IsBusy => paused;");
 
     [Test]
+    public void AMatchedContactSaysWhoAndThatBothAreStillThere() => Says("""
+        foreach (var hit in systems.Get<PhysicsSystem>().CollisionEvents)
+        {
+            if (!hit.TryMatch("player", "coin", out _, out var coin)) continue;
+            coin.Destroy();
+            score++;
+        }
+        """, """
+        For each collision
+          only if player hits coin, with neither gone yet, otherwise on to the next one
+          Remove coin
+          Score +1
+        """);
+
+    [Test]
+    public void AMatchThatIsNotWantedIsTurnedRoundWhole() => Says("""
+        foreach (var hit in systems.Get<PhysicsSystem>().CollisionEvents)
+            if (hit.TryMatch("player", "coin", out _, out _)) continue; else score++;
+        """, """
+        For each collision
+          if player hits coin, with neither gone yet
+            On to the next one
+          otherwise
+            Score +1
+        """);
+
+    [Test]
+    public void TheOtherSideOfAContactIsAskedForItsKind() => Says("""
+        foreach (var hit in systems.Get<PhysicsSystem>().CollisionEvents)
+        {
+            if (!hit.TryGetOther(boss!, out var other)) continue;
+            switch (other.Tag) { case "coin" or "killFloor": score++; break; case "goal": wave++; break; }
+        }
+        """, """
+        For each collision
+          only if boss hits something, with neither gone yet, otherwise on to the next one
+          if other is coin or kill floor
+            Score +1
+          if other is goal
+            Wave +1
+        """);
+
+    [Test]
+    public void AnEntityBuiltInOneExpressionIsOneSpawn() => Says("""
+        boss = entities.CreateEntity("boss").With(new CTransform(Vec2.Zero)).With<CInput>();
+        entities.CreateEntity("coin").With(new CTransform(boss.Center));
+        boss.With(new CMovement(1, 2));
+        """, """
+        Spawn boss
+        Spawn coin
+        """);
+
+    [Test]
+    public void AComponentAddedOnlySometimesIsNotFoldedIntoTheSpawn() => Says("""
+        var foe = entities.CreateEntity("foe").With(new CTransform(Vec2.Zero));
+        if (armed) foe.With(new CMovement(1, 2));
+        if (paused) return;
+        foe.AddComponent<CInput>();
+        """, """
+        Spawn foe
+        if armed
+          Give foe movement
+        only if not paused
+        Give foe input
+        """);
+
+    [Test]
+    public void AChainThatDoesMoreThanBuildKeepsTheRest() => Says("""
+        entities.CreateEntity(Name()).With(new CTransform(Vec2.Zero)).Destroy();
+        """, """
+        Name
+        Spawn name
+        Remove name
+        """, "private string Name() { wave++; return \"x\"; }");
+
+    [TestCase("score = (int)boss!.Center.X;", "Score = the whole part of centre of boss X")]
+    [TestCase("lives = (int)boss!.GetComponent<CTransform>().Velocity.AngleDegrees;", "Lives = the whole part of angle of boss velocity in degrees")]
+    public void TheNewMeasuresReadInWords(string code, string expected) => Says(code, expected);
+
+    [Test]
+    public void TheNewSceneHelpersAreTriggersAndMoves()
+    {
+        var logic = Sources.Scene("""
+            private int score; private bool ready;
+            public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> reset)
+            {
+                var player = Entities.CreateEntity("player").With<CInput>();
+                Input.MapDirections(player);
+                Input.MapKeys("Fire", GeKeys.F, GeKeys.G);
+                Input.OnPressed("Fire", () => score++);
+                Input.OnPressed(GeKeys.Q, () => ChangeScene(new Other()));
+                Input.ActionMapper.MapActionToComponent<CInput>("Fire", player, (_, held) => { if (!held || !ready) return; score = 9; });
+            }
+            public override void Unload() { score = 0; }
+            """, "public class Other : Scene { public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r) { } }").Scene.Logic;
+
+        Assert.That(logic.Events.Where(e => e.Id != "start").Select(e => $"{e.Title}: {Outline.Of(e.Body)}"), Is.EqualTo(new[]
+        {
+            "W or Up, checked every frame: Player up = whether W or Up is down",
+            "S or Down, checked every frame: Player down = whether S or Down is down",
+            "A or Left, checked every frame: Player left = whether A or Left is down",
+            "D or Right, checked every frame: Player right = whether D or Right is down",
+            "F or G pressed: Score +1",
+            "Q pressed: Go to other (unless this scene is already being left)",
+            "While F or G is down: only if ready\nScore = 9",
+            "Scene is left: Score = 0"
+        }));
+    }
+
+    [Test]
     public void EveryNthReadsAsAMultiple() => Says("if (wave % 5 == 0) score++;", """
         if wave is a multiple of 5
           Score +1
