@@ -127,6 +127,7 @@ Names, arguments and descriptions come from the code; this is the map.
 | Files | `files_find`, `files_read`, `files_write`, `files_edit`, `files_move`, `files_delete` |
 | Levels | `level_read`, `level_edit` |
 | Building and playing | `game_build`, `play_start`, `play_step`, `play_save`, `play_stop`, `tests_run` |
+| Shipping | `release_check`, `release_build` |
 | Long work | `job_wait`, `job_cancel` |
 | History | `history`, `undo`, `redo` |
 
@@ -140,7 +141,23 @@ Names, arguments and descriptions come from the code; this is the map.
 - **Long work becomes a job.** A call waits up to 45 seconds and then returns an id. That is
   shorter than Codex's default limit of 60 seconds for one call.
 - **Limits**: 60 seconds and 36,000 ticks for one play call, 2 GB for a running game, 10 minutes
-  for a build, 30,000 characters for one piece of a file, 4 screenshots a call.
+  for a build and 40 for a release package, 30,000 characters for one piece of a file, 4 screenshots a call.
+
+### Release packages
+
+`release_build` writes to the project's `artifacts` folder, which git ignores, and uploads nothing.
+
+| Platform | Package | Checked on this machine |
+|---|---|---|
+| Desktop | A Mac app in a `.zip`, a Windows `.zip`, a Linux `.tar.gz`; .NET included | The Mac app starts, and its signature survives packing. The Windows one was built and not run. CI unpacks the Linux one. |
+| Browser | A `.zip` for any web host or itch.io | Played in a browser, served from a subfolder |
+| Android | `.apk`, or `.aab` for Google Play | Built, with the right name, version and icon. Not installed on a device. |
+| iOS | `.ipa` when signed, a simulator app otherwise | Not built: the iOS workload here needs Xcode 26.6 and this Mac has 27.2, which `doctor` reports |
+
+Without a signing key an Android package gets a debug key, which installs on a phone and which
+Google Play refuses. To sign, start the server with the keystore's path and passwords in
+environment variables and give `release_build` the *names* of the variables. Signing with a real
+key, on either platform, has not been tried.
 
 ### What the editor can do, and with what
 
@@ -182,7 +199,8 @@ Linux that is the publish workflow every new project has, on a macOS runner.
 
 Not built. The order matters more than the tools: everything up to the last step can be repeated.
 
-1. `release_check` finds what a store would reject, and `release_build` makes the packages.
+1. `release_check` finds what a store would reject, and `release_build` makes the packages. These
+   two exist.
 2. `store_prepare` fills a `store/` folder in the project: listing text, screenshots taken with
    `play_step` at each required size, the privacy answers. All of it is text and images in git.
 3. `store_upload` sends a package and the listing to a *testing* track: App Store Connect
