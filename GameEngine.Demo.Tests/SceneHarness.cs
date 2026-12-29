@@ -30,26 +30,29 @@ public sealed class SceneHarness
 
         engine.NotifyFirstPresent();
 
-        return new SceneHarness(engine, scene);
+        var harness = new SceneHarness(engine, scene);
+        harness.AssertHealthy("load");
+        return harness;
     }
 
     public SceneHarness Run(int frames)
     {
         for (int frame = 0; frame < frames; frame++)
         {
-            try
-            {
-                Engine.Tick(FrameSeconds);
-            }
-            catch (Exception ex)
-            {
-                Assert.Fail($"{Scene.GetType().Name} threw on frame {frame}: {ex}");
-            }
-
+            Engine.Tick(FrameSeconds);
+            AssertHealthy($"frame {frame}");
             AssertStateIsFinite(frame);
         }
 
         return this;
+    }
+
+    // The engine records what a scene throws and stops, rather than letting it out of Tick, so
+    // a test that never looks would pass against a game frozen on its first frame.
+    private void AssertHealthy(string when)
+    {
+        if (Engine.Fault is { } fault)
+            Assert.Fail($"{Scene.GetType().Name} stopped on {when}: {fault}{Environment.NewLine}{fault.Exception.StackTrace}");
     }
 
     private void AssertStateIsFinite(int frame)

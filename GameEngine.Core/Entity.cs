@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using GameEngine.Core.Components;
+using System.Diagnostics.CodeAnalysis;
 
 namespace GameEngine.Core
 {
@@ -17,6 +18,12 @@ namespace GameEngine.Core
         public int Id { get; }
 
         public bool Active { get; set; } = true;
+
+        /// <summary>
+        /// Removes the entity at the end of this frame, for good: setting Active back to true
+        /// afterwards does not return it to the world.
+        /// </summary>
+        public void Destroy() => Active = false;
 
         private string tag;
         private readonly ComponentMap components = new();
@@ -68,6 +75,26 @@ namespace GameEngine.Core
             ArgumentNullException.ThrowIfNull(component);
             return (T)Set(typeof(T), component);
         }
+
+        /// <summary>Adds a component and returns the entity, so one can be built in one expression.</summary>
+        public Entity With(Component component)
+        {
+            AddComponent(component);
+            return this;
+        }
+
+        public Entity With<T>() where T : Component, new()
+        {
+            AddComponent<T>();
+            return this;
+        }
+
+        /// <summary>
+        /// The middle of the bounding box, or the position of an entity without one: the point
+        /// its sprite is drawn around.
+        /// </summary>
+        public Vec2 Center => SpriteGeometry.Center(
+            GetComponent<CTransform>().Position, TryGetComponent<CBoundingBox>()?.Size);
 
         private Component Set(Type componentType, Component component)
         {

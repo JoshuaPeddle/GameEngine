@@ -185,6 +185,21 @@ namespace GameEngine.Core
             return null;
         }
 
+        /// <summary>The entity a scene cannot work without, or an error saying why it is not there.</summary>
+        public Entity RequireEntityWithTag(string tag)
+        {
+            if (GetEntityWithTag(tag) is { } entity)
+                return entity;
+
+            if (entitiesToAdd.Exists(pending => pending.Tag == tag))
+                throw new EntityNotFoundException(
+                    $"The entity tagged '{tag}' was created this frame and is not visible to queries until the frame ends. "
+                    + "Keep the reference CreateEntity returned instead of looking it up.");
+
+            throw new EntityNotFoundException(
+                $"No entity is tagged '{tag}'.{Suggest.Hint(tag, entities.Select(candidate => candidate.Tag))}");
+        }
+
         public IReadOnlyList<Entity> GetEntitiesWithTag(string tag)
         {
             if (cachedTags.TryGetValue(tag, out var cached) && cached.Items != null)

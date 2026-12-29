@@ -267,6 +267,9 @@ namespace GameEngine.Core
 
         // Scene-change handoff to engine thread
         private Scene? _pendingScene;
+        private bool _pendingFreshAssets;
+        private bool _sceneInitialized;
+        private readonly Dictionary<string, Assets> _sharedAssets = [];
         private volatile bool _pauseUntilFirstPresent;
 
         public IAssetSource AssetSource { get; }
@@ -422,9 +425,20 @@ namespace GameEngine.Core
 
         private void PumpPendingWork()
         {
-            var scene = Interlocked.Exchange(ref _pendingScene, null);
-            if (scene != null)
-                ApplySceneChange(scene);
+            if (Volatile.Read(ref _pendingScene) != null)
+            {
+                Scene? scene;
+                bool freshAssets;
+                lock (_lifecycleLock)
+                {
+                    scene = Interlocked.Exchange(ref _pendingScene, null);
+                    freshAssets = _pendingFreshAssets;
+                    _pendingFreshAssets = false;
+                }
+
+                if (scene != null)
+                    ApplySceneChange(scene, freshAssets);
+            }
 
             DrainPostedWork();
         }
@@ -504,6 +518,7 @@ namespace GameEngine.Core
                 return;
 
             Stop();
+            lock (_frameLock) UnloadCurrentScene();
             if (!OperatingSystem.IsBrowser()) _loopWake.Dispose();
             HostServices.Dispose();
             Systems.Dispose();
@@ -557,21 +572,63 @@ namespace GameEngine.Core
             if (!_presenting) PublishRenderSnapshot();
         }
 
-        // Queue the scene change; it will be applied on the engine thread
-        public void ChangeScene(Scene scene)
+        // Queue the scene change; it will be applied on the engine thread. A host replacing the
+        // scene from outside, as an editor does after its files change, starts from fresh assets.
+        public void ChangeScene(Scene scene) => QueueScene(scene, freshAssets: true);
+
+        // A game moving between its own scenes keeps the assets it has already decoded.
+        internal void ContinueWith(Scene scene) => QueueScene(scene, freshAssets: false);
+
+        private void QueueScene(Scene scene, bool freshAssets)
         {
             ArgumentNullException.ThrowIfNull(scene);
             lock (_lifecycleLock)
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
+                _pendingFreshAssets |= freshAssets;
                 Interlocked.Exchange(ref _pendingScene, scene);
                 RequestFrame();
             }
         }
 
-        // Called from engine thread
-        private void ApplySceneChange(Scene scene)
+        // Only references are dropped: a snapshot the host is still painting borrows the bitmaps.
+        internal Assets LoadAssets(string manifestPath)
         {
+            if (!_sharedAssets.TryGetValue(manifestPath, out var assets))
+            {
+                assets = new Assets(manifestPath, AssetSource);
+                _sharedAssets[manifestPath] = assets;
+            }
+
+            return assets;
+        }
+
+        private bool UnloadCurrentScene()
+        {
+            if (!_sceneInitialized || currentScene is not { } leaving)
+                return true;
+
+            _sceneInitialized = false;
+            try
+            {
+                leaving.Unload();
+                return true;
+            }
+            catch (Exception exception)
+            {
+                Fail("scene unload", null, exception);
+                return false;
+            }
+        }
+
+        // Called from engine thread
+        private void ApplySceneChange(Scene scene, bool freshAssets)
+        {
+            if (!UnloadCurrentScene())
+                return;
+            if (freshAssets)
+                _sharedAssets.Clear();
+
             Volatile.Write(ref _fault, null);
             UpdateHostServices();
             currentScene = scene;
@@ -584,6 +641,7 @@ namespace GameEngine.Core
             try
             {
                 currentScene.Initialize(EntityManager, InputManager, Systems.TryGet<AudioSystem>(), ResetScene);
+                _sceneInitialized = true;
             }
             catch (Exception exception)
             {
@@ -617,10 +675,7 @@ namespace GameEngine.Core
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeStarted) != 0, this);
             EntityManager.Clear();
-            if (scene != null)
-                ChangeScene(scene);
-            else
-                ChangeScene(currentScene!);
+            ContinueWith(scene ?? currentScene!);
         }
 
         private double CalculateDeltaTime()

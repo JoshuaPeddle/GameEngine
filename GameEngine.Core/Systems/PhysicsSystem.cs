@@ -1,4 +1,5 @@
 ﻿using GameEngine.Core.Components;
+using System.Diagnostics.CodeAnalysis;
 
 namespace GameEngine.Core.Systems
 {
@@ -18,6 +19,42 @@ namespace GameEngine.Core.Systems
             VelocityA = velocityA;
             VelocityB = velocityB;
         }
+
+        /// <summary>
+        /// Whether this contact is between the two tags, in either order, handing the entities
+        /// back in the order asked for. A contact with an entity already destroyed this frame
+        /// does not match, so one pickup cannot be collected twice.
+        /// </summary>
+        public bool TryMatch(string firstTag, string secondTag,
+            [NotNullWhen(true)] out Entity? first, [NotNullWhen(true)] out Entity? second)
+        {
+            (first, second) = A.Tag == firstTag && B.Tag == secondTag ? (A, B)
+                : B.Tag == firstTag && A.Tag == secondTag ? (B, A)
+                : ((Entity?)null, (Entity?)null);
+
+            if (first is { Active: true } && second is { Active: true })
+                return true;
+
+            first = second = null;
+            return false;
+        }
+
+        /// <summary>What an entity touched, unless either has been destroyed this frame.</summary>
+        public bool TryGetOther(Entity entity, [NotNullWhen(true)] out Entity? other)
+        {
+            other = entity == A ? B : entity == B ? A : null;
+            if (other is { Active: true } && entity.Active)
+                return true;
+
+            other = null;
+            return false;
+        }
+
+        /// <summary>How fast one of the two was moving on impact, before the contact was resolved.</summary>
+        public Vec2 VelocityOf(Entity entity) =>
+            entity == A ? VelocityA
+            : entity == B ? VelocityB
+            : throw new ArgumentException($"Entity {entity.Id}:{entity.Tag} is not part of this contact.", nameof(entity));
     }
 
     public class PhysicsSystem : ISystem

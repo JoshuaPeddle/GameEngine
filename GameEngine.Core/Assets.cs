@@ -1,3 +1,4 @@
+using GameEngine.Core.Components;
 using SkiaSharp;
 
 namespace GameEngine.Core
@@ -41,7 +42,7 @@ namespace GameEngine.Core
 
         public SKBitmap GetTexture(string name)
         {
-            return textures[name];
+            return Find(textures, name, "texture");
         }
         public SKBitmap GetFont(string name)
         {
@@ -50,7 +51,7 @@ namespace GameEngine.Core
         }
         public Animation GetAnimation(string name)
         {
-            return animations[name];
+            return Find(animations, name, "animation");
         }
 
         // Scaled variants are cached rather than rebuilt, because each one decodes a bitmap of
@@ -70,8 +71,14 @@ namespace GameEngine.Core
 
         public Sound GetSound(string name)
         {
-            return sounds[name];
+            return Find(sounds, name, "sound");
         }
+
+        private static T Find<T>(Dictionary<string, T> assets, string name, string kind) =>
+            assets.TryGetValue(name, out var asset)
+                ? asset
+                : throw new AssetNotFoundException(
+                    $"The manifest declares no {kind} named '{name}'.{Suggest.Hint(name, assets.Keys)}");
 
         private void LoadTexture(string name, string path)
         {

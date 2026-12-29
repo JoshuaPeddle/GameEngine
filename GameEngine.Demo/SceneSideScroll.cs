@@ -17,7 +17,7 @@ namespace GameEngine.Demo
         public override void Initialize(EntityManager entityManager, InputManager inputManager, AudioSystem? audioPlayer, Action<Scene> ResetScene)
         {
             inputManager.ReleaseGesturesEnabled = true;
-            assets ??= new Assets("assets.json", AssetSource);
+            assets ??= LoadAssets();
 
             inputManager.AddAction(GeKeys.W, "Up");
             inputManager.AddAction(GeKeys.S, "Down");
