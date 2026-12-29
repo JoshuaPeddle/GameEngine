@@ -365,6 +365,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
                 bool cuts = code.Type(cast)?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 && code.Type(cast.Expression)?.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal;
                 return !cuts || whole.EndsWith(" rounded down", StringComparison.Ordinal) || whole.EndsWith(" rounded up", StringComparison.Ordinal) || whole.EndsWith(" rounded", StringComparison.Ordinal) ? whole : "the whole part of " + Part(cast.Expression, scope);
             case ThisExpressionSyntax: return "this scene";
+            case FieldExpressionSyntax kept: return Words.Lower(kept.FirstAncestorOrSelf<PropertyDeclarationSyntax>()?.Identifier.Text ?? "field");
             case IdentifierNameSyntax or QualifiedNameSyntax: return Name(e, scope);
             case MemberAccessExpressionSyntax member: return Member(member, scope);
             case ConditionalAccessExpressionSyntax conditional: return Conditional(conditional, scope);
@@ -471,6 +472,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         if (symbol is ILocalSymbol local)
         {
             if (EntityBehind(local, scope) is { } entity) return entity;
+            // Another name for something else: a change to it is a change to that.
+            if (local.IsRef && Behind(local) is { } real) return Describe(real, scope);
             if (code.Initializer(local) is { } same && CodeModel.Strip(same) is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }) return Describe(same, scope);
         }
         var type = (symbol as ILocalSymbol)?.Type ?? (symbol as IParameterSymbol)?.Type;
@@ -482,6 +485,9 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         }
         return Words.Lower(symbol.Name);
     }
+
+    private ExpressionSyntax? Behind(ILocalSymbol local) => local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: RefExpressionSyntax { Expression: var real } } declared && CodeModel.Strip(real) is IdentifierNameSyntax or MemberAccessExpressionSyntax
+        && !declared.FirstAncestorOrSelf<MemberDeclarationSyntax>()!.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(a => a.Right is RefExpressionSyntax && SymbolEqualityComparer.Default.Equals(code.Symbol(a.Left), local)) ? real : null;
 
     // `ballTransform` is a handle to the ball, so it reads as "ball"; what was fetched from it is
     // already said by the property that follows.

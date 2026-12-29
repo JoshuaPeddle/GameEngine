@@ -66,7 +66,7 @@ internal static class KnownCalls
         if (type.TypeKind == TypeKind.Error) return false;
         if (type.TypeKind == TypeKind.Delegate || type.IsTupleType) return true;
         for (var current = type; current != null; current = current.BaseType) if (current.Name is "Exception" or "Component" or "Scene") return true;
-        if (CodeModel.InEngine(type)) return type.Name is "Vec2" or "Assets" or "Animation" or "PointerEvent" || type.IsValueType;
+        if (CodeModel.InEngine(type)) return type.Name is "Vec2" or "Assets" or "Animation" or "PointerEvent" || type.IsValueType || type.Name.EndsWith("Options", StringComparison.Ordinal);
         string space = type.ContainingNamespace?.ToDisplayString() ?? "";
         return space.StartsWith("System.Collections", StringComparison.Ordinal) || space == "System" && (ValueTypes.Contains(type.Name) || type.Name == "Lazy") || space == "System.Text" || space == "SkiaSharp" && (type.IsValueType || type.Name is "SKPaint" or "SKFont");
     }

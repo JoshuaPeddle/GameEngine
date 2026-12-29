@@ -11,6 +11,7 @@ internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, Delegate
     private readonly Dictionary<ISymbol, bool> effects = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, bool> gameplay = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, bool> making = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<ISymbol, bool> first = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, IParameterSymbol?> tags = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, bool> building = new(SymbolEqualityComparer.Default);
 
@@ -60,6 +61,8 @@ internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, Delegate
     private bool Does(ImplicitCall call, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts) => call switch
     {
         { Method: null } => true,
+        // What a type keeps for itself the first time it is used changes nothing yet.
+        { Kind: Runs.First } => code.FirstUse(call.Method.ContainingType).Any(part => Contains(part, first, e => counts(e) && !SymbolEqualityComparer.Default.Equals(code.Symbol(CodeModel.Strip(e))?.ContainingType, call.Method.ContainingType))),
         // Braces after `new` fill in the new object, like a constructor does.
         { Kind: Runs.Write } => !code.OnlyStores(call.Method) && Search(call.Method, cache == gameplay ? cache : making, e => counts(e) && !IsOnThis(e)),
         _ => Search(call.Method, cache, counts)
@@ -162,7 +165,8 @@ internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, Delegate
         {
             IDiscardSymbol => false,
             ILocalSymbol local => local.RefKind != RefKind.None || Outlives(local, target),
-            IParameterSymbol parameter => parameter.RefKind is RefKind.Ref,
+            // A class can keep using what its constructor was given; then it is a field in all but name.
+            IParameterSymbol parameter => parameter.RefKind is RefKind.Ref || parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor } made && made.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is TypeDeclarationSyntax,
             _ => true
         };
     }

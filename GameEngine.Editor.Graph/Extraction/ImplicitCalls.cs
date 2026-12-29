@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace GameEngine.Editor.Graph.Extraction;
 
-internal enum Runs { Operator, Conversion, Read, Write, Finish, Next, Text, Fill, Listen, Split, Library, Unknown }
+internal enum Runs { Operator, Conversion, Read, Write, Finish, Next, Text, Fill, Listen, Split, First, Last, Library, Unknown }
 
 // Code that runs at a place in the source where no call to it is written. `Method` is null when
 // even the compiler does not know what will run.
@@ -32,6 +32,8 @@ internal sealed class ImplicitCalls(CodeModel code)
     private Dictionary<SyntaxNode, List<ImplicitCall>> Read(SyntaxNode member)
     {
         var found = new Dictionary<SyntaxNode, List<ImplicitCall>>();
+        // By the time a type's own code runs, its first use is behind it.
+        var inside = member.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } type ? (code.Declared(type) as INamedTypeSymbol)?.OriginalDefinition : null;
         var covered = new HashSet<SyntaxNode>();
         foreach (var node in member.DescendantNodesAndSelf(n => !covered.Contains(n) && (n == member || n is not MemberDeclarationSyntax)))
             if (code.Operation(node) is { } operation && covered.Add(node))
@@ -49,6 +51,14 @@ internal sealed class ImplicitCalls(CodeModel code)
 
         void Visit(IOperation operation)
         {
+            var used = operation switch
+            {
+                IMemberReferenceOperation { Member: { IsStatic: true } member } when member is not IFieldSymbol { IsConst: true } => member.ContainingType,
+                IInvocationOperation { TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary } called } => called.ContainingType,
+                IObjectCreationOperation { Type: INamedTypeSymbol made } => made,
+                _ => null
+            };
+            if (used is { StaticConstructors: [var start, ..] } && !SymbolEqualityComparer.Default.Equals(used.OriginalDefinition, inside)) Add(operation, Runs.First, start.OriginalDefinition);
             switch (operation)
             {
                 case IBinaryOperation b:
@@ -96,6 +106,7 @@ internal sealed class ImplicitCalls(CodeModel code)
                 case IInvocationOperation call: Asked(call, call.TargetMethod, call.Arguments.Select(a => a.Value.Type).Append(call.Instance?.Type)); break;
                 case IObjectCreationOperation { Constructor: { } made } o:
                     if (o.Syntax is not BaseObjectCreationExpressionSyntax) Add(o, Runs.Fill, made);
+                    for (var kind = made.ContainingType; kind != null && code.IsOwn(kind); kind = kind.BaseType) Add(o, Runs.Last, kind.GetMembers().OfType<IMethodSymbol>().FirstOrDefault(m => m.MethodKind == MethodKind.Destructor)?.OriginalDefinition);
                     Asked(o, made, o.Arguments.Select(a => a.Value.Type).Append(o.Type));
                     break;
                 case IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation or IDynamicMemberReferenceOperation or IFunctionPointerInvocationOperation or ITranslatedQueryOperation { Syntax: null }:

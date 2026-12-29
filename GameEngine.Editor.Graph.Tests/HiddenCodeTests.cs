@@ -39,6 +39,10 @@ public class HiddenCodeTests
             System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         }
         public sealed class Counter { private readonly int id = Next(); private static int Next() { Tally.Total += 14; return 1; } }
+        public sealed class Till(int coins) { public int Take() => coins--; }
+        public static class Setup { public static int Ready; static Setup() { Tally.Total += 16; } }
+        public static class Lines { public static int Ready = Next(); private static int Next() { Tally.Total += 17; return 1; } }
+        public sealed class Ghost { ~Ghost() { Tally.Total += 18; } }
         public class Base { public Base() { Tally.Total += 15; } }
         public sealed class Child : Base { }
         """;
@@ -84,6 +88,12 @@ public class HiddenCodeTests
     [TestCase("foreach (var x in shelf) score++;", "Total +13")]
     [TestCase("var c = new Counter();", "Total +14")]
     [TestCase("var c = new Child();", "Total +15")]
+    [TestCase("var till = new Till(3); score = till.Take();", "Coins -1")]
+    [TestCase("score = Setup.Ready;", "Total +16")]
+    [TestCase("score = Lines.Ready;", "The first use of lines also runs code that is not shown here")]
+    [TestCase("var g = new Ghost();", "Total +18")]
+    [TestCase("ref int r = ref score; r++;", "Score +1")]
+    [TestCase("Func<Action> maker = () => () => score = 100; maker()();", "Score = 100")]
     public void WhatRunsWithoutBeingWrittenIsShown(string body, string expected) => Assert.That(Deep(body).Split('\n').Select(l => l.Trim()), Has.Some.EqualTo(expected), Deep(body));
 
     [TestCase("Health = 0;", "Health = 0, through its own code")]
@@ -128,6 +138,18 @@ public class HiddenCodeTests
     [TestCase("(phase, go) = Both(); (Phase, bool) Both() => (Phase.Play, true);")]
     [TestCase("phase = (Phase)System.Environment.TickCount;")]
     public void AStageMovedOutOfSightPutsAWarningOnTheMap(string body) => Assert.That(Map(body).NotFollowed, Is.Not.Empty);
+
+    // A warning that is there on every map says nothing on any of them.
+    [TestCase("if (go) reset(new Probe());")]
+    [TestCase("var trial = new Rules { Step = Turn.Second }; go = trial.Fits();")]
+    [TestCase("go = new Rules().Fits();")]
+    public void ARestartOrATrialObjectIsNotAMissingMove(string body) => Assert.That(Turns(body).NotFollowed, Is.Empty);
+
+    [Test]
+    public void ANewKeeperOfTheStageIsAdmitted() => Assert.That(Turns("if (go) rules = new Rules();").NotFollowed, Is.Not.Empty);
+
+    private static StateMachine Turns(string body) => Sources.Update("if (rules.Step == Turn.First && go) rules.Step = Turn.Second;\n" + body, "private Rules rules = new(); private bool go; private readonly Action<Scene?> reset = _ => { };",
+        "public enum Turn { First, Second, Third } public sealed class Rules { public Turn Step { get; set; } public bool Fits() => Step == Turn.First; }").Machines.Single();
 
     [TestCase("switch (thing) { case { } at when wave == 2: score++; break; }", "if thing is something when wave is 2\n  Score +1")]
     [TestCase("if (thing is int and (< 0 or > 100)) score++;", "if thing is an int and (< 0 or > 100)\n  Score +1")]

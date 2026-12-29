@@ -123,6 +123,9 @@ public sealed class LogicPanel : UserControl
     // the host turns this on.
     public bool AllowRealSaves { get; set; }
 
+    // A host can show the graph alone, and add Play when it is ready to.
+    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = value; if (!value) StopPlaying(); } }
+
     // An editor that shows the code itself can turn the panel's own copy off.
     public bool ShowsSource { get; set; } = true;
 

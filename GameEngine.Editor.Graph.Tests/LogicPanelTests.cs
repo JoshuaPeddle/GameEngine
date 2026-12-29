@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Runtime;
@@ -223,6 +224,16 @@ public class LogicPanelTests
         Assert.That(panel.ShowLine(file, line), Is.True);
         Assert.That(panel.Canvas.State.SelectedRow?.Text, Is.EqualTo("Remove the food"));
         Assert.That(panel.ShowLine(file, 1), Is.False);
+    }
+
+    [AvaloniaTest]
+    public void AHostCanShowTheGraphWithoutPlay()
+    {
+        var (window, panel) = Open("ScenePong");
+        panel.ShowsPlay = false;
+
+        Assert.That(window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content), Does.Not.Contain("Play and trace"));
+        Assert.That(panel.Canvas.Graph!.Nodes, Is.Not.Empty);
     }
 
     [AvaloniaTest]

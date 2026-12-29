@@ -84,12 +84,12 @@ faint glow if it runs every frame, and shows its count: "×12" ran twelve times,
 run in this run, and "?" cannot be counted. A count covers every caller of that line. The current
 stage is outlined.
 
-## Three rules that keep it honest
+## Four rules that keep it honest
 
-An independent review of the first version found that it said untrue things about ordinary C#: it
-flattened an `if` and its `else` into one list, showed a base method where an override runs, and
-let code after a nested `return` look unconditional. A person trusts a picture, so a wrong one is
-worse than none. The reader was rebuilt on three rules:
+A person trusts a picture, so a wrong one is worse than none. Two independent reviews found the
+early versions wrong. The first found untrue statements: an `if` and its `else` flattened into one
+list, or a base method shown where an override runs. The second found silence: a property setter
+that did three things read as one. The reader now follows these rules:
 
 1. **Keep the shape of the code.** Every `if`, `else`, loop, `switch`, `try`, `catch` and `finally`
    stays where it is. If a statement can leave early at any depth, what follows gets "only if it
@@ -98,9 +98,16 @@ worse than none. The reader was rebuilt on three rules:
 2. **Show what is really called.** A virtual call shows the scene's own override. When several
    types could be meant, each is listed. Code handed to something else, such as `Task.Run`, is
    marked as running later.
-3. **Say so when unsure.** Only calls on a known list are put into words. Anything else appears
+3. **Show what runs without being written.** Setters, operators, conversions, `Dispose` at the end
+   of `using`, enumerators, text made from objects, static constructors and finalizers all run with
+   no call in the source. The compiler knows them, so the reader asks it for the list. Such a step
+   says "through its own code" and leads there. Code kept in a variable is followed to everything
+   the game ever puts in it.
+4. **Say so when unsure.** Only calls on a known list are put into words. Anything else appears
    as written, marked AS CODE. A stage set from a value that cannot be followed puts "This map
-   may be missing moves" beside the map. Bookkeeping is hidden but counted ("Not shown: 4 code details").
+   may be missing moves" beside the map. So does any place that writes the stage and was not met while following the
+   game. Whatever is left over at the end of an expression becomes "This also runs code that is not
+   shown". Bookkeeping is hidden but counted ("Not shown: 4 code details").
 
 Two facts about the engine matter here. A normal key binding runs every frame, so it reads "W,
 checked every frame" or "While W is down". A one-shot binding runs on press and again on release,
@@ -112,14 +119,20 @@ so it reads "A pressed", "A let go" or both, depending on what the handler tests
 - **Read back.** Random conditions and sums are written in C#, put into English, and the English is
   worked out again. Both must agree for every value tried. This caught wordings that lost
   their brackets and so changed meaning.
-- **A second count.** Every demo scene is played twice with the same input. One run is counted by the
-  tracer and the other by an unrelated text edit of the source. Every step's count must match.
-  Emberbrook alone compares about 1,400 steps.
+- **A second count.** Every demo scene is played with the same input by the tracer and by an
+  unrelated text edit of the source. Every step's count must match. Emberbrook alone compares about
+  1,400 steps.
+- **No silence.** In the same runs, the game reports every piece of its own code that ran and
+  changes something. Each must have a step on the graph.
+- **Same game.** Every demo scene, and 34 small pieces of awkward C#, also run without counters.
+  Everything in the game's memory is compared after every frame, delegates included.
 - **Nothing dropped.** Each change to a field or property, and each call that returns nothing, must
   belong to a step. The test finds them from syntax, without asking the reader.
 - **Half-typed code.** Scenes cut off at 40 points must still give a graph.
-- **Same game.** Traced Void Siege ends in the same state as untraced, and every phase change seen
-  in play is on its map.
+- **Stages.** Every phase change seen while Void Siege plays is on its map.
+
+The quick loop is `dotnet test GameEngine.Editor.Graph.Tests --filter TestCategory!=Thorough`, just
+under a minute. Without the filter, all tests take about two and a half minutes.
 
 ### Staying readable and stable
 
@@ -130,12 +143,29 @@ so it reads "A pressed", "A let go" or both, depending on what the handler tests
 - **Stable layout:** a flow is laid out from the shape of the code, with no solver and no
   randomness. A new step moves only what follows it, and a test holds that.
 
-### Playing never touches real saves
+### Playing
 
-Play compiles a copy of the game with counters added. File paths in the game's code are sent to a
-temporary folder, which is deleted afterwards; the game may read its own content but writes to a
-copy. A game that uses the network, other programs, native code or another store is not played,
-and the panel says why.
+**Play runs the game's own code with your permissions, like starting the game. It is not a sandbox
+for code you do not trust.** The panel says so when Play starts.
+
+- **A process of its own.** `GameEngine.Editor.Graph.Worker` runs the game and draws it into memory
+  shared with the panel. A crash, `Environment.Exit` or a loop that never ends costs that process
+  and one clear message. It is killed on Stop, after five seconds without an answer, and when the
+  editor goes away.
+- **Its own folders.** The game gets a temporary home, temporary folder and copy of its content,
+  all deleted afterwards. Before any of its code loads, the worker checks which folders the system
+  would really give it. If they are the player's own, it does not play. This has been checked on
+  macOS. .NET on Windows does not take these folders from the environment, so expect Play to refuse
+  there until that is solved.
+- **A clean environment.** Keys and tokens in the editor's environment are not passed on.
+- **What still gets out.** A game that writes to a full path, or uses the network, does that for real.
+- **Counting changes nothing.** The tracer may do two things: put a counting statement between the
+  game's statements, and pass a finished value through a method that hands back the same value. It
+  never replaces a delegate or an object. Every traced file is checked against the original, word by
+  word, and Play refuses if anything but counters was added.
+
+The worker is started and spoken to like `GameEngine.Editor.PlayWorker` in pull request 109: the same
+arguments, load context and line protocol. The two should become one once that is merged.
 
 ### Reading while you type
 
@@ -159,12 +189,12 @@ This is one agent's reading of the images. The real test is a person who has not
 - Vector and layout arithmetic is shortened, with an ellipsis, and not explained.
 - Shown as code, not in words: `goto`, bit operations, LINQ query syntax with effects, unusual
   loops, pointer code and any call the reader does not know.
-- Not shown at all: logic in data files such as JSON levels, user-defined operators and
-  conversions that change something, and effects inside other projects or packages the game uses.
+- Not shown at all: logic in data files such as JSON levels, effects inside other projects or
+  packages the game uses, and changes made by reflection or by loading saved data into an object.
 - Conditions on an overview card show the last two, and always who touched whom, with an ellipsis
   for the rest. The step view has them all.
-- "?" counts: calls behind a second `?.`, calls that return a reference or span, and code in one
-  helper that several keys share.
+- "?" counts: calls behind a second `?.`, calls that return a reference or span, code in one helper
+  that several keys share, and a method that is both a handler and called elsewhere.
 - Two stage moves that share one line of code cannot be told apart while tracing, so neither lights.
 - Some stages stay numbers ("Stage 2"), because the code uses integers for quests.
 - Phrases are English and tuned to this engine's API. The scene
@@ -188,16 +218,22 @@ detail and live highlights from the same code.
 
 ## Next step: a panel in the editor
 
-`LogicPanel` is a plain Avalonia `UserControl` with no window. The hookup in `GameEngine.Editor`:
+`LogicPanel` is a plain Avalonia `UserControl` with no window. The hookup in `GameEngine.Editor`
+comes in two steps.
 
-1. Reference `GameEngine.Editor.Graph`, and place a `LogicPanel` with `ShowsSource = false` in a tab
-   next to the code editor.
+**First, the graph alone:**
+
+1. Reference `GameEngine.Editor.Graph`, and place a `LogicPanel` with `ShowsSource = false` and
+   `ShowsPlay = false` in a tab next to the code editor.
 2. Expose the live `Compilation` from `SceneProjectCompiler`. On each recompile, call
    `panel.UpdateAsync(LogicProject.From(projectPath, compilation))`.
-3. On `SourcePicked`, select the file and line in the code editor. When the caret moves, call
-   `panel.ShowLine(file, line)`.
-4. Later: let the MCP server return `GraphPainter.ToBitmap` images and the step list, so an agent can
-   check that what it wrote reads the way it meant.
+3. When another scene is opened, call `panel.OpenSceneAsync(name)`. On `SourcePicked`, select the
+   line in the code editor. When the caret moves, call `panel.ShowLine(file, line)`.
+
+**Then Play:** set `ShowsPlay = true`, and ship the worker beside the editor.
+
+Later, the MCP server can return `GraphPainter.ToBitmap` images and the step list, so an agent can
+check that what it wrote reads the way it meant.
 
 ## Effort for a full version
 
@@ -206,7 +242,7 @@ another hour. On that basis:
 
 | Piece | Size |
 |---|---|
-| Editor panel, steps 1 to 3 above | Under a session |
+| Editor panel, graph alone | Under a session |
 | Compare two versions: colour steps an agent added, changed or removed | One session |
 | Search, "what changes this value?", keyboard navigation | One session |
 | Recognise new Core helpers, levels and more collision styles | One session, then small updates |

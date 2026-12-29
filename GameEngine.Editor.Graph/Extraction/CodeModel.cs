@@ -57,6 +57,15 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
         return contract == null ? [] : Implementations(contract, named);
     }
 
+    // What runs once, the first time a type is used: its static fields' values and its static constructor.
+    public IEnumerable<SyntaxNode> FirstUse(INamedTypeSymbol type) => type.OriginalDefinition.DeclaringSyntaxReferences.Select(r => r.GetSyntax(Cancel)).OfType<TypeDeclarationSyntax>().SelectMany(t => t.Members).SelectMany(m => m switch
+    {
+        BaseFieldDeclarationSyntax f when f.Modifiers.Any(SyntaxKind.StaticKeyword) => f.Declaration.Variables.Select(v => (SyntaxNode?)v.Initializer?.Value),
+        PropertyDeclarationSyntax p when p.Modifiers.Any(SyntaxKind.StaticKeyword) => [p.Initializer?.Value],
+        ConstructorDeclarationSyntax c when c.Modifiers.Any(SyntaxKind.StaticKeyword) => [(SyntaxNode?)c.Body ?? c.ExpressionBody?.Expression],
+        _ => []
+    }).OfType<SyntaxNode>();
+
     // Everything that making an object runs: the values its fields start with, the constructor
     // it hands over to, and its own body.
     public sealed record Making(IReadOnlyList<ExpressionSyntax> Fields, ArgumentListSyntax? Passed, IMethodSymbol? Above, SyntaxNode? Body);

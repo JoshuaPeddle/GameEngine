@@ -538,6 +538,8 @@ public sealed partial class SceneLogicExtractor
             MethodKind.PropertySet => "When " + Words.Lower(method.AssociatedSymbol!.Name) + " changes",
             MethodKind.PropertyGet => "Work out " + Words.Lower(method.AssociatedSymbol!.Name),
             MethodKind.Constructor => "Make " + Words.A(Words.Lower(method.ContainingType.Name)),
+            MethodKind.StaticConstructor => "First use of " + Words.Lower(method.ContainingType.Name),
+            MethodKind.Destructor => "When " + Words.A(Words.Lower(method.ContainingType.Name)) + " is thrown away",
             MethodKind.UserDefinedOperator => $"{Words.Title(method.ContainingType.Name)}: {Words.Lower(method.Name.Replace("op_", ""))}",
             MethodKind.Conversion => $"Turn {string.Join(", ", method.Parameters.Select(p => TypeWords(p.Type)))} into {Words.A(TypeWords(method.ReturnType))}",
             MethodKind.EventAdd or MethodKind.EventRemove => (method.MethodKind == MethodKind.EventAdd ? "Start" : "Stop") + " listening to " + Words.Lower(method.AssociatedSymbol!.Name),

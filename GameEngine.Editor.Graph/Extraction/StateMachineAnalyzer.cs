@@ -175,6 +175,17 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         }
     }
 
+    // An object made only to be asked something never becomes the game's own.
+    private bool StaysHere(ExpressionSyntax made)
+    {
+        SyntaxNode at = made;
+        while (at.Parent is ParenthesizedExpressionSyntax) at = at.Parent;
+        if (at.Parent is MemberAccessExpressionSyntax asked && asked.Expression == at) return true;
+        return at.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax held } && code.Declared(held) is ILocalSymbol local
+            && held.FirstAncestorOrSelf<MemberDeclarationSyntax>()!.DescendantNodes().OfType<IdentifierNameSyntax>().Where(id => id.Identifier.Text == local.Name && SymbolEqualityComparer.Default.Equals(code.Symbol(id), local))
+                .All(id => id.Parent is MemberAccessExpressionSyntax m && m.Expression == id);
+    }
+
     // Everywhere in a body that puts something in the stage variable, or lets other code do so.
     private IEnumerable<SyntaxNode> Writes(SyntaxNode body) => body.DescendantNodesAndSelf().Where(node => node switch
     {
@@ -465,6 +476,8 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             case ConditionalAccessExpressionSyntax c:
                 states = Effects(c.Expression, states, scope);
                 return states | Effects(c.WhenNotNull, states, scope);
+            // Braces after `new` fill in the new object, not the one the game is using.
+            case AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax } a when IsTarget(a.Left): met.Add(a); return Effects(a.Right, states, scope);
             case AssignmentExpressionSyntax a when IsTarget(a.Left): return Set(a, states, scope);
             case RefExpressionSyntax taken when IsTarget(taken.Expression): return Lost(taken);
             case PrefixUnaryExpressionSyntax { OperatorToken.Text: "&" } taken when IsTarget(taken.Operand): return Lost(taken);
@@ -477,6 +490,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             case InvocationExpressionSyntax call: return Call(call, states, scope);
         }
         foreach (var part in SceneLogicExtractor.Parts(expression)) states = Effects(part, states, scope);
+        if (expression is BaseObjectCreationExpressionSyntax { Initializer: { } braces }) met.UnionWith(Writes(braces).Where(w => w.Parent == braces));
         if (expression is AssignmentExpressionSyntax { Left: var target } set)
             states = Any(effects.Setters(target, scope.Self), states, setter => set.IsKind(SyntaxKind.SimpleAssignmentExpression) && target is not TupleExpressionSyntax && code.IsSettled(setter.Parameters[^1])
                 ? Binding.None.For(scope.Self) with { Arguments = Binding.None.Arguments.SetItem(setter.Parameters[^1], new BoundArgument(set.Right, scope)) } : Binding.None.For(scope.Self));
@@ -486,8 +500,9 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         if (expression is BaseObjectCreationExpressionSyntax made && code.Symbol(made) is IMethodSymbol built && code.IsOwn(built))
         {
             if (Touches(built)) { states = Enter(built, states, Binding.None); }
-            // A new keeper of the stage starts it over, whatever it was before.
-            if (recording && SymbolEqualityComparer.Default.Equals(built.ContainingType.OriginalDefinition, variable.Symbol.ContainingType.OriginalDefinition)) return Lost(made);
+            // A new keeper of the stage starts it over, whatever it was before. A new scene does too,
+            // but that is a restart, which the graph shows as one.
+            if (recording && !CodeModel.Is(built.ContainingType, "Scene") && !StaysHere(made) && SymbolEqualityComparer.Default.Equals(built.ContainingType.OriginalDefinition, variable.Symbol.ContainingType.OriginalDefinition)) return Lost(made);
         }
         return states;
 

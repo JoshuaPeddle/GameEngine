@@ -48,8 +48,15 @@ public sealed partial class SceneLogicExtractor
             string What(SyntaxNode at) => Words.Clip(at is ExpressionSyntax e ? text.Describe(e, scope) : Flat(at), 80);
             int site = node is ExpressionSyntax ? sites.Get(node, Place.Value, scope) : -1;
             if (call.Method == null) { steps.Add(new ActionStep(StepKind.Call, "This runs code that is not shown, chosen while the game runs: " + Words.Clip(Flat(node), 80), Span(node), site)); continue; }
+            if (call.Kind == Runs.First && CodeModel.BodyOf(call.Method) == null)
+            {
+                steps.Add(new ActionStep(StepKind.Call, $"The first use of {Words.Lower(call.Method.ContainingType.Name)} also runs code that is not shown here", Span(node), site));
+                continue;
+            }
             string words = call.Kind switch
             {
+                Runs.First => $"The first use of {Words.Lower(call.Method.ContainingType.Name)} also runs this",
+                Runs.Last => $"Some time after {Words.A(Words.Lower(call.Method.ContainingType.Name))} is no longer used",
                 Runs.Operator => "Work out " + node switch
                 {
                     AssignmentExpressionSyntax a => $"{What(a.Left)} {a.OperatorToken.Text.TrimEnd('=')} {What(a.Right)}",
@@ -68,7 +75,7 @@ public sealed partial class SceneLogicExtractor
                 Runs.Split => $"Take {(node is AssignmentExpressionSyntax a ? What(a.Right) : What(node))} apart",
                 _ => $"This may also run {Words.Lower(call.Method.ContainingType.Name)} {Words.Lower(call.Method.Name)}"
             };
-            steps.Add(new ActionStep(StepKind.Call, Words.Sentence(words + (call.Kind == Runs.Library ? "" : OwnCode)), Span(node), site, MethodNode(call.Method, null)));
+            steps.Add(new ActionStep(StepKind.Call, Words.Sentence(words + (call.Kind is Runs.Library or Runs.First or Runs.Last ? "" : OwnCode)), Span(node), site, MethodNode(call.Method, null)));
         }
     }
 
@@ -634,6 +641,7 @@ public sealed partial class SceneLogicExtractor
     {
         foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
         var target = DelegateSources.Called(call);
+        if (CodeModel.Strip(target) is InvocationExpressionSyntax or ElementAccessExpressionSyntax) Evaluate(target, null, Place.Value, scope, steps);
         if (CodeModel.ChangesScene(code.Type(target))) { GoToScene(call, node, site(), steps); return; }
         var (argument2, symbol) = code.Resolve(target, scope);
         if (argument2.Expression is AnonymousFunctionExpressionSyntax lambda) steps.AddRange(Block(lambda.Body, argument2.Scope.With(scope)).Steps);
