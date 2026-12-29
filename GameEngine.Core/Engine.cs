@@ -599,7 +599,7 @@ namespace GameEngine.Core
 
             stats?.Enter("Entity updates", ScriptScopeKind.EngineWork);
             EntityManager.Update();
-            stats?.EndFrame(realSeconds, currentScene?.GetType().Name);
+            stats?.EndFrame(realSeconds, currentScene?.GetType());
 
             // Snapshot all renderable state. The UI thread reads only from this snapshot,
             // avoiding cross-thread mutation.

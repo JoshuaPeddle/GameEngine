@@ -217,7 +217,7 @@ public static class ScriptingBenchmark
         return bullet;
     }
 
-    private sealed class BodiesScene(int spawnsPerFrame) : Scene
+    internal sealed class BodiesScene(int spawnsPerFrame) : Scene
     {
         private readonly Queue<Entity> bullets = [];
 

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics;
 
 namespace GameEngine.Core;
 
@@ -8,6 +9,7 @@ internal sealed class WatchedEntities(ScriptStats stats, List<Entity> entities, 
 {
     private int indexedReads;
     private int indexedFrame;
+    private long indexingBegan;
 
     public bool Matches(List<Entity> otherEntities, string otherCaller, int otherLine) =>
         line == otherLine && entities == otherEntities && caller == otherCaller;
@@ -22,8 +24,9 @@ internal sealed class WatchedEntities(ScriptStats stats, List<Entity> entities, 
         {
             var entity = entities[index];
             if (indexedFrame != stats.FrameNumber) (indexedFrame, indexedReads) = (stats.FrameNumber, 0);
+            if (indexedReads == 0) indexingBegan = Stopwatch.GetTimestamp();
             if (++indexedReads < entities.Count) return entity;
-            stats.Walked(caller, line, indexedReads);
+            stats.Walked(caller, line, indexedReads, indexingBegan);
             indexedReads = 0;
             return entity;
         }
@@ -32,6 +35,7 @@ internal sealed class WatchedEntities(ScriptStats stats, List<Entity> entities, 
 
     public IEnumerator<Entity> GetEnumerator()
     {
+        long began = Stopwatch.GetTimestamp();
         long visited = 0;
         try
         {
@@ -41,7 +45,7 @@ internal sealed class WatchedEntities(ScriptStats stats, List<Entity> entities, 
                 yield return entity;
             }
         }
-        finally { stats.Walked(caller, line, visited); }
+        finally { stats.Walked(caller, line, visited, began); }
     }
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -50,14 +54,17 @@ internal sealed class WatchedEntities(ScriptStats stats, List<Entity> entities, 
 
     public int IndexOf(Entity item)
     {
-        stats.Walked(caller, line, entities.Count);
-        return entities.IndexOf(item);
+        long began = Stopwatch.GetTimestamp();
+        int index = entities.IndexOf(item);
+        stats.Walked(caller, line, entities.Count, began);
+        return index;
     }
 
     public void CopyTo(Entity[] array, int arrayIndex)
     {
-        stats.Walked(caller, line, entities.Count);
+        long began = Stopwatch.GetTimestamp();
         entities.CopyTo(array, arrayIndex);
+        stats.Walked(caller, line, entities.Count, began);
     }
 
     public void Add(Entity item) => throw new NotSupportedException();

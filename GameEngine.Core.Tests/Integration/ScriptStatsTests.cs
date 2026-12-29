@@ -495,6 +495,12 @@ public class ScriptStatsTests
         Assert.That(stats.CreateReport().Frames, Is.EqualTo(3));
     }
 
+    private static readonly ScriptCounts EveryCount = new()
+    {
+        EntityScans = 1, EntitiesVisited = 1, QueryRebuilds = 1, ComponentLookups = 1, EntitiesCreated = 1, ComponentChanges = 1,
+        AssetDecodes = 1, FileReads = 1, CollisionPairs = 1, Contacts = 1, AllocatedBytes = 1
+    };
+
     [Test]
     public void ReportsSurviveJsonAndKeepTheirDocumentedShape()
     {
@@ -507,9 +513,10 @@ public class ScriptStatsTests
             Assert.That(ScriptReport.FromJson(json).ToJson(), Is.EqualTo(json));
             Assert.That(ScriptReport.FromJson(report.ToJson(indented: true)).ToJson(), Is.EqualTo(json));
             Assert.That(Names(document.RootElement), Is.EqualTo(
-                "version scene frames slowFrames budgetSeconds averageSeconds worstSeconds peakCounts culprits worstFrames scopes operations"));
-            Assert.That(Names(document.RootElement.GetProperty("peakCounts")), Is.EqualTo(
-                "entityScans entitiesVisited queryRebuilds componentLookups entitiesCreated componentChanges assetDecodes "
+                "version scene debugBuild frames slowFrames budgetSeconds averageSeconds worstSeconds peakCounts culprits worstFrames scopes operations"));
+            Assert.That(Names(document.RootElement.GetProperty("peakCounts")), Does.StartWith("entityScans entitiesVisited"));
+            Assert.That(Names(JsonDocument.Parse(JsonSerializer.Serialize(EveryCount, ScriptReportJson.Default.ScriptCounts)).RootElement),
+                Is.EqualTo("entityScans entitiesVisited queryRebuilds componentLookups entitiesCreated componentChanges assetDecodes "
                 + "fileReads collisionPairs contacts allocatedBytes"));
             Assert.That(Names(document.RootElement.GetProperty("culprits")[0]), Is.EqualTo(
                 "kind scope method line operation seconds share message fix"));

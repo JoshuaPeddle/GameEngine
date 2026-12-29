@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using static GameEngine.Core.ScriptReportText;
 
 namespace GameEngine.Core;
@@ -9,14 +11,14 @@ public sealed partial class ScriptStats
 
     // The least each of these can cost on a fast machine. A fix is offered only when even that
     // much accounts for a good part of the time, so a guess is never presented as a cause.
-    private const double SecondsPerVisit = 1e-9;
     private const double SecondsPerLookup = 2e-9;
     private const double SecondsPerCreation = 150e-9;
-    private const double ShareThatExplains = 0.25;
+    private const double ShareThatExplains = 0.15;
 
     private ScriptReport BuildReport() => new()
     {
-        Scene = scene,
+        Scene = scene?.Name,
+        DebugBuild = scene?.Assembly.GetCustomAttribute<DebuggableAttribute>()?.IsJITOptimizerDisabled ?? false,
         Frames = frames,
         SlowFrames = slowFrames,
         BudgetSeconds = Round(BudgetSeconds),
@@ -25,7 +27,7 @@ public sealed partial class ScriptStats
         PeakCounts = CountsOf(peak.Totals),
         Culprits = RankCulprits(slow, slowFrames),
         WorstFrames = [.. worst.OrderByDescending(candidate => candidate.WorkTicks).Select(BuildFrame)],
-        Scopes = DescribeScopes(total, frames, peak),
+        Scopes = DescribeScopes(total, frames, peak, hideSmall: false),
         Operations = DescribeOperations()
     };
 
@@ -38,17 +40,17 @@ public sealed partial class ScriptStats
         CompilationSeconds = Seconds(recorded.Totals[(int)Metric.CompileTicks]),
         Counts = CountsOf(recorded.Totals),
         Culprits = RankCulprits(recorded, 1),
-        Scopes = DescribeScopes(recorded, 1, recorded)
+        Scopes = DescribeScopes(recorded, 1, recorded, hideSmall: true)
     };
 
-    private List<ScriptScope> DescribeScopes(Recording recorded, int frameCount, Recording largest)
+    private List<ScriptScope> DescribeScopes(Recording recorded, int frameCount, Recording largest, bool hideSmall)
     {
         var described = new List<ScriptScope>();
         for (int i = 0; i < scopes.Count; i++)
         {
             var values = recorded.Scope(i);
             long ticks = values[(int)Metric.Ticks];
-            if (values[(int)Metric.Calls] == 0 || (scopes[i].Parent >= 0 && ticks * 100 < recorded.WorkTicks)) continue;
+            if (values[(int)Metric.Calls] == 0 || ((hideSmall || scopes[i].Parent >= 0) && ticks * 100 < recorded.WorkTicks)) continue;
             described.Add(new ScriptScope
             {
                 Name = PathOf(i),
@@ -198,12 +200,14 @@ public sealed partial class ScriptStats
                 if (widest < 0 || recorded.Operation(i)[(int)Cost.Visited] > recorded.Operation(widest)[(int)Cost.Visited]) widest = i;
             }
 
-            if (widest >= 0 && Explains(recorded.Operation(widest)[(int)Cost.Visited] * SecondsPerVisit))
+            if (widest >= 0 && PerFrame(recorded.Operation(widest)[(int)Cost.Count]) > 1
+                && Explains(recorded.Operation(widest)[(int)Cost.LoopTicks] * SecondsPerTick))
             {
                 var used = recorded.Operation(widest);
                 return ($"{message} In it, {WhereIs(operations[widest])} walked every entity "
                     + $"{Count(PerFrame(used[(int)Cost.Count]), "time")} a frame, visiting "
-                    + $"{Count(PerFrame(used[(int)Cost.Visited]), "entity", "entities")}.",
+                    + $"{Count(PerFrame(used[(int)Cost.Visited]), "entity", "entities")}. Those loops, with what they did for each entity, took "
+                    + $"{Milliseconds(Seconds(used[(int)Cost.LoopTicks], frameCount))}.",
                     "Walk the entities once, outside the loop, or ask only for the ones you need with "
                     + "GetEntitiesWithComponents<T1, T2>() or GetEntitiesWithTag(tag), which are cached.",
                     operations[widest]);

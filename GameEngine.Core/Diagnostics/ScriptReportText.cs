@@ -13,6 +13,7 @@ internal static class ScriptReportText
             .Append(" over the ").Append(Milliseconds(report.BudgetSeconds)).Append(" budget. Average ")
             .Append(Milliseconds(report.AverageSeconds)).Append(", worst ")
             .Append(Milliseconds(report.WorstSeconds)).AppendLine(".");
+        if (report.DebugBuild) text.AppendLine("This is a Debug build, so a release takes much less time. The counts are the same.");
         Culprits(text, report.Culprits);
         if (report.WorstFrames is [var worst, ..])
             text.Append("Worst frame: number ").Append(Number(worst.Number)).Append(", ")

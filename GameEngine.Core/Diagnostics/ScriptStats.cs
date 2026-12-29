@@ -78,7 +78,7 @@ public sealed partial class ScriptStats
     private long worstTicks;
     private double simulatedSeconds;
     private double nextNotice;
-    private string? scene;
+    private Type? scene;
 
     internal ScriptStats(Engine engine, object frameLock, ScriptStatsOptions options)
     {
@@ -232,7 +232,8 @@ public sealed partial class ScriptStats
         public void Dispose() => stats?.End(began, ScriptOperation.FileRead, detail: null, count: 0);
     }
 
-    internal void Walked(string caller, int line, long visited)
+    // The loop's time includes its body, so it is kept as evidence and never taken off the scope.
+    internal void Walked(string caller, int line, long visited, long began)
     {
         if (attached != this || CurrentScope < 0) return;
         int index = FindOperation(CurrentScope, ScriptOperation.EntityWalk, caller, line);
@@ -240,6 +241,7 @@ public sealed partial class ScriptStats
         var values = frame.Operation(index);
         values[(int)Cost.Count]++;
         values[(int)Cost.Visited] += visited;
+        values[(int)Cost.LoopTicks] += Stopwatch.GetTimestamp() - began;
     }
 
     internal void Collided(ReadOnlySpan<(Entity Entity, CBoundingBox Box, CTransform Transform)> colliders, long pairs, int contacts)
@@ -275,11 +277,11 @@ public sealed partial class ScriptStats
 
     internal int FrameNumber => frames;
 
-    internal void EndFrame(double deltaSeconds, string? sceneName)
+    internal void EndFrame(double deltaSeconds, Type? sceneType)
     {
         while (depth > 0) Exit();
         Detach();
-        scene = sceneName;
+        scene = sceneType;
         simulatedSeconds += deltaSeconds;
         frame.Summarize(scopes, operations);
         frame.Number = ++frames;

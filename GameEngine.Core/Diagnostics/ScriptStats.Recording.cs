@@ -30,6 +30,7 @@ internal enum Cost
     Bytes,
     Visited,
     Misses,
+    LoopTicks,
     Length
 }
 

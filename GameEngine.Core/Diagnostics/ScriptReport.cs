@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -53,25 +54,28 @@ public enum ScriptCulpritKind
     GarbageCollection
 }
 
-/// <summary>What game code asked of the engine. Exact and repeatable, unlike times.</summary>
+/// <summary>
+/// What game code asked of the engine. Exact and repeatable, unlike times. JSON leaves out a count
+/// of zero.
+/// </summary>
 public sealed record ScriptCounts
 {
     /// <summary>Tag searches the cache could not answer, plus walks over every entity.</summary>
-    public long EntityScans { get; init; }
-    public long EntitiesVisited { get; init; }
-    public long QueryRebuilds { get; init; }
-    public long ComponentLookups { get; init; }
-    public long EntitiesCreated { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long EntityScans { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long EntitiesVisited { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long QueryRebuilds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long ComponentLookups { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long EntitiesCreated { get; init; }
 
     /// <summary>Components added to, replaced on or removed from entities already in the world.</summary>
-    public long ComponentChanges { get; init; }
-    public long AssetDecodes { get; init; }
-    public long FileReads { get; init; }
-    public long CollisionPairs { get; init; }
-    public long Contacts { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long ComponentChanges { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long AssetDecodes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long FileReads { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long CollisionPairs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long Contacts { get; init; }
 
     /// <summary>Close to repeatable, but .NET may allocate less once it has optimised a method.</summary>
-    public long AllocatedBytes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public long AllocatedBytes { get; init; }
 }
 
 /// <summary>One of the things slow frames spent their time on.</summary>
@@ -164,6 +168,9 @@ public sealed record ScriptReport
 
     public int Version { get; init; } = CurrentVersion;
     public string? Scene { get; init; }
+
+    /// <summary>The scene was compiled without optimisation, so its times are far above a release's.</summary>
+    public bool DebugBuild { get; init; }
     public required int Frames { get; init; }
     public required int SlowFrames { get; init; }
     public required double BudgetSeconds { get; init; }
@@ -184,7 +191,7 @@ public sealed record ScriptReport
     public string ToText() => ScriptReportText.Write(this);
 
     public string ToJson(bool indented = false) => JsonSerializer.Serialize(this,
-        indented ? ScriptReportJson.Indented.ScriptReport : ScriptReportJson.Default.ScriptReport);
+        indented ? ScriptReportJson.Indented.ScriptReport : ScriptReportJson.Compact.ScriptReport);
 
     public static ScriptReport FromJson(string json) =>
         JsonSerializer.Deserialize(json, ScriptReportJson.Default.ScriptReport)
@@ -198,8 +205,16 @@ public sealed record ScriptReport
 [JsonSerializable(typeof(ScriptFrame))]
 public partial class ScriptReportJson : JsonSerializerContext
 {
+    private static ScriptReportJson? compact;
     private static ScriptReportJson? indented;
 
-    internal static ScriptReportJson Indented =>
-        indented ??= new ScriptReportJson(new JsonSerializerOptions(Default.GeneratedSerializerOptions!) { WriteIndented = true });
+    internal static ScriptReportJson Compact => compact ??= Readable(indent: false);
+    internal static ScriptReportJson Indented => indented ??= Readable(indent: true);
+
+    // The default encoder writes every quote in a message as \u0027.
+    private static ScriptReportJson Readable(bool indent) => new(new JsonSerializerOptions(Default.GeneratedSerializerOptions!)
+    {
+        WriteIndented = indent,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    });
 }
