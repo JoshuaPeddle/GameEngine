@@ -103,6 +103,19 @@ public class ReleaseTests
             return;
         }
 
+        if (OperatingSystem.IsMacOS())
+        {
+            using var unpacked = new TemporaryFolder();
+            Run("ditto", "-x", "-k", package, unpacked.Path);
+            var app = Path.Combine(unpacked.Path, "Ship & Go.app");
+            Assert.Multiple(() =>
+            {
+                Assert.That(Run("codesign", "--verify", "--deep", "--strict", app), Is.Zero, "the signature survives packing");
+                Assert.That(File.Exists(Path.Combine(app, "Contents", "MacOS", "levels", "level1.json")), Is.True);
+            });
+            return;
+        }
+
         var entries = new Dictionary<string, UnixFileMode>();
         await using var file = File.OpenRead(package);
         await using var plain = new GZipStream(file, CompressionMode.Decompress);
@@ -117,6 +130,13 @@ public class ReleaseTests
             Assert.That(entries.Keys, Has.Some.EndsWith("levels/level1.json").And.Some.EndsWith("assets/images/player.png"));
             Assert.That(entries.Keys, Has.None.EndsWith(".pdb"));
         });
+    }
+
+    private static int Run(string program, params string[] arguments)
+    {
+        using var process = System.Diagnostics.Process.Start(program, arguments);
+        process.WaitForExit();
+        return process.ExitCode;
     }
 
     [Test]
