@@ -1,0 +1,123 @@
+using GameEngine.Editor.Operations.Building;
+using GameEngine.Editor.Operations.Projects;
+
+namespace GameEngine.Editor.Operations.Packaging;
+
+public enum FindingKind
+{
+    /// <summary>A store, or the build, would refuse the game.</summary>
+    Blocker,
+
+    /// <summary>It would ship, but not the way anyone wants it to.</summary>
+    Warning,
+
+    /// <summary>Only a person can do or decide it.</summary>
+    Person
+}
+
+public sealed record ReleaseFinding(FindingKind Kind, string Problem, string Fix, GamePlatform? Platform = null);
+
+public static class ReleaseCheck
+{
+    public static async Task<IReadOnlyList<ReleaseFinding>> RunAsync(
+        OpenProject project, IReadOnlyList<GamePlatform> platforms, CancellationToken cancellation)
+    {
+        var findings = new List<ReleaseFinding>();
+        findings.AddRange(ContentCheck.Run(project).Select(problem =>
+            new ReleaseFinding(FindingKind.Blocker, $"{problem.File}: {problem.Message}", "Correct the file.")));
+
+        var settings = new ProjectSettings(project);
+        var mobile = platforms.Any(platform => platform is GamePlatform.Android or GamePlatform.Ios);
+
+        if (mobile)
+        {
+            if (settings.Read().ApplicationId?.StartsWith(ProjectSettings.PlaceholderPrefix, StringComparison.Ordinal) != false)
+                findings.Add(new ReleaseFinding(FindingKind.Blocker, "The store identifier is still a placeholder.",
+                    "Set applicationId with project_configure. It cannot change after the first release."));
+
+            findings.AddRange(settings.Disagreements().Select(problem =>
+                new ReleaseFinding(FindingKind.Blocker, problem, "Set the value again with project_configure, which writes it everywhere.")));
+        }
+
+        if (!AppIcon.IsSet(project))
+            findings.Add(new ReleaseFinding(mobile ? FindingKind.Blocker : FindingKind.Warning, "The game still has the template's icon.",
+                "Give project_configure an icon: a square picture in the project, 1024 pixels if possible."));
+
+        AddSoundFindings(project, platforms, findings);
+
+        foreach (var platform in platforms)
+        {
+            if (!project.Game.Heads.ContainsKey(platform))
+            {
+                findings.Add(new ReleaseFinding(FindingKind.Blocker, $"This project has no {platform} version.", "New projects have all four.", platform));
+                continue;
+            }
+
+            findings.AddRange((await MissingToolsAsync(platform, cancellation)).Select(check =>
+                new ReleaseFinding(FindingKind.Blocker, $"This machine cannot build it: {check.Name}: {check.Detail}", check.Fix ?? "See doctor.", platform)));
+        }
+
+        if (platforms.Contains(GamePlatform.Desktop))
+            findings.Add(new ReleaseFinding(FindingKind.Warning,
+                "The desktop window shows the engine's title and icon, which a game cannot change yet.", "None in the project.", GamePlatform.Desktop));
+
+        AddPersonalSteps(platforms, findings);
+        return [.. findings.OrderBy(finding => finding.Kind)];
+    }
+
+    public static async Task<IReadOnlyList<DoctorCheck>> MissingToolsAsync(GamePlatform platform, CancellationToken cancellation)
+    {
+        string[] needed = platform switch
+        {
+            GamePlatform.Android => ["workload-android", "java", "android-sdk"],
+            GamePlatform.Ios => ["workload-ios", "xcode"],
+            _ => []
+        };
+
+        return needed.Length == 0
+            ? []
+            : [.. (await Doctor.ToolsAsync(cancellation)).Where(check => needed.Contains(check.Name) && !check.Ok)];
+    }
+
+    private static void AddSoundFindings(OpenProject project, IReadOnlyList<GamePlatform> platforms, List<ReleaseFinding> findings)
+    {
+        try
+        {
+            if (ContentCheck.ReadManifest(project)?.Sounds.Count is null or 0)
+                return;
+        }
+        catch (OperationException)
+        {
+            return;
+        }
+
+        var silent = platforms.Where(platform => project.Game.Heads.TryGetValue(platform, out var head)
+            && !project.Files.Files(Path.GetDirectoryName(head)!)
+                .Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && File.ReadAllText(file).Contains("AudioBackends.Factory"))).ToArray();
+
+        findings.AddRange(silent.Select(platform => new ReleaseFinding(FindingKind.Warning,
+            "The game has sounds, but this version registers no audio backend, so it is silent.",
+            "Set AudioBackends.Factory in its startup code. On desktop, GameEngine.Audio.Sdl provides one.", platform)));
+    }
+
+    private static void AddPersonalSteps(IReadOnlyList<GamePlatform> platforms, List<ReleaseFinding> findings)
+    {
+        if (platforms.Contains(GamePlatform.Android))
+        {
+            findings.Add(new ReleaseFinding(FindingKind.Person, "Google Play needs a developer account, an app record and an upload key.",
+                "Create them in the Play Console. release_build signs with a key named by environment variables.", GamePlatform.Android));
+        }
+
+        if (platforms.Contains(GamePlatform.Ios))
+        {
+            findings.Add(new ReleaseFinding(FindingKind.Person, "The App Store needs a developer membership, an app record, a distribution certificate and a provisioning profile.",
+                "Create them at developer.apple.com and App Store Connect. release_build signs with the names of the certificate and profile.", GamePlatform.Ios));
+        }
+
+        if (platforms.Any(platform => platform is GamePlatform.Android or GamePlatform.Ios))
+        {
+            findings.Add(new ReleaseFinding(FindingKind.Person, "Both stores ask for a privacy policy address, an age rating and answers about collected data.",
+                "Decide them with the owner of the game. A game made here collects nothing unless code was added that does."));
+        }
+    }
+}

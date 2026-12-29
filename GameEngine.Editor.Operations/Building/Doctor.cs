@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using GameEngine.Editor.Operations.Workspace;
 using SkiaSharp;
 
@@ -42,7 +44,7 @@ public static class Doctor
             Java(),
             AndroidSdk(),
             Workload(workloads, "ios", "iOS packages", required: true),
-            await XcodeAsync(cancellation)
+            await XcodeAsync(workloads, cancellation)
         ];
     }
 
@@ -213,7 +215,21 @@ public static class Doctor
             platforms.Length > 0 ? null : "Install a platform with 'sdkmanager \"platforms;android-36\"'.");
     }
 
-    private static async Task<DoctorCheck> XcodeAsync(CancellationToken cancellation)
+    private static string? RequiredXcode(string workloads)
+    {
+        var version = Regex.Match(workloads, @"^ios\s+([\d.]+)", RegexOptions.Multiline).Groups[1].Value;
+        var packs = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", "packs"));
+        if (version.Length == 0 || !Directory.Exists(packs))
+            return null;
+
+        var facts = Directory.EnumerateDirectories(packs, "Microsoft.iOS.Sdk.net10.0_*")
+            .Select(pack => Path.Combine(pack, version, "Versions.plist")).FirstOrDefault(File.Exists);
+        return facts != null && Regex.Match(File.ReadAllText(facts), @"RecommendedXcodeVersion</key>\s*<string>(\d+\.\d+)") is { Success: true } match
+            ? match.Groups[1].Value
+            : null;
+    }
+
+    private static async Task<DoctorCheck> XcodeAsync(string workloads, CancellationToken cancellation)
     {
         const string use = "iOS packages";
         if (!OperatingSystem.IsMacOS())
@@ -222,9 +238,15 @@ public static class Doctor
         try
         {
             var outcome = await ProcessRunner.RunAsync("xcodebuild", ["-version"], Path.GetTempPath(), Quick, cancellation);
-            return outcome.ExitCode == 0
-                ? new DoctorCheck("xcode", true, outcome.Output.FirstOrDefault() ?? "Found.", use)
-                : new DoctorCheck("xcode", false, "Only the command line tools are installed.", use, "Install Xcode from the App Store and open it once.");
+            if (outcome.ExitCode != 0)
+                return new DoctorCheck("xcode", false, "Only the command line tools are installed.", use, "Install Xcode from the App Store and open it once.");
+
+            // The iOS workload refuses any other version than the one it was made for.
+            var installed = Regex.Match(outcome.Tail(5), @"Xcode (\d+\.\d+)").Groups[1].Value;
+            return RequiredXcode(workloads) is { } required && required != installed
+                ? new DoctorCheck("xcode", false, $"Xcode {installed} is installed, but the .NET iOS workload needs Xcode {required}.", use,
+                    $"Install Xcode {required} beside this one and point DEVELOPER_DIR at it, or run 'dotnet workload update' once a workload for Xcode {installed} is out.")
+                : new DoctorCheck("xcode", true, $"Xcode {installed}.", use);
         }
         catch (OperationException)
         {

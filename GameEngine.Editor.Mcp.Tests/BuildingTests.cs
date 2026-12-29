@@ -20,6 +20,7 @@ public class BuildingTests
             $"{root}/src/Game/Scene.cs(18,21): error CS0103: The name 'y (z)' does not exist: really [{root}/src/Game/Game.csproj]",
             $"{root}/src/Game/Game.csproj : error NU1101: Unable to find package Foo.",
             "MSBUILD : error MSB1009: Project file does not exist.",
+            $"/usr/share/dotnet/packs/Some.targets(25,3): error : This version requires Xcode 26.6. [{root}/src/Game/Game.csproj]",
             "  Game -> /somewhere/Game.dll",
             "Build error log: nothing"
         ], files);
@@ -29,6 +30,7 @@ public class BuildingTests
             new BuildDiagnostic("error", "CS0103", "The name 'y (z)' does not exist: really", "src/Game/Scene.cs", 18, 21),
             new BuildDiagnostic("error", "NU1101", "Unable to find package Foo.", "src/Game/Game.csproj"),
             new BuildDiagnostic("error", "MSB1009", "Project file does not exist."),
+            new BuildDiagnostic("error", "BUILD", "This version requires Xcode 26.6.", "Some.targets", 25, 3),
             new BuildDiagnostic("warning", "CS0168", "The variable 'x' is declared but never used", "src/Game/Scene.cs", 12, 5)
         }));
     }

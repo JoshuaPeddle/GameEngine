@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using GameEngine.Editor.Operations.Projects;
-using GameEngine.Editor.Operations.Release;
+using GameEngine.Editor.Operations.Packaging;
 
 namespace GameEngine.Editor.Operations.Surface;
 
@@ -19,7 +19,7 @@ internal sealed class ReleaseOperations(EditorSession session)
         var blockers = findings.Count(finding => finding.Kind == FindingKind.Blocker);
 
         return OperationResult.Of(
-            blockers == 0 ? "Nothing in the project blocks a release." : $"{blockers} problems block a release.",
+            blockers == 0 ? "Nothing in the project blocks a release." : blockers == 1 ? "1 problem blocks a release." : $"{blockers} problems block a release.",
             new { ready = blockers == 0, platforms = chosen, findings });
     }
 
