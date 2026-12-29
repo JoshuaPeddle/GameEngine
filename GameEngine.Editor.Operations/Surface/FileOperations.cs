@@ -76,7 +76,7 @@ internal sealed class FileOperations(EditorSession session)
     }
 
     [Operation("files_read", "Read a file", ReadOnly = true, Idempotent = true)]
-    [Description("Reads a text file, or shows an image. The 'revision' in the answer is needed to replace the file, and protects against overwriting someone else's change.")]
+    [Description("Reads a text file, or shows an image. The 'revision' in the answer can be given when changing the file, to be sure nobody else did in between.")]
     public OperationResult Read(
         [Description("Path relative to the project, like src/MyGame/MainScene.cs.")] string path,
         [Description("First line to return, from 1.")] int? fromLine = null,
@@ -89,6 +89,7 @@ internal sealed class FileOperations(EditorSession session)
 
         var bytes = File.ReadAllBytes(full);
         var revision = ChangeJournal.RevisionOf(bytes);
+        project.SeenRevisions[full] = revision;
 
         if (IsImage(full))
             return ShowImage(path, bytes, revision);
@@ -120,19 +121,19 @@ internal sealed class FileOperations(EditorSession session)
     }
 
     [Operation("files_write", "Create or replace a file", Destructive = true)]
-    [Description("Writes a whole text file. A file that already exists is only replaced when 'revision' matches what files_read last returned. Level files and assets.json are checked by the engine's own rules first and refused with the reason. Undoable.")]
+    [Description("Writes a whole text file. A file that already exists is only replaced if this session has read or written it as it now is, so nobody else's change is lost. Level files and assets.json are checked by the engine's own rules first and refused with the reason. Undoable.")]
     public async Task<OperationResult> Write(
         [Description("Path relative to the project. Missing folders are made.")] string path,
         [Description("The complete new content.")] string content,
-        [Description("Revision of the file being replaced. Leave out for a new file.")] string? revision = null,
+        [Description("Refuse if the file is no longer at this revision.")] string? revision = null,
         CancellationToken cancellation = default)
     {
         var project = session.Require();
         var full = project.Files.ResolveForWriting(path);
         var exists = File.Exists(full);
-        if (exists && revision == null)
+        if (exists && revision == null && !project.SeenRevisions.TryGetValue(full, out revision))
             throw new OperationException(
-                $"{path} already exists. Read it, then pass its revision to replace it, or use files_edit to change part of it.");
+                $"{path} already exists and has not been read in this session. Read it first, or use files_edit to change part of it.");
 
         ContentCheck.RequireValid(project, path, content);
         var changed = await project.Journal.CommitAsync(
@@ -228,8 +229,12 @@ internal sealed class FileOperations(EditorSession session)
         throw new OperationException($"{path} does not exist.{(alike.Length > 0 ? $" Did you mean {string.Join(" or ", alike)}?" : string.Empty)}");
     }
 
-    private static OperationResult Written(OpenProject project, string full, string summary) =>
-        OperationResult.Of(summary, new { path = project.Files.Relative(full), revision = ChangeJournal.RevisionOf(full) });
+    private static OperationResult Written(OpenProject project, string full, string summary)
+    {
+        var revision = ChangeJournal.RevisionOf(full)!;
+        project.SeenRevisions[full] = revision;
+        return OperationResult.Of(summary, new { path = project.Files.Relative(full), revision });
+    }
 
     private static OperationResult ShowImage(string path, byte[] bytes, string revision)
     {

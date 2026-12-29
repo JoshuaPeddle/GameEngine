@@ -55,7 +55,7 @@ public class OperationCatalogTests
     [TestCase("play_stop", """{ "now": true }""", "takes no arguments")]
     [TestCase("project_inspect", "{}", "No project is open. Open one with project_open")]
     [TestCase("project_open", """{ "name": "Nope" }""", "There is no project 'Nope'. Projects here: none yet.")]
-    [TestCase("engine_reference", """{ "topic": "Camera" }""", "Types with that in their name: CameraData, CameraEffects")]
+    [TestCase("engine_reference", """{ "topics": ["Camera"] }""", "Types with that in their name: CameraData, CameraEffects")]
     public void AWrongCallSaysWhatWasAllowed(string operation, string arguments, string expected)
     {
         Assert.That(async () => await Call(operation, arguments),
@@ -65,11 +65,12 @@ public class OperationCatalogTests
     [TestCase("overview", "class PaddleScene")]
     [TestCase("components", "animationName (text, required)")]
     [TestCase("Entity", "T GetComponent<T>()")]
+    [TestCase("ParticleOptions", "required SKImage Texture { get; init; }")]
     [TestCase("GeKeys", "Space, Up, Down")]
     [TestCase("types", "GameEngine.Core.Components: CAnimation")]
     public async Task TheReferenceAnswersTopicsAndTypes(string topic, string expected)
     {
-        var result = await Call("engine_reference", JsonSerializer.Serialize(new { topic }));
+        var result = await Call("engine_reference", JsonSerializer.Serialize(new { topics = new[] { topic } }));
 
         Assert.That(result.Data["text"]!.GetValue<string>(), Does.Contain(expected));
     }

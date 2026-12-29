@@ -105,8 +105,8 @@ Within that, what callers ask for directly is confined:
 
 Files on disk are the only truth, and nobody's work is replaced silently.
 
-- Every write is atomic, and carries the revision it was based on. If the file has changed since,
-  nothing is written and the agent is told to read it again.
+- Every write is atomic. The server remembers the revision of each file as the agent last saw it;
+  if the file has changed since, nothing is written and the agent is told to read it again.
 - The editor updates an open level or source file in place when it has no unsaved edits,
   highlights what is new for a few seconds, and keeps the selection. The change goes on the
   editor's undo stack, so the normal Undo takes it back.
@@ -126,7 +126,9 @@ Names, arguments and descriptions come from the code; this is the map.
 | Knowing things | `engine_reference`, `doctor` |
 | Files | `files_find`, `files_read`, `files_write`, `files_edit`, `files_move`, `files_delete` |
 | Levels | `level_read`, `level_edit` |
+| Pictures and sounds | `assets_list`, `asset_add` |
 | Building and playing | `game_build`, `play_start`, `play_step`, `play_save`, `play_stop`, `tests_run` |
+| Shipping | `release_check`, `release_build` |
 | Long work | `job_wait`, `job_cancel` |
 | History | `history`, `undo`, `redo` |
 
@@ -140,7 +142,36 @@ Names, arguments and descriptions come from the code; this is the map.
 - **Long work becomes a job.** A call waits up to 45 seconds and then returns an id. That is
   shorter than Codex's default limit of 60 seconds for one call.
 - **Limits**: 60 seconds and 36,000 ticks for one play call, 2 GB for a running game, 10 minutes
-  for a build, 30,000 characters for one piece of a file, 4 screenshots a call.
+  for a build and 40 for a release package, 30,000 characters for one piece of a file, 4 screenshots a call.
+
+### Pictures and sounds
+
+`asset_add` takes one of six sources, writes the file and names it in `assets.json`:
+
+- `file`: from the project, the projects folder or an `--import-from` folder
+- `base64`: from the conversation, up to 5 MB
+- `pixels`: pixel art as rows of characters with a palette, one list of rows per frame
+- `shapes`: rectangles, ellipses, polygons, SVG paths and text
+- `tones`: sound effects from simple waves
+- `generate`: an image from ComfyUI at `GAMEENGINE_COMFYUI_URL`, with the client the editor
+  already uses. If nothing answers there, it says so at once and names the alternatives. This was
+  tested against a stand-in server, not a real ComfyUI.
+
+### Release packages
+
+`release_build` writes to the project's `artifacts` folder, which git ignores, and uploads nothing.
+
+| Platform | Package | Checked on this machine |
+|---|---|---|
+| Desktop | A Mac app in a `.zip`, a Windows `.zip`, a Linux `.tar.gz`; .NET included | The Mac app starts, and its signature survives packing. The Windows one was built and not run. CI unpacks the Linux one. |
+| Browser | A `.zip` for any web host or itch.io | Played in a browser, served from a subfolder |
+| Android | `.apk`, or `.aab` for Google Play | Built, with the right name, version and icon. Not installed on a device. |
+| iOS | `.ipa` when signed, a simulator app otherwise | Not built: the iOS workload here needs Xcode 26.6 and this Mac has 27.2, which `doctor` reports |
+
+Without a signing key an Android package gets a debug key, which installs on a phone and which
+Google Play refuses. To sign, start the server with the keystore's path and passwords in
+environment variables and give `release_build` the *names* of the variables. Signing with a real
+key, on either platform, has not been tried.
 
 ### What the editor can do, and with what
 
@@ -148,9 +179,9 @@ Names, arguments and descriptions come from the code; this is the map.
 |---|---|
 | New Game, Open, recent projects | `project_create`, `project_open` |
 | Save Project | not needed; every change is written at once |
-| Import a texture | `files_edit` on `assets.json`; bringing in the image itself is the art pull request |
-| Define an animation | `files_edit` on `assets.json` |
-| Generate an image | the art pull request |
+| Import a texture, define an animation | `asset_add` |
+| Rename or remove one | `files_edit` on `assets.json`, `files_delete` |
+| Generate an image | `asset_add` with `generate` |
 | Load, save and preview a level | `level_read`, `level_edit`, `play_start` with a level |
 | Add, remove, rename and place entities | `level_edit` |
 | Add, remove and edit components | `level_edit` |
@@ -182,7 +213,8 @@ Linux that is the publish workflow every new project has, on a macOS runner.
 
 Not built. The order matters more than the tools: everything up to the last step can be repeated.
 
-1. `release_check` finds what a store would reject, and `release_build` makes the packages.
+1. `release_check` finds what a store would reject, and `release_build` makes the packages. These
+   two exist.
 2. `store_prepare` fills a `store/` folder in the project: listing text, screenshots taken with
    `play_step` at each required size, the privacy answers. All of it is text and images in git.
 3. `store_upload` sends a package and the listing to a *testing* track: App Store Connect

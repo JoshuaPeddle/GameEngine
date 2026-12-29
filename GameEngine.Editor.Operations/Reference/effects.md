@@ -1,3 +1,5 @@
+All of this needs: using GameEngine.Core.Effects;
+
 Camera response, through the scene's Engine:
   Engine!.CameraEffects.Shake(8, 0.25);        amplitude in pixels, seconds
   Engine!.CameraEffects.ZoomPunch(0.08, 0.2);
@@ -5,7 +7,7 @@ Camera response, through the scene's Engine:
 
 Following the player: give an entity tagged "camera" a CCamera and set its Position in Update. MinX, MaxX, MinY and MaxY keep it inside the level.
 
-Particles: make a ParticleEmitter from ParticleOptions, add it to systems.Get<ParticleSystem>(), then call Burst(count) or set Rate. See the types ParticleOptions, ParticleEmitter and ParticleSystem.
+Particles: make a ParticleEmitter from ParticleOptions, add it to systems.Get<ParticleSystem>(), then call Burst(count) or set Rate. Texture and Region are required, so give it a small white dot. See the types ParticleOptions, ParticleEmitter and ParticleSystem.
 
 Background and full-screen looks are SkSL shaders in RenderEffects:
   Engine!.RenderOptions.Effects = new RenderEffects { Background = new RuntimeShader(source, SKColors.Navy) };
