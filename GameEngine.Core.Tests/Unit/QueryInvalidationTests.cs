@@ -165,4 +165,26 @@ public class QueryInvalidationTests
             Assert.That(() => entity.Components[typeof(CGravity)], Throws.InstanceOf<KeyNotFoundException>());
         });
     }
+
+    [Test]
+    public void LookingForTagsNobodyHasRemembersNothing()
+    {
+        var entities = new EntityManager();
+        Spawn(entities, "player");
+        entities.Update();
+
+        var missing = Enumerable.Range(0, 10_000).Select(i => "enemy" + i).ToArray();
+        int found = entities.GetEntitiesWithTag("warm up").Count;
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (var tag in missing)
+            found += entities.GetEntitiesWithTag(tag).Count + (entities.GetEntityWithTag(tag) == null ? 0 : 1);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.That(found, Is.Zero);
+        Assert.That(allocated, Is.Zero, "a remembered miss is never forgotten, so none may be kept");
+        var late = Spawn(entities, "enemy7");
+        entities.Update();
+        Assert.That(entities.GetEntitiesWithTag("enemy7"), Is.EqualTo(new[] { late }));
+    }
 }

@@ -35,7 +35,7 @@ namespace GameEngine.Core
             }
         }
 
-        private sealed record TagQuery(Entity? First, List<Entity>? Items);
+        private sealed record TagQuery(Entity First, List<Entity>? Items);
 
         private readonly Dictionary<Type, object> cachedEntityLists = [];
         private readonly Dictionary<Type, object> cachedTupleLists = [];
@@ -205,14 +205,17 @@ namespace GameEngine.Core
             if (cachedTags.TryGetValue(tag, out var cached) && cached.Items != null)
                 return cached.Items;
 
-            var matches = new List<Entity>();
+            List<Entity>? matches = null;
             foreach (var entity in entities)
             {
                 if (entity.Tag == tag)
-                    matches.Add(entity);
+                    (matches ??= []).Add(entity);
             }
 
-            cachedTags[tag] = new TagQuery(matches.Count > 0 ? matches[0] : null, matches);
+            if (matches == null)
+                return Array.Empty<Entity>();
+
+            cachedTags[tag] = new TagQuery(matches[0], matches);
             return matches;
         }
 
