@@ -75,7 +75,7 @@ namespace GameEngine.Demo
             Action<Scene?> ResetScene)
         {
             inputManager.ReleaseGesturesEnabled = true;
-            assets ??= new Assets("assets.json", AssetSource);
+            assets = LoadAssets();
             board = new TetrisBoard(_seed);
             resetScene = ResetScene;
 

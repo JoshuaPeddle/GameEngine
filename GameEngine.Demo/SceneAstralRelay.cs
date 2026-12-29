@@ -60,7 +60,7 @@ public sealed class SceneAstralRelay : Scene
         Action<Scene?> ResetScene)
     {
             inputManager.ReleaseGesturesEnabled = true;
-        assets ??= new Assets("assets.json", AssetSource);
+        assets = LoadAssets();
         resetScene = ResetScene;
         audioSystem = audioPlayer;
 
