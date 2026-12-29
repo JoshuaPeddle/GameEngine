@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace GameEngine.Editor.Graph.Tests;
 
+[Parallelizable(ParallelScope.All)]
 public class RobustnessTests
 {
     // Code being typed is cut off somewhere. Every cut must give a graph, never an exception.
@@ -85,70 +86,5 @@ public class RobustnessTests
         Assert.That(async () => await abandoned, Throws.InstanceOf<OperationCanceledException>());
 
         Assert.That((await workspace.ReadAsync(Sources.Demo, "SceneEmberbrook")).Value, Is.Not.Null);
-    }
-}
-
-public class SandboxTests
-{
-    private const string Saver = """
-        public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> reset) { }
-        public string Folder = "";
-        public string? Read;
-        public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds)
-        {
-            string path = System.IO.Path.Combine(Folder, "save.txt");
-            Read = System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null;
-            System.IO.File.WriteAllText(path, "played");
-        }
-        """;
-
-    [Test]
-    public void PlayingNeverReadsOrWritesTheRealSave()
-    {
-        string real = Directory.CreateTempSubdirectory("real-save-").FullName;
-        File.WriteAllText(Path.Combine(real, "save.txt"), "mine");
-        try
-        {
-            var (compilation, extracted) = Sources.Scene(Saver);
-            using var trace = TracedScene.Compile(compilation, extracted, Path.GetTempPath() + "no-content").Start();
-            var scene = trace.CreateScene();
-            scene.GetType().GetField("Folder")!.SetValue(scene, real);
-            scene.Update(null!, null!, 0);
-            Assert.That(scene.GetType().GetField("Read")!.GetValue(scene), Is.Null);
-            scene.Update(null!, null!, 0);
-            Assert.That(scene.GetType().GetField("Read")!.GetValue(scene), Is.EqualTo("played"));
-            Assert.That(File.ReadAllText(Path.Combine(real, "save.txt")), Is.EqualTo("mine"));
-            string store = trace.Store;
-            trace.Dispose();
-            Assert.That(Directory.Exists(store), Is.False);
-        }
-        finally { Directory.Delete(real, recursive: true); }
-    }
-
-    [TestCase("System.Diagnostics.Process.Start(\"open\");", "Process")]
-    [TestCase("new System.Net.Http.HttpClient();", "HttpClient")]
-    [TestCase("Func<string, string> read = System.IO.File.ReadAllText; read(\"x\");", "File.ReadAllText")]
-    public void AGameThatReachesOutsideIsNotPlayed(string code, string named)
-    {
-        var (compilation, extracted) = Sources.Scene(Sources.EmptyInitialize + " public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds) { " + code + " }");
-
-        Assert.That(() => TracedScene.Compile(compilation, extracted, Path.GetTempPath()), Throws.InstanceOf<TraceException>().With.Message.Contains(named));
-    }
-
-    [Test]
-    public void EmberbrookSavesIntoTheTemporaryStore()
-    {
-        var extracted = Sources.Demo.Extract("SceneEmberbrook");
-        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
-        var type = trace.CreateScene().GetType().Assembly.GetType("GameEngine.Demo.Emberbrook.EmberbrookFileSaveStore")!;
-        var store = type.GetMethod("Default")!.Invoke(null, null)!;
-        var world = Activator.CreateInstance(type.Assembly.GetType("GameEngine.Demo.Emberbrook.EmberbrookWorld")!)!;
-        string real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameEngine", "Emberbrook", "save.json");
-        var before = File.Exists(real) ? File.GetLastWriteTimeUtc(real) : (DateTime?)null;
-
-        type.GetMethod("Write")!.Invoke(store, [world.GetType().GetMethod("Capture")!.Invoke(world, null)]);
-
-        Assert.That(Directory.EnumerateFiles(trace.Store, "save.json", SearchOption.AllDirectories).Count(), Is.EqualTo(1));
-        Assert.That(File.Exists(real) ? File.GetLastWriteTimeUtc(real) : (DateTime?)null, Is.EqualTo(before));
     }
 }

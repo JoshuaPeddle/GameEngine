@@ -17,6 +17,8 @@ public sealed partial class SceneLogicExtractor
     private readonly ExpressionText text;
     private readonly TimerIndex timers;
     private readonly EffectIndex effects;
+    private readonly ImplicitCalls unseen;
+    private readonly DelegateSources delegates;
     private readonly SiteMap sites = new();
     private readonly Dictionary<string, LogicMethod> methods = [];
     // Which spawn a variable holds, by the place in the code that made it: two can share a tag.
@@ -28,7 +30,9 @@ public sealed partial class SceneLogicExtractor
         this.scene = scene;
         timers = new TimerIndex(code);
         text = new ExpressionText(code, timers, TagPrefix());
-        effects = new EffectIndex(code);
+        unseen = new ImplicitCalls(code);
+        delegates = new DelegateSources(code);
+        effects = new EffectIndex(code, unseen, delegates);
     }
 
     public static IReadOnlyList<INamedTypeSymbol> FindScenes(Compilation compilation, CancellationToken cancel = default)
@@ -54,8 +58,13 @@ public sealed partial class SceneLogicExtractor
         var self = Binding.None.For(scene);
         var before = new List<(LogicEvent Event, EventEntry Entry)>();
         var after = new List<(LogicEvent Event, EventEntry Entry)>();
-        foreach (var constructor in scene.InstanceConstructors.Where(c => CodeModel.BodyOf(c) != null && effects.HasEffects(CodeModel.BodyOf(c)!)))
-            before.Add(Entry("created", "Scene is made", TriggerKind.Start, constructor));
+        foreach (var constructor in scene.InstanceConstructors)
+        {
+            var made = code.HowMade(constructor);
+            if (!(made.Body != null && effects.HasEffects(made.Body)) && !effects.HasEffects(constructor)) continue;
+            var source = constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(code.Cancel) ?? scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel);
+            before.Add((new LogicEvent("created", TriggerKind.Start, "Scene is made", null, Construct(constructor, self), Span(source)), new EventEntry(made.Body ?? made.Fields.FirstOrDefault() ?? source, self)));
+        }
         foreach (var method in EngineMethods())
         {
             var (id, title, kind) = method.Name switch
@@ -70,7 +79,7 @@ public sealed partial class SceneLogicExtractor
         while (waiting.TryDequeue(out var read)) read();
 
         var all = before.Concat(Finish()).Concat(after).ToList();
-        var machines = new StateMachineAnalyzer(code, text, effects, scene, sites, Span, handled).Find(all);
+        var machines = new StateMachineAnalyzer(code, text, effects, scene, sites, Span, handled, unseen, delegates).Find(all);
         var declaration = scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel);
         var logic = new SceneLogic(scene.Name, scene.ToDisplayString(), Span(declaration), all.Select(e => e.Event).ToList(), methods, machines, sites.All.Count, sites.Shared, Errors(all));
         return new ExtractedScene(logic, sites.All);
@@ -117,7 +126,41 @@ public sealed partial class SceneLogicExtractor
 
     private static string Flat(SyntaxNode node) => string.Join(' ', node.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    // What the expression or statement being read has already had put into words. Whatever is
+    // left at its end is written down as code that runs without being shown.
+    private HashSet<object> said = [];
+    private bool reading;
+
+    private void Scoped(Action read)
+    {
+        var (before, was) = (said, reading);
+        (said, reading) = ([], false);
+        try { read(); }
+        finally { (said, reading) = (before, was); }
+    }
+
+    private LogicBlock Construct(IMethodSymbol constructor, Binding scope)
+    {
+        var made = code.HowMade(constructor);
+        var steps = new StepList();
+        Scoped(() =>
+        {
+            foreach (var value in made.Fields) Evaluate(value, null, Place.Value, scope, steps);
+            foreach (var argument in made.Passed?.Arguments ?? []) Evaluate(argument.Expression, null, Place.Value, scope, steps);
+        });
+        if (made.Above is { } above && effects.HasEffects(above)) steps.Add(new ActionStep(StepKind.Call, "Make it " + Words.A(Words.Lower(above.ContainingType.Name)) + " first", Span((SyntaxNode?)made.Passed ?? scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel)), -1, MethodNode(above, scope.Self)));
+        if (made.Body != null) steps.AddRange(Block(made.Body, scope, constructor).Steps);
+        return steps.ToBlock();
+    }
+
     private LogicBlock Block(SyntaxNode body, Binding scope, IMethodSymbol? method = null)
+    {
+        LogicBlock block = LogicBlock.Empty;
+        Scoped(() => block = BlockOf(body, scope, method));
+        return block;
+    }
+
+    private LogicBlock BlockOf(SyntaxNode body, Binding scope, IMethodSymbol? method)
     {
         var steps = new StepList();
         if (body is StatementSyntax statement) Statement(statement, scope, steps);
@@ -140,7 +183,7 @@ public sealed partial class SceneLogicExtractor
     // One statement that cannot be read must not cost the reader the rest of the scene.
     private void Statement(StatementSyntax statement, Binding scope, StepList steps)
     {
-        try { Read(statement, scope, steps); }
+        try { Scoped(() => { Read(statement, scope, steps); Unseen(statement, scope, steps); }); }
         catch (Exception problem) when (problem is ArgumentException or InvalidOperationException or NullReferenceException or InvalidCastException or FormatException or IndexOutOfRangeException or KeyNotFoundException)
         {
             AsCode(statement, sites.Get(statement, Place.Before, scope), steps);
@@ -160,7 +203,7 @@ public sealed partial class SceneLogicExtractor
             case UsingStatementSyntax use:
                 foreach (var variable in use.Declaration?.Variables ?? []) Evaluate(variable.Initializer?.Value, null, Place.Value, scope, steps);
                 Evaluate(use.Expression, null, Place.Value, scope, steps);
-                Statement(use.Statement, scope, steps);
+                Finishing(use, use.Declaration, use.Expression, scope, steps, rest => Statement(use.Statement, scope, rest), () => Gate(use.Statement, scope, steps));
                 return;
             case ExpressionStatementSyntax expression: Evaluate(expression.Expression, statement, Place.Before, scope, steps); break;
             case LocalDeclarationStatementSyntax local: Local(local, scope, steps); break;
@@ -202,11 +245,36 @@ public sealed partial class SceneLogicExtractor
 
     private void All(IEnumerable<StatementSyntax> statements, Binding scope, StepList steps)
     {
-        foreach (var statement in statements)
+        var list = statements as IReadOnlyList<StatementSyntax> ?? statements.ToList();
+        for (int i = 0; i < list.Count; i++)
         {
+            var statement = list[i];
+            if (statement is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } use)
+            {
+                // `using var x` finishes with x where the block ends, however it ends.
+                Scoped(() => Local(use, scope, steps));
+                var after = list.Skip(i + 1).ToList();
+                Finishing(use, use.Declaration, null, scope, steps, rest => All(after, scope, rest), () => { foreach (var one in after) Gate(one, scope, steps); });
+                return;
+            }
             Statement(statement, scope, steps);
             if (Exits.Always(statement)) return;
         }
+    }
+
+    // `using` calls Dispose at the end even when the code inside stops or fails.
+    private void Finishing(StatementSyntax use, VariableDeclarationSyntax? held, ExpressionSyntax? value, Binding scope, StepList steps, Action<StepList> read, Action gate)
+    {
+        var calls = unseen.At(use).Where(c => c.Kind == Runs.Finish && effects.Does(c)).ToList();
+        foreach (var call in calls) said.Add(call);
+        if (calls.Count == 0) { read(steps); return; }
+        var inside = new StepList();
+        read(inside);
+        string what = held != null ? string.Join(", ", held.Variables.Select(v => Words.Lower(v.Identifier.Text))) : text.Describe(value!, scope);
+        var last = new StepList();
+        foreach (var call in calls) last.Add(new ActionStep(StepKind.Call, "Finish with " + what + (calls.Count > 1 ? $", if it is {Words.A(Words.Lower(call.Method!.ContainingType.Name))}" : ""), Span(use), -1, MethodNode(call.Method!, null)));
+        steps.Add(new TryStep(inside.ToBlock(), [], last.ToBlock(), Span(use), sites.Get(use, Place.Before, scope)));
+        gate();
     }
 
     // Records what must hold for the code after this statement to run at all.
@@ -261,9 +329,9 @@ public sealed partial class SceneLogicExtractor
         {
             if (variable.Initializer == null) continue;
             var value = CodeModel.Strip(variable.Initializer.Value);
-            if (value is InvocationExpressionSyntax call && SpawnChain(call, scope) is { } chain) AddSpawnChain(chain, call, Place.Value, code.Declared(variable), scope, steps);
+            if (value is InvocationExpressionSyntax call && SpawnChain(call, scope) is { } chain) Whole(value, scope, steps, () => AddSpawnChain(chain, call, Place.Value, code.Declared(variable), scope, steps));
             else if (value is AnonymousFunctionExpressionSyntax held && !(code.Declared(variable) is ILocalSymbol symbol && code.IsSettled(symbol)) && effects.HasEffects(held.Body)) Later(held, "code kept in " + Words.Lower(variable.Identifier.Text), scope, steps);
-            else Evaluate(value, null, Place.Value, scope, steps);
+            else Evaluate(variable.Initializer.Value, null, Place.Value, scope, steps);
         }
         if (steps.Count == before) Detail(local, sites.Get(local, Place.Before, scope), steps);
     }
@@ -345,6 +413,8 @@ public sealed partial class SceneLogicExtractor
     private void Switch(SwitchStatementSyntax choice, Binding scope, StepList steps)
     {
         Evaluate(choice.Expression, null, Place.Value, scope, steps);
+        Unseen(choice, scope, steps);
+        foreach (var asked in choice.Sections.SelectMany(s => s.Labels).OfType<CasePatternSwitchLabelSyntax>()) if (asked.WhenClause != null) Whole(asked.WhenClause.Condition, scope, steps, () => { });
         string subject = text.SwitchSubject(choice.Expression, scope);
         var branches = choice.Sections.Select(section =>
         {
@@ -365,7 +435,11 @@ public sealed partial class SceneLogicExtractor
     {
         Evaluate(loop.Expression, null, Place.Value, scope, steps);
         bool collisions = ElementType(code.Type(loop.Expression))?.Name == "CollisionEvent";
-        steps.Add(new LoopStep(collisions ? "For each collision" : "For each " + Each(loop.Expression, item, scope), Block(loop.Statement, scope), collisions, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
+        Unseen(loop, scope, steps, c => c.Method?.Name == "GetEnumerator");
+        var body = new StepList();
+        Unseen(loop, scope, body, c => c.Method?.Name != "Dispose");
+        body.AddRange(Block(loop.Statement, scope).Steps);
+        steps.Add(new LoopStep(collisions ? "For each collision" : "For each " + Each(loop.Expression, item, scope), body.ToBlock(), collisions, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
     }
 
     private static ITypeSymbol? ElementType(ITypeSymbol? type) => type is INamedTypeSymbol { TypeArguments.Length: 1 } generic ? generic.TypeArguments[0] : (type as IArrayTypeSymbol)?.ElementType;
@@ -439,6 +513,7 @@ public sealed partial class SceneLogicExtractor
     {
         var handlers = attempt.Catches.Select(c =>
         {
+            if (c.Filter != null) Whole(c.Filter.FilterExpression, scope, steps, () => { });
             string words = "if that fails" + (c.Declaration == null ? "" : " with " + Words.Lower(c.Declaration.Type.ToString().Split('.')[^1])) + (c.Filter == null ? "" : ", when " + text.Condition(c.Filter.FilterExpression, scope));
             return new LogicBranch(Words.Clip(words, 200), false, Block(c.Block, scope), Span(c), sites.Get(c.Block, Place.Body, scope));
         }).ToList();
@@ -451,22 +526,37 @@ public sealed partial class SceneLogicExtractor
         // A scene's own methods, inherited ones included, always run on this scene.
         bool ofScene = Inherits(scene, method.ContainingType);
         string id = method.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
-        var body = CodeModel.BodyOf(method)!;
+        var body = CodeModel.BodyOf(method) ?? method.DeclaringSyntaxReferences.Concat(method.ContainingType.DeclaringSyntaxReferences).First().GetSyntax(code.Cancel);
         if (method.MethodKind == MethodKind.LocalFunction) id += "@" + body.SpanStart;
-        if (method.MethodKind == MethodKind.PropertySet) id += " set";
+        if (method.MethodKind is MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove) id += " " + method.MethodKind;
         if (methods.ContainsKey(id)) return id;
         var declaration = body.FirstAncestorOrSelf<SyntaxNode>(n => n is MemberDeclarationSyntax or LocalFunctionStatementSyntax) ?? body;
         string name = method.MethodKind switch
         {
             MethodKind.PropertySet => "When " + Words.Lower(method.AssociatedSymbol!.Name) + " changes",
             MethodKind.PropertyGet => "Work out " + Words.Lower(method.AssociatedSymbol!.Name),
-            MethodKind.Constructor => "Make a " + Words.Lower(method.ContainingType.Name),
+            MethodKind.Constructor => "Make " + Words.A(Words.Lower(method.ContainingType.Name)),
+            MethodKind.UserDefinedOperator => $"{Words.Title(method.ContainingType.Name)}: {Words.Lower(method.Name.Replace("op_", ""))}",
+            MethodKind.Conversion => $"Turn {string.Join(", ", method.Parameters.Select(p => TypeWords(p.Type)))} into {Words.A(TypeWords(method.ReturnType))}",
+            MethodKind.EventAdd or MethodKind.EventRemove => (method.MethodKind == MethodKind.EventAdd ? "Start" : "Stop") + " listening to " + Words.Lower(method.AssociatedSymbol!.Name),
             _ => Words.Title(method.Name)
         };
         methods[id] = new LogicMethod(id, name, ofScene ? "" : Words.Sentence(Words.ComponentName(method.ContainingType.Name)), LogicBlock.Empty, Span(declaration), effects.IsCosmetic(method));
-        methods[id] = methods[id] with { Body = Block(body, Binding.None.For(ofScene ? scene : null), method) };
+        methods[id] = methods[id] with { Body = method.MethodKind == MethodKind.Constructor ? Construct(method, Binding.None.For(ofScene ? scene : null)) : Block(body, Binding.None.For(ofScene ? scene : null), method) };
         return id;
     }
+
+    // A lambda kept in a variable, as a behaviour that whatever runs it can point to.
+    private string KeptNode(AnonymousFunctionExpressionSyntax lambda, string name)
+    {
+        string id = $"kept@{lambda.SyntaxTree.FilePath}:{lambda.SpanStart}";
+        if (methods.ContainsKey(id)) return id;
+        methods[id] = new LogicMethod(id, Words.Sentence("Code kept in " + name), "", LogicBlock.Empty, Span(lambda), false);
+        methods[id] = methods[id] with { Body = Block(lambda.Body, Binding.None.For(lambda.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } type && code.Declared(type) is INamedTypeSymbol owner && Inherits(scene, owner) ? scene : null)) };
+        return id;
+    }
+
+    private static string TypeWords(ITypeSymbol type) => type.SpecialType != SpecialType.None ? type.ToDisplayString() : Words.ComponentName(type.Name);
 
     private static bool Inherits(INamedTypeSymbol? type, INamedTypeSymbol wanted)
     {

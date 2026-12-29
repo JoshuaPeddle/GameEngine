@@ -86,7 +86,7 @@ public class LogicPanelTests
     {
         var (window, panel) = Open("ScenePong");
         Wait(panel.StartPlayingAsync(selfDriven: false));
-        for (int i = 0; i < 120; i++) panel.Step(1 / 60.0);
+        for (int i = 0; i < 120; i++) Wait(panel.StepAsync(1 / 60.0));
         Dispatcher.UIThread.RunJobs();
 
         Assert.That(panel.Canvas.State.Count, Is.Not.Null);
@@ -209,7 +209,7 @@ public class LogicPanelTests
         Wait(panel.StartPlayingAsync(selfDriven: false));
 
         Assert.That(panel.IsPlaying, Is.True);
-        Assert.That(panel.Status, Does.Contain("temporary folder"));
+        Assert.That(panel.Status, Does.Contain("temporary folder").And.Contain("your permissions").And.Contain("not a sandbox"));
         panel.StopPlaying();
     }
 
@@ -223,5 +223,26 @@ public class LogicPanelTests
         Assert.That(panel.ShowLine(file, line), Is.True);
         Assert.That(panel.Canvas.State.SelectedRow?.Text, Is.EqualTo("Remove the food"));
         Assert.That(panel.ShowLine(file, 1), Is.False);
+    }
+
+    [AvaloniaTest]
+    public void AGameThatNeverFinishesDoesNotHoldUpTheWindow()
+    {
+        var panel = new LogicPanel();
+        new Window { Width = 1500, Height = 900, Content = panel }.Show();
+        Wait(panel.OpenAsync(Edited("SceneSnake.cs", s => s.Replace("cSnake.TimeSinceLastMove += (float)deltaSeconds;", "while (cSnake.Score > -1) { }")), "SceneSnake"));
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+        panel.Preview.Game!.StepLimit = TimeSpan.FromSeconds(1.5);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var step = panel.StepAsync(1 / 60.0);
+        panel.Open(new LogicPage.Event("frame"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(clock.ElapsedMilliseconds, Is.LessThan(1000));
+        Assert.That(step.IsCompleted, Is.False);
+
+        Wait(step);
+        Assert.That(panel.Status, Does.Contain("never ends"));
+        panel.StopPlaying();
     }
 }

@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace GameEngine.Editor.Graph.Tests;
 
+[Parallelizable(ParallelScope.All)]
 public class DemoSceneGraphTests
 {
     private static readonly ViewOptions Open = new() { ExpandDepth = 6 };

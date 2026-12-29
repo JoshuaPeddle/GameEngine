@@ -10,8 +10,12 @@ internal static class Outline
 
     public static string Of(SceneLogic scene, string eventId) => Of(scene.Events.Single(e => e.Id == eventId).Body);
 
-    public static string Of(LogicBlock block)
+    // The same with every linked behaviour written out under the step that leads to it.
+    public static string Deep(SceneLogic scene, string eventId) => Of(scene.Events.Single(e => e.Id == eventId).Body, scene);
+
+    public static string Of(LogicBlock block, SceneLogic? follow = null)
     {
+        var inside = new HashSet<string>();
         var lines = new List<string>();
         Write(block, 0);
         return string.Join('\n', lines);
@@ -24,7 +28,10 @@ internal static class Outline
                 switch (step)
                 {
                     case ActionStep { Kind: StepKind.Code } code: Line(depth, "code: " + code.Text); break;
-                    case ActionStep action: Line(depth, action.Text); break;
+                    case ActionStep action:
+                        Line(depth, action.Text);
+                        if (follow != null && action.Target is { } target && inside.Add(target)) { Write(follow.Methods[target].Body, depth + 1); inside.Remove(target); }
+                        break;
                     case GuardStep guard: Line(depth, "only if " + guard.Condition + (guard.Otherwise == null ? "" : ", otherwise " + guard.Otherwise)); break;
                     case StopStep stop: Line(depth, stop.Text); break;
                     case LoopStep loop: Line(depth, loop.Text); Write(loop.Body, depth + 1); break;

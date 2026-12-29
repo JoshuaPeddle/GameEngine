@@ -4,6 +4,7 @@ using GameEngine.Editor.Graph.Model;
 namespace GameEngine.Editor.Graph.Tests;
 
 // The same check for amounts: random arithmetic goes into English and is worked out again from it.
+[Parallelizable(ParallelScope.All)]
 public class ValueMeaningTests
 {
     private static readonly string[] Names = ["score", "lives", "wave"];

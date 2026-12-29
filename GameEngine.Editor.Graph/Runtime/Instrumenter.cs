@@ -5,11 +5,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace GameEngine.Editor.Graph.Runtime;
 
-// Adds the counters and redirects file paths. Works on whole categories of syntax, so a place it
-// does not reach ends up in `Unmeasured` and never as a silent zero.
+// Adds the counters. It may do two things only: put a counting statement between the game's own
+// statements, and pass a finished value through a method that counts and hands the same value
+// back. It never replaces, wraps or makes a delegate or an object, so the game cannot tell. A
+// place it cannot count that way ends up in `Unmeasured` and never as a silent zero.
 internal sealed class Instrumenter : CSharpSyntaxRewriter
 {
-    public const string Probe = "GameEngineLogicProbe";
+    public const string Probe = Worker.SharedLayout.Probe;
 
     private readonly Dictionary<SiteKey, int> sites;
     private readonly SemanticModel model;
@@ -24,35 +26,37 @@ internal sealed class Instrumenter : CSharpSyntaxRewriter
     // Starts as every site and loses each one as its counter is placed.
     public HashSet<int> Unmeasured { get; }
 
-    public static string Source(int sites, string contentFolder) => $$"""
+    public static string Source(int sites) => $$"""
         public static class {{Probe}}
         {
             public static readonly int[] Counts = new int[{{sites}}];
-            public static string Store = "";
-            public static object? Current;
-            private static readonly string Content = System.IO.Path.GetFullPath({{SymbolDisplay.FormatLiteral(contentFolder, true)}});
             public static void Hit(int site) => Counts[site]++;
             public static T Hit<T>(int site, T value) { Counts[site]++; return value; }
             public static T There<T>(int site, T value) { if (value is not null) Counts[site]++; return value; }
-            public static string Path(string path)
-            {
-                if (string.IsNullOrEmpty(path)) return path;
-                string full = System.IO.Path.GetFullPath(path, Content);
-                if (full == Store || full.StartsWith(Store + System.IO.Path.DirectorySeparatorChar, System.StringComparison.Ordinal)) return full;
-                string root = System.IO.Path.GetPathRoot(full) ?? "";
-                string kept = System.IO.Path.Combine(Store, "files", full.Substring(root.Length));
-                // The game may read what ships with it; its own copy is what it then changes.
-                if (full.StartsWith(Content + System.IO.Path.DirectorySeparatorChar, System.StringComparison.Ordinal) && System.IO.File.Exists(full) && !System.IO.File.Exists(kept))
-                {
-                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(kept)!);
-                    System.IO.File.Copy(full, kept);
-                }
-                string? folder = System.IO.Path.GetDirectoryName(full);
-                if (folder != null && System.IO.Directory.Exists(folder)) System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(kept)!);
-                return kept;
-            }
         }
         """;
+
+    // Checks the rule above on the finished text: every word of the game is still there in the
+    // same order, and nothing was added but counters and the braces they need. Returns the first
+    // place where that is not so.
+    public static string? Difference(SyntaxNode original, SyntaxNode counted)
+    {
+        using var words = original.DescendantTokens().GetEnumerator();
+        bool more = words.MoveNext();
+        string last = "", beforeLast = "";
+        foreach (var token in counted.DescendantTokens())
+        {
+            string text = token.Text;
+            // An arrow gives way to braces when a counter has to go in front of its value.
+            while (more && words.Current.Text == "=>" && text != "=>") more = words.MoveNext();
+            if (more && words.Current.Text == text) more = words.MoveNext();
+            else if (!(text is "{" or "}" or "(" or ")" or "," or ";" or "." or "return" or "get" or "Hit" or "There" or "" || text == Probe
+                || token.IsKind(SyntaxKind.NumericLiteralToken) && last == "(" && beforeLast is "Hit" or "There")) return text;
+            (beforeLast, last) = (last, text);
+        }
+        while (more && words.Current.Text is "=>" or "") more = words.MoveNext();
+        return more ? words.Current.Text : null;
+    }
 
     private int? Take(SyntaxNode node, Place place)
     {
@@ -100,6 +104,8 @@ internal sealed class Instrumenter : CSharpSyntaxRewriter
         if (node is StatementSyntax statement and not BlockSyntax && node.Parent is StatementSyntax and not BlockSyntax or ElseClauseSyntax && !visiting.Contains(node))
         {
             visiting.Add(node);
+            // A name declared after a label belongs to the block around it, so it cannot get braces of its own.
+            if (node.Parent is LabeledStatementSyntax && statement is LocalDeclarationStatementSyntax or LocalFunctionStatementSyntax) return base.Visit(node);
             var counted = Counted(statement);
             return counted.Count == 1 ? counted[0] : SyntaxFactory.Block(counted);
         }
@@ -108,34 +114,48 @@ internal sealed class Instrumenter : CSharpSyntaxRewriter
 
     private readonly HashSet<SyntaxNode> visiting = [];
 
-    public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
-    {
-        var visited = Redirect(node, (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!);
-        return Value(node, visited);
-    }
+    public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitInvocationExpression(node)!);
 
     public override SyntaxNode? VisitAssignmentExpression(AssignmentExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitAssignmentExpression(node)!);
     public override SyntaxNode? VisitPostfixUnaryExpression(PostfixUnaryExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitPostfixUnaryExpression(node)!);
     public override SyntaxNode? VisitPrefixUnaryExpression(PrefixUnaryExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitPrefixUnaryExpression(node)!);
-    public override SyntaxNode? VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) => Value(node, Redirect(node, (BaseObjectCreationExpressionSyntax)base.VisitObjectCreationExpression(node)!));
-    public override SyntaxNode? VisitImplicitObjectCreationExpression(ImplicitObjectCreationExpressionSyntax node) => Redirect(node, (BaseObjectCreationExpressionSyntax)base.VisitImplicitObjectCreationExpression(node)!);
-    public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node) => Named(node, (ExpressionSyntax)base.VisitIdentifierName(node)!);
-    public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node) => Named(node, (ExpressionSyntax)base.VisitMemberAccessExpression(node)!);
+    public override SyntaxNode? VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitObjectCreationExpression(node)!);
+    public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node) => Value(node, (ExpressionSyntax)base.VisitIdentifierName(node)!);
+    public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitMemberAccessExpression(node)!);
+    public override SyntaxNode? VisitElementAccessExpression(ElementAccessExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitElementAccessExpression(node)!);
+    public override SyntaxNode? VisitBinaryExpression(BinaryExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitBinaryExpression(node)!);
+    public override SyntaxNode? VisitCastExpression(CastExpressionSyntax node) => Value(node, (ExpressionSyntax)base.VisitCastExpression(node)!);
 
-    private ExpressionSyntax Named(ExpressionSyntax node, ExpressionSyntax visited)
+    // Whether passing this value on can change what it is: something written to, something that
+    // is changed in place, a constant the compiler treats specially, or text still being made.
+    private bool IsMoreThanAValue(ExpressionSyntax node, ITypeSymbol type)
     {
-        if (sites.ContainsKey(new SiteKey(node, Place.Callback))) return Callback(node, visited);
-        return Value(node, visited);
+        if (type.TypeKind is TypeKind.Error or TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Dynamic or TypeKind.TypeParameter || type.SpecialType == SpecialType.System_Void || type.IsRefLikeType) return true;
+        if (model.GetConstantValue(node).HasValue || node is BinaryExpressionSyntax && type.SpecialType == SpecialType.System_String) return true;
+        if (node.Parent is InitializerExpressionSyntax && node is AssignmentExpressionSyntax) return true;
+        SyntaxNode at = node;
+        while (at.Parent is ParenthesizedExpressionSyntax) at = at.Parent;
+        if (at.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 } or RefExpressionSyntax or NameColonSyntax or NameEqualsSyntax or ExpressionColonSyntax) return true;
+        if (node is not (IdentifierNameSyntax or MemberAccessExpressionSyntax or ElementAccessExpressionSyntax)) return false;
+        return at.Parent switch
+        {
+            AssignmentExpressionSyntax a => a.Left == at,
+            PrefixUnaryExpressionSyntax p => p.OperatorToken.Text is "++" or "--" or "&",
+            PostfixUnaryExpressionSyntax p => p.OperatorToken.Text is "++" or "--",
+            MemberAccessExpressionSyntax m => m.Name == at || type.IsValueType,
+            ElementAccessExpressionSyntax or InvocationExpressionSyntax or ConditionalAccessExpressionSyntax => true,
+            ArgumentSyntax { Parent: TupleExpressionSyntax { Parent: AssignmentExpressionSyntax t } into } => t.Left == into,
+            _ => model.GetSymbolInfo(node).Symbol is not (IPropertySymbol { RefKind: RefKind.None } or IFieldSymbol or ILocalSymbol or IParameterSymbol)
+        };
     }
 
     private ExpressionSyntax Value(ExpressionSyntax node, ExpressionSyntax visited)
     {
         if (!sites.TryGetValue(new SiteKey(node, Place.Value), out int site)) return visited;
-        bool statement = node.Parent is ExpressionStatementSyntax or ArrowExpressionClauseSyntax or AnonymousFunctionExpressionSyntax or ForStatementSyntax;
         var type = model.GetTypeInfo(node).Type;
         // A call reached through `?.` is counted at the thing before it, which is what decides it.
         if (node.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault(a => a.WhenNotNull.Span.Contains(node.Span)) is not null) return visited;
-        if (type == null || type.SpecialType == SpecialType.System_Void || type.IsRefLikeType || type.TypeKind is TypeKind.Error or TypeKind.Pointer or TypeKind.FunctionPointer || statement && type.SpecialType == SpecialType.System_Void) return visited;
+        if (type == null || IsMoreThanAValue(node, type)) return visited;
         if (model.GetSymbolInfo(node).Symbol is IMethodSymbol { RefKind: not RefKind.None } || node.Parent is RefExpressionSyntax) return visited;
         if (IsInExpressionTree(node)) return visited;
         Unmeasured.Remove(site);
@@ -147,7 +167,7 @@ internal sealed class Instrumenter : CSharpSyntaxRewriter
         var visited = (ConditionalAccessExpressionSyntax)base.VisitConditionalAccessExpression(node)!;
         // Only calls that run whenever the receiver is there: not ones behind a second `?.` or an argument's own test.
         var certain = Certain(node.WhenNotNull).Select(n => sites.TryGetValue(new SiteKey(n, Place.Value), out int site) ? site : -1).Where(s => s >= 0).ToList();
-        if (certain.Count == 0 || node.Expression is MemberBindingExpressionSyntax || model.GetTypeInfo(node.Expression).Type is not { IsRefLikeType: false } || StartsWithBinding(node.Expression) || IsInExpressionTree(node)) return visited;
+        if (certain.Count == 0 || node.Expression is MemberBindingExpressionSyntax || model.GetTypeInfo(node.Expression).Type is not { IsRefLikeType: false, TypeKind: not (TypeKind.TypeParameter or TypeKind.Dynamic) } || StartsWithBinding(node.Expression) || IsInExpressionTree(node)) return visited;
         foreach (int site in certain)
         {
             Unmeasured.Remove(site);
@@ -167,32 +187,6 @@ internal sealed class Instrumenter : CSharpSyntaxRewriter
     }
 
     private bool IsInExpressionTree(SyntaxNode node) => node.Ancestors().OfType<LambdaExpressionSyntax>().Any(l => model.GetTypeInfo(l).ConvertedType is { Name: "Expression" });
-
-    // `Bind(..., World.Eat)` becomes a lambda that counts and then calls, when the thing the
-    // method belongs to cannot change in between.
-    private ExpressionSyntax Callback(ExpressionSyntax node, ExpressionSyntax visited)
-    {
-        if (model.GetTypeInfo(node).ConvertedType is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } || invoke.Parameters.Any(p => p.RefKind != RefKind.None)) return visited;
-        bool steady = node is IdentifierNameSyntax || node is MemberAccessExpressionSyntax { Expression: var owner } && (owner is ThisExpressionSyntax or BaseExpressionSyntax || model.GetSymbolInfo(owner).Symbol is INamedTypeSymbol or IFieldSymbol { IsReadOnly: true } or IPropertySymbol { SetMethod: null });
-        if (!steady) return visited;
-        int site = Take(node, Place.Callback)!.Value;
-        string parameters = string.Join(", ", invoke.Parameters.Select((_, i) => $"__p{i}"));
-        string call = $"{visited.WithoutTrivia()}({parameters})";
-        return SyntaxFactory.ParseExpression($"({parameters}) => {{ {Probe}.Hit({site}); {(invoke.ReturnsVoid ? "" : "return ")}{call}; }}");
-    }
-
-    private T Redirect<T>(ExpressionSyntax node, T visited) where T : ExpressionSyntax
-    {
-        if (model.GetSymbolInfo(node).Symbol is not IMethodSymbol method || !Sandbox.IsFileType(method.ContainingType)) return visited;
-        var list = visited switch { InvocationExpressionSyntax i => i.ArgumentList, BaseObjectCreationExpressionSyntax c => c.ArgumentList, _ => null };
-        if (list == null) return visited;
-        var arguments = list.Arguments.Select((argument, i) =>
-        {
-            var parameter = argument.NameColon is { } name ? method.Parameters.FirstOrDefault(p => p.Name == name.Name.Identifier.Text) : i < method.Parameters.Length ? method.Parameters[i] : null;
-            return parameter != null && Sandbox.TakesPath(method, parameter) ? argument.WithExpression(SyntaxFactory.ParseExpression($"{Probe}.Path({argument.Expression.WithoutTrivia()})")) : argument;
-        });
-        return visited.ReplaceNode(list, list.WithArguments(SyntaxFactory.SeparatedList(arguments, list.Arguments.GetSeparators())));
-    }
 
     // Arrow bodies: a count needs a statement, so the arrow becomes a block.
     private BlockSyntax? Opened(ExpressionSyntax body, ExpressionSyntax visited, bool returnsValue)
@@ -227,8 +221,6 @@ internal sealed class Instrumenter : CSharpSyntaxRewriter
     public override SyntaxNode? VisitMethodDeclaration(MethodDeclarationSyntax node)
     {
         var visited = (MethodDeclarationSyntax)base.VisitMethodDeclaration(node)!;
-        if (node.Identifier.Text == "Initialize" && node.Body != null && model.GetDeclaredSymbol(node) is { IsOverride: true } start && CodeModel.Is(start.ContainingType, "Scene"))
-            visited = visited.WithBody(visited.Body!.WithStatements(visited.Body.Statements.Insert(0, SyntaxFactory.ParseStatement($"{Probe}.Current = this;"))));
         return Arrow(node, node.ExpressionBody, visited.ExpressionBody) is { } block ? visited.WithExpressionBody(null).WithSemicolonToken(default).WithBody(block) : visited;
     }
 

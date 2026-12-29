@@ -6,10 +6,11 @@ namespace GameEngine.Editor.Graph.Extraction;
 
 // Answers "could calling this change anything?". Only code that is known to compute a value and
 // nothing else counts as harmless; an unknown call counts as an effect.
-internal sealed class EffectIndex(CodeModel code)
+internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, DelegateSources delegates)
 {
     private readonly Dictionary<ISymbol, bool> effects = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, bool> gameplay = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<ISymbol, bool> making = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, IParameterSymbol?> tags = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, bool> building = new(SymbolEqualityComparer.Default);
 
@@ -26,6 +27,16 @@ internal sealed class EffectIndex(CodeModel code)
     {
         method = method.OriginalDefinition;
         if (cache.TryGetValue(method, out bool known)) return known;
+        if (method.MethodKind == MethodKind.Constructor)
+        {
+            // Filling in the new object is what a constructor is for; only what reaches outside it counts.
+            cache[method] = false;
+            var made = code.HowMade(method);
+            var store = cache == gameplay ? cache : making;
+            bool outside(ExpressionSyntax e) => counts(e) && !IsOnThis(e);
+            return cache[method] = made.Fields.Any(f => Contains(f, store, outside)) || made.Passed != null && Contains(made.Passed, store, outside)
+                || made.Above != null && Search(made.Above, cache, counts) || made.Body != null && Contains(made.Body, store, outside);
+        }
         if (CodeModel.BodyOf(method) is not { } body)
             return cache[method] = method.MethodKind is not (MethodKind.PropertyGet or MethodKind.Constructor) && !method.IsImplicitlyDeclared;
         // A generated property fills in its own cache; nobody wrote that as part of the game.
@@ -37,23 +48,48 @@ internal sealed class EffectIndex(CodeModel code)
     private bool Contains(SyntaxNode body, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
     {
         foreach (var node in body.DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax))
-        {
-            bool found = node switch
+            if (Itself(node, cache, counts) || unseen.At(node).Any(call => Does(call, cache, counts))) return true;
+        return false;
+    }
+
+    // Whether this one piece of syntax changes anything, leaving out the parts it is made of.
+    public bool DoesItself(SyntaxNode node) => Itself(node, effects, _ => true);
+
+    public bool Does(ImplicitCall call) => Does(call, effects, _ => true);
+
+    private bool Does(ImplicitCall call, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts) => call switch
+    {
+        { Method: null } => true,
+        // Braces after `new` fill in the new object, like a constructor does.
+        { Kind: Runs.Write } => !code.OnlyStores(call.Method) && Search(call.Method, cache == gameplay ? cache : making, e => counts(e) && !IsOnThis(e)),
+        _ => Search(call.Method, cache, counts)
+    };
+
+    private bool IsOnThis(ExpressionSyntax target) => CodeModel.Strip(target) switch
+    {
+        IdentifierNameSyntax name => code.Symbol(name) is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false },
+        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } => true,
+        ElementAccessExpressionSyntax e => IsOnThis(e.Expression),
+        FieldExpressionSyntax => true,
+        _ => false
+    };
+
+    private bool Itself(SyntaxNode node, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
+    {
+            return node switch
             {
                 AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax } => false,
-                AssignmentExpressionSyntax a => Changes(a.Left) && counts(a.Left) || a.Left is ExpressionSyntax left && Setter(left) is { } setter && Search(setter, cache, counts),
+                AssignmentExpressionSyntax a => Changes(a.Left) && counts(a.Left) || Setters(a.Left, null).Any(s => Search(s, cache, counts)),
+                ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword } given => Changes(given.Expression) && counts(given.Expression),
                 PostfixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand) && counts(p.Operand),
                 PrefixUnaryExpressionSyntax p when p.OperatorToken.Text is "++" or "--" => Changes(p.Operand) && counts(p.Operand),
                 // A method may stop its caller by failing; a getter's own guard is only a safety net.
                 ThrowStatementSyntax => node.FirstAncestorOrSelf<AccessorDeclarationSyntax>() == null,
                 InvocationExpressionSyntax call => Calls(call, cache, counts),
                 BaseObjectCreationExpressionSyntax created => Creates(created, cache, counts),
-                IdentifierNameSyntax or MemberAccessExpressionSyntax when code.Symbol(node) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null => Search(getter, cache, counts),
+                IdentifierNameSyntax or MemberAccessExpressionSyntax when code.Symbol(node) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null => code.Targets(getter, (node as MemberAccessExpressionSyntax)?.Expression, null).Any(t => Search(t.Method, cache, counts)),
                 _ => false
             };
-            if (found) return true;
-        }
-        return false;
     }
 
     public bool CreatingDoesMore(BaseObjectCreationExpressionSyntax created) => Creates(created, effects, _ => true);
@@ -61,20 +97,28 @@ internal sealed class EffectIndex(CodeModel code)
     private bool Creates(BaseObjectCreationExpressionSyntax created, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
     {
         if (code.Symbol(created) is not IMethodSymbol constructor) return code.Type(created) is null or IErrorTypeSymbol;
-        if (!code.IsOwn(constructor)) return !KnownCalls.IsPlainValue(constructor.ContainingType);
-        // Filling in the new object is what a constructor is for; only what reaches outside it counts.
-        return CodeModel.BodyOf(constructor) is { } body && body.DescendantNodesAndSelf().Any(n => n is InvocationExpressionSyntax call && Calls(call, cache, counts));
+        return code.IsOwn(constructor) ? Search(constructor, cache, counts) : !KnownCalls.IsPlainValue(constructor.ContainingType);
     }
 
-    // The code behind an own property, when setting it runs more than an assignment.
-    public IMethodSymbol? Setter(ExpressionSyntax target) =>
-        code.Symbol(CodeModel.Strip(target)) is IPropertySymbol { SetMethod: { } setter } property && code.IsOwn(property) && CodeModel.BodyOf(setter) is { } body
-        && body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any() && HasEffects(setter) ? setter : null;
+    // The code that setting an own property runs, wherever that is more than keeping the value.
+    public IReadOnlyList<IMethodSymbol> Setters(ExpressionSyntax target, INamedTypeSymbol? self)
+    {
+        target = CodeModel.Strip(target);
+        if (target is TupleExpressionSyntax several) return several.Arguments.SelectMany(a => Setters(a.Expression, self)).ToList();
+        if (code.Symbol(target) is not IPropertySymbol { SetMethod: { } setter } property || !code.IsOwn(property)) return [];
+        var owner = target switch { MemberAccessExpressionSyntax m => m.Expression, ElementAccessExpressionSyntax e => e.Expression, _ => null };
+        return code.Targets(setter, owner, self).Select(t => t.Method).Where(m => !code.OnlyStores(m)).ToList();
+    }
 
     private bool Calls(InvocationExpressionSyntax call, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
     {
         if (code.Symbol(call) is not IMethodSymbol target) return !IsNameOf(call);
-        if (target.MethodKind == MethodKind.DelegateInvoke) return target.ReturnsVoid || !(target.ContainingType.Name is "Func" or "Predicate" or "Comparison");
+        if (target.MethodKind == MethodKind.DelegateInvoke)
+        {
+            if (CodeModel.ChangesScene(code.Type(DelegateSources.Called(call)))) return true;
+            var (held, open) = delegates.Of(DelegateSources.Called(call));
+            return open || held.Any(h => h.Lambda != null ? LambdaDoes(h.Lambda, cache, counts) : !code.IsOwn(h.Method) ? KnownCalls.Kind(h.Method!) != KnownCall.Pure : Search(h.Method!, cache, counts));
+        }
         if (KnownCalls.Kind(target) is { } kind)
             return kind switch
             {
@@ -85,6 +129,16 @@ internal sealed class EffectIndex(CodeModel code)
         if (!code.IsOwn(target)) return true;
         var targets = code.Targets(target, CodeModel.Receiver(call), null);
         return targets.Count == 0 || targets.Any(t => Search(t.Method, cache, counts));
+    }
+
+    private readonly HashSet<SyntaxNode> inside = [];
+
+    private bool LambdaDoes(AnonymousFunctionExpressionSyntax lambda, Dictionary<ISymbol, bool> cache, Func<ExpressionSyntax, bool> counts)
+    {
+        if (!inside.Add(lambda)) return false;
+        bool does = Contains(lambda.Body, cache, counts);
+        inside.Remove(lambda);
+        return does;
     }
 
     // What a list call changes: its receiver, or the first argument of a static helper.

@@ -74,7 +74,7 @@ public sealed class LogicPanel : UserControl
         details.IsCheckedChanged += (_, _) => Refresh(keepPlace: true);
         scenes.SelectionChanged += (_, _) => { if (!filling && scenes.SelectedItem is string name) _ = OpenSceneAsync(name); };
         contents.SelectionChanged += (_, _) => { if (!filling && contents.SelectedItem is ListBoxItem { Tag: LogicPage page }) Open(page); };
-        clock.Tick += (_, _) => { double seconds = Math.Min(elapsed.Elapsed.TotalSeconds, 1 / 20.0); elapsed.Restart(); Step(seconds); };
+        clock.Tick += (_, _) => { double seconds = Math.Min(elapsed.Elapsed.TotalSeconds, 1 / 20.0); if (Preview.IsStepping) return; elapsed.Restart(); _ = StepAsync(seconds); };
         Canvas.Selected += (node, row) => ShowSource(row?.Source ?? node?.Source);
         Canvas.Opened += OnOpened;
 
@@ -117,7 +117,11 @@ public sealed class LogicPanel : UserControl
     public SceneLogic? Scene => scene?.Logic;
     public string Status => status.Text ?? "";
     public LogicPage Page { get; private set; } = new LogicPage.Overview();
-    public bool IsPlaying => Preview.Engine != null;
+    public bool IsPlaying => Preview.Game != null;
+
+    // On a system where the game would still use the player's own folders, Play stays off unless
+    // the host turns this on.
+    public bool AllowRealSaves { get; set; }
 
     // An editor that shows the code itself can turn the panel's own copy off.
     public bool ShowsSource { get; set; } = true;
@@ -307,7 +311,9 @@ public sealed class LogicPanel : UserControl
         Refresh(keepPlace: true);
     }
 
-    // Plays the scene from a traced copy of its code, with its files kept in a temporary folder.
+    private const string PlayNote = "Play runs the game's own code with your permissions, like starting the game. Its saves go to a temporary folder. This is not a sandbox for code you do not trust.";
+
+    // Plays the scene from a traced copy of its code, in a process of its own.
     public async Task StartPlayingAsync(bool selfDriven = true)
     {
         if (shown is not { } from || scene is not { } read) return;
@@ -320,11 +326,11 @@ public sealed class LogicPanel : UserControl
             var (traced, problem) = await workspace.CompileAsync(from, read.Logic.Name, cancel.Token);
             if (cancel.IsCancellationRequested) return;
             if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
-            Preview.Play(traced.Start(), read.Logic, from.Folder);
-            status.Text = (from == project ? "Playing." : "Playing the last version without errors.") + " Saves go to a temporary folder, so your own are safe.";
+            previewFrame.IsVisible = true;
+            await Preview.PlayAsync(traced, cancel.Token, AllowRealSaves);
+            status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + PlayNote;
             legend.Text = GraphPainter.CountsLegend + "\n" + GraphPainter.RowsLegend;
             play.Content = "Stop";
-            previewFrame.IsVisible = true;
             RevealSide();
             Preview.Focus();
             if (!selfDriven) return;
@@ -335,7 +341,7 @@ public sealed class LogicPanel : UserControl
         catch (Exception problem)
         {
             StopPlaying();
-            status.Text = "The scene could not be played: " + (problem.InnerException ?? problem).Message;
+            status.Text = problem is TraceException ? problem.Message : "The scene could not be played: " + (problem.InnerException ?? problem).Message;
         }
         finally { if (starting == cancel) starting = null; cancel.Dispose(); }
     }
@@ -352,15 +358,15 @@ public sealed class LogicPanel : UserControl
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
     }
 
-    public void Step(double seconds)
+    public async Task StepAsync(double seconds)
     {
         try
         {
-            Preview.Step(seconds);
-            if (Preview.Heat is not { } heat) return;
-            Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = Preview.CurrentStages() };
-            if (Preview.Problem is { } fault) { status.Text = "The game stopped: " + fault; clock.Stop(); }
-            else if (!Preview.IsOnTracedScene) status.Text = "The game has moved to another scene. Counts here stay as they were.";
+            await Preview.StepAsync(seconds);
+            if (Preview is not { Heat: { } heat, Game: { } game }) return;
+            Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = game.CurrentStages() };
+            if (game.Problem is { } problem) { status.Text = problem; clock.Stop(); }
+            else if (!game.IsOnTracedScene) status.Text = "The game has moved to another scene. Counts here stay as they were.";
         }
         catch (Exception problem) { clock.Stop(); status.Text = "The game stopped: " + problem.Message; }
     }

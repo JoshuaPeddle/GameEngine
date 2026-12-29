@@ -5,6 +5,7 @@ namespace GameEngine.Editor.Graph.Tests;
 
 // Each test gives the reader one C# construct and states in full what the graph must say about
 // it. The outline is compared whole, so a dropped or misplaced step fails too.
+[Parallelizable(ParallelScope.All)]
 public class TruthTests
 {
     private const string Fields = """

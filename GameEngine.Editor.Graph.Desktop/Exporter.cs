@@ -1,10 +1,9 @@
 using GameEngine.Core;
-using GameEngine.Core.Systems;
-using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Layout;
 using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Rendering;
 using GameEngine.Editor.Graph.Runtime;
+using GameEngine.Editor.Graph.Worker;
 using SkiaSharp;
 
 namespace GameEngine.Editor.Graph.Desktop;
@@ -51,8 +50,8 @@ internal static class Exporter
             var state = new PaintState();
             if (Value("--play") is { } seconds)
             {
-                using var trace = TracedScene.Compile(project.Compilation, extracted, project.Folder).Start();
-                var stages = Play(trace, logic, project.Folder, double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture), Value("--hold"));
+                using var trace = await TracedScene.Compile(project.Compilation, extracted, project.Folder).StartAsync(1280, 800);
+                var stages = await PlayAsync(trace, double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture), Value("--hold"));
                 var counts = trace.Counts.ToArray();
                 state = new PaintState { Count = site => trace.Unmeasured.Contains(site) ? null : counts[site], Heat = site => counts[site] > 0 ? 0.35f : 0, Current = stages };
             }
@@ -66,22 +65,14 @@ internal static class Exporter
         string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
     }
 
-    private static IReadOnlySet<string> Play(LogicTrace trace, SceneLogic logic, string content, double seconds, string? keys)
+    private static async Task<IReadOnlySet<string>> PlayAsync(PlayedScene game, double seconds, string? keys)
     {
-        using var engine = new Engine(audioEnabled: false, assetSource: GamePreview.Content(content));
-        engine.SizeChanged(1280, 800);
-        var scene = trace.CreateScene();
-        engine.ChangeScene(scene);
-        engine.Tick(1 / 60.0);
-        engine.NotifyFirstPresent();
-        var input = engine.Systems.Get<InputSystem>();
-        var held = (keys ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Enum.Parse<GeKeys>).ToList();
+        var held = (keys ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(k => Enum.Parse<GeKeys>(k).ToString()).ToArray();
         for (int frame = 0; frame < seconds * 60; frame++)
         {
-            foreach (var key in held) { if (frame % 60 == 5) input.KeyDown(key); if (frame % 60 == 35) input.KeyUp(key); }
-            engine.Tick(1 / 60.0);
-            if (engine.Fault is { } fault) throw new InvalidOperationException($"{fault}");
+            await game.AskAsync(new PlayRequest { Id = 0, Operation = PlayRequest.Advance, Ticks = [1 / 60.0], KeysDown = frame % 60 == 5 ? held : [], KeysUp = frame % 60 == 35 ? held : [] });
+            if (game.Problem is { } problem) throw new InvalidOperationException(problem);
         }
-        return trace.Current is { } playing && trace.IsOnTracedScene ? new StageReader(playing, logic).Current() : new HashSet<string>();
+        return game.CurrentStages() ?? new HashSet<string>();
     }
 }

@@ -5,6 +5,7 @@ namespace GameEngine.Editor.Graph.Tests;
 // Writes random conditions, reads the graph's English back as logic, and checks that both agree
 // for every value the variables can take. Saying the opposite of the code is the worst mistake
 // this tool could make, and it is easy to make when a condition is turned round.
+[Parallelizable(ParallelScope.All)]
 public class ConditionMeaningTests
 {
     private abstract record Test

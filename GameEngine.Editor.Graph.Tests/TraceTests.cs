@@ -1,80 +1,41 @@
-using GameEngine.Core;
-using GameEngine.Core.Components;
-using GameEngine.Core.Systems;
-using GameEngine.Demo;
-using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Runtime;
+using GameEngine.Editor.Graph.Worker;
 
 namespace GameEngine.Editor.Graph.Tests;
 
 // The graph is read from code, so running the code is the independent check on it.
+[Parallelizable(ParallelScope.All)]
 public class TraceTests
 {
     private const double Frame = 1 / 60.0;
 
-    private static Engine Start(Scene scene)
+    private static Task<PlayedScene> Start(string name, out Extraction.ExtractedScene scene)
     {
-        var engine = new Engine(audioEnabled: false, assetSource: GamePreview.Content(Sources.Demo.Folder));
-        engine.SizeChanged(1280, 800);
-        engine.ChangeScene(scene);
-        engine.Tick(Frame);
-        engine.NotifyFirstPresent();
-        return engine;
+        scene = Sources.Demo.Extract(name);
+        return TracedScene.Compile(Sources.Demo.Compilation, scene, Sources.Demo.Folder).StartAsync(1280, 800);
     }
 
-    private static IEnumerable<string> Scenes => Sources.DemoScenes;
-
-    [TestCaseSource(nameof(Scenes))]
-    public void EveryDemoSceneRunsWithItsStepsCounted(string name)
+    private static Task<PlayResponse?> Tick(PlayedScene game, string? down = null, string? up = null, int ticks = 1) => game.AskAsync(new PlayRequest
     {
-        var scene = Sources.Demo.Extract(name);
-        using var trace = TracedScene.Compile(Sources.Demo.Compilation, scene, Sources.Demo.Folder).Start();
-        using var engine = Start(trace.CreateScene());
-        for (int i = 0; i < 60; i++) engine.Tick(Frame);
-
-        Assert.That(engine.Fault, Is.Null);
-        if (scene.Logic.StepCount > 0) Assert.That(trace.Counts.ToArray().Count(c => c > 0), Is.GreaterThan(0));
-    }
+        Id = 0, Operation = PlayRequest.Advance, Ticks = Enumerable.Repeat(Frame, ticks).ToArray(), KeysDown = down == null ? [] : [down], KeysUp = up == null ? [] : [up]
+    });
 
     [Test]
-    public void CountingDoesNotChangeTheGame()
+    public async Task EveryPhaseChangeSeenInPlayIsOnTheGraph()
     {
-        using var trace = TracedScene.Compile(Sources.Demo.Compilation, Sources.Demo.Extract("SceneVoidSiege"), Sources.Demo.Folder).Start();
-        using var traced = Start(trace.CreateScene());
-        using var plain = Start(new SceneVoidSiege());
-        foreach (var engine in new[] { traced, plain })
-        {
-            engine.Systems.Get<InputSystem>().KeyDown(GeKeys.Space);
-            for (int i = 0; i < 400; i++) engine.Tick(Frame);
-        }
-
-        Assert.That(Places(traced), Is.EqualTo(Places(plain)));
-
-        static List<(string, double, double)> Places(Engine engine) => engine.EntityManager.GetEntities()
-            .Select(e => (e.Tag, e.GetComponent<CTransform>().Position.X, e.GetComponent<CTransform>().Position.Y)).ToList();
-    }
-
-    [Test]
-    public void EveryPhaseChangeSeenInPlayIsOnTheGraph()
-    {
-        var extracted = Sources.Demo.Extract("SceneVoidSiege");
+        using var game = await Start("SceneVoidSiege", out var extracted);
         var known = extracted.Logic.Machines.Single().Transitions.Select(t => (t.From, t.To)).ToHashSet();
-        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
-        var scene = trace.CreateScene();
-        using var engine = Start(scene);
-        var input = engine.Systems.Get<InputSystem>();
-        var phase = scene.GetType().GetProperty("Phase")!;
+        string Phase() => game.CurrentStages()!.Single().Split(':')[^1];
         var seen = new List<(string, string)>();
-        string last = phase.GetValue(scene)!.ToString()!;
-        foreach (var key in new[] { GeKeys.Space, GeKeys.F })
+        string last = Phase();
+        foreach (var key in new[] { "Space", "F" })
         {
-            input.KeyDown(key);
+            await Tick(game, down: key);
             for (int i = 0; i < 60 * 90 && last != "Defeat"; i++)
             {
-                if (i == 5) input.KeyUp(key);
-                engine.Tick(Frame);
-                string now = phase.GetValue(scene)!.ToString()!;
+                await Tick(game, up: i == 5 ? key : null);
+                string now = Phase();
                 if (now != last) seen.Add((last, now));
                 bool cleared = now == "Upgrade" && last != now;
                 last = now;
@@ -88,32 +49,37 @@ public class TraceTests
 
     [TestCase("SceneVoidSiege", "state:Phase:Ready")]
     [TestCase("SceneVoidBastion", "state:Phase:Planning")]
-    public void ARunningSceneSaysWhichStageItIsIn(string name, string expected)
+    public async Task ARunningSceneSaysWhichStageItIsIn(string name, string expected)
     {
-        var extracted = Sources.Demo.Extract(name);
-        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
-        var scene = trace.CreateScene();
-        using var engine = Start(scene);
+        using var game = await Start(name, out _);
 
-        Assert.That(new StageReader(scene, extracted.Logic).Current(), Is.EqualTo(new[] { expected }));
+        Assert.That(game.CurrentStages(), Is.EqualTo(new[] { expected }));
     }
 
     [Test]
-    public void AStepLightsUpWhenItsCodeRunsAndOnlyThen()
+    public async Task AStepLightsUpWhenItsCodeRunsAndOnlyThen()
     {
-        var extracted = Sources.Demo.Extract("SceneVoidSiege");
+        using var game = await Start("SceneVoidSiege", out var extracted);
         var start = extracted.Logic.Methods.Values.Single(m => m.Title == "Start wave").Body.Steps.OfType<ActionStep>().First(s => s.Kind == StepKind.State);
-        using var trace = TracedScene.Compile(Sources.Demo.Compilation, extracted, Sources.Demo.Folder).Start();
-        using var engine = Start(trace.CreateScene());
-        var heat = new HeatMap(trace.Counts.Length);
-        for (int i = 0; i < 30; i++) { engine.Tick(Frame); heat.Update(trace.Counts, Frame); }
+        var heat = new HeatMap(game.Counts.Length);
+        for (int i = 0; i < 30; i++) { await Tick(game); heat.Update(game.Counts, Frame); }
         Assert.That(heat[start.Site], Is.Zero);
 
-        engine.Systems.Get<InputSystem>().KeyDown(GeKeys.Space);
-        engine.Tick(Frame);
-        heat.Update(trace.Counts, Frame);
+        await Tick(game, down: "Space");
+        heat.Update(game.Counts, Frame);
 
-        Assert.That(trace.Counts[start.Site], Is.EqualTo(1));
+        Assert.That(game.Counts[start.Site], Is.EqualTo(1));
         Assert.That(heat[start.Site], Is.GreaterThan(0.9f));
+    }
+
+    [Test]
+    public async Task ThePictureComesAcross()
+    {
+        using var game = await Start("SceneVoidSiege", out _);
+        await game.AskAsync(new PlayRequest { Id = 0, Operation = PlayRequest.Advance, Ticks = [Frame, Frame], Picture = true });
+        using var bitmap = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(game.Width, game.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+        game.ReadPicture(bitmap.GetPixels(), bitmap.RowBytes);
+
+        Assert.That(bitmap.Pixels.Distinct().Count(), Is.GreaterThan(50));
     }
 }

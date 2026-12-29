@@ -2,6 +2,7 @@ using GameEngine.Editor.Graph.Model;
 
 namespace GameEngine.Editor.Graph.Tests;
 
+[Parallelizable(ParallelScope.All)]
 public class ExtractionTests
 {
     [Test]

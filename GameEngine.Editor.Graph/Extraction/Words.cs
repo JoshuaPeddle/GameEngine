@@ -43,6 +43,9 @@ internal static class Words
         return text.Length == 0 ? tag : text.ToString();
     }
 
+    // "an int", "a coin".
+    public static string A(string thing) => (thing.Length > 0 && thing[0] is 'a' or 'e' or 'i' or 'o' or 'u' ? "an " : "a ") + thing;
+
     public static string Clip(string text, int length) =>
         text.Length <= length ? text : text[..(length - 1)].TrimEnd(' ', ',', '(') + "…";
 

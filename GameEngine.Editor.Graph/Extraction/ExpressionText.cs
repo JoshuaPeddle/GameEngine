@@ -148,7 +148,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         // `x is Stage.Won` parses as a type test, but asks the same question as `==`.
         if (kind == SyntaxKind.IsExpression)
         {
-            if (code.Constant(b.Right) == null) return $"{Describe(b.Left, scope)} is {(negated ? "not " : "")}a {Words.ComponentName(b.Right.ToString())}";
+            if (code.Constant(b.Right) == null) return $"{Describe(b.Left, scope)} is {(negated ? "not " : "")}{Words.A(Words.ComponentName(b.Right.ToString()))}";
             kind = SyntaxKind.EqualsExpression;
         }
         if (negated)
@@ -306,7 +306,17 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
     public string PatternWords(PatternSyntax pattern, Binding scope)
     {
         string words = Pattern(pattern, scope, false);
-        return words.StartsWith("is ", StringComparison.Ordinal) ? words[3..] : words;
+        return Bare(words);
+    }
+
+    // What follows "is" when the pattern is one of several, or part of a larger one.
+    private static string Bare(string text) => text.StartsWith("is ", StringComparison.Ordinal) ? text[3..] == "missing" ? "nothing" : text[3..] : text == "exists" ? "something" : text;
+
+    // Lists of different kinds inside each other keep their brackets.
+    private string PatternPart(PatternSyntax pattern, Binding scope, string inside)
+    {
+        string words = Bare(Pattern(pattern, scope, false));
+        return !Words.IsBracketed(words, inside == " and " ? " or " : " and ") ? $"({words})" : words;
     }
 
     private string Pattern(PatternSyntax pattern, Binding scope, bool negated)
@@ -318,17 +328,17 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
             case UnaryPatternSyntax u: return Pattern(u.Pattern, scope, !negated);
             case ConstantPatternSyntax c: return IsNull(c.Expression) ? (negated ? "exists" : "is missing") : not + Unquote(Describe(c.Expression, scope));
             case BinaryPatternSyntax { RawKind: (int)SyntaxKind.OrPattern }:
-                return "is " + OneOf(Alternatives(pattern).Select(p => Trim(Pattern(p, scope, false))).ToList(), negated);
+                return "is " + OneOf(Alternatives(pattern).Select(p => PatternPart(p, scope, " or ")).ToList(), negated);
             case BinaryPatternSyntax both:
-                string range = Trim(Pattern(both.Left, scope, false)) + " and " + Trim(Pattern(both.Right, scope, false));
+                string range = PatternPart(both.Left, scope, " and ") + " and " + PatternPart(both.Right, scope, " and ");
                 return negated ? $"is not ({range})" : "is " + range;
             case RelationalPatternSyntax r: return (negated ? "is not " : "is ") + r.OperatorToken.Text.Replace(">=", "≥").Replace("<=", "≤") + " " + Describe(r.Expression, scope);
-            case RecursivePatternSyntax { PropertyPatternClause.Subpatterns.Count: 0 } or VarPatternSyntax: return negated ? "is missing" : "exists";
-            case DeclarationPatternSyntax d: return $"{not}a {Words.ComponentName(d.Type.ToString())}";
+            case VarPatternSyntax: return not + "anything";
+            case RecursivePatternSyntax { Type: null, PositionalPatternClause: null, PropertyPatternClause.Subpatterns.Count: 0 }: return negated ? "is missing" : "exists";
+            case DeclarationPatternSyntax d: return not + Words.A(Words.ComponentName(d.Type.ToString()));
+            case TypePatternSyntax t: return not + Words.A(Words.ComponentName(t.Type.ToString()));
             default: return not + Raw(pattern);
         }
-
-        static string Trim(string text) => text.StartsWith("is ", StringComparison.Ordinal) ? text[3..] : text;
     }
 
     private static IEnumerable<PatternSyntax> Alternatives(PatternSyntax p) =>
@@ -455,6 +465,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
     public string NameOf(ISymbol symbol, Binding scope)
     {
         if (symbol is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum }) return Words.Split(symbol.Name);
+        if (symbol is INamedTypeSymbol { SpecialType: not SpecialType.None } basic) return basic.ToDisplayString();
         if (symbol is INamedTypeSymbol) return Words.ComponentName(symbol.Name);
         if (symbol is IParameterSymbol { Name: "value", ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.PropertySet } }) return "the new value";
         if (symbol is ILocalSymbol local)
@@ -544,6 +555,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
         return e.WhenNotNull switch
         {
             MemberBindingExpressionSyntax m => owner + " " + Words.Lower(m.Name.Identifier.Text),
+            InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax { Name.Identifier.Text: "Invoke" } } call when code.Symbol(call) is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke } => Describe(call, scope),
             InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax m } => m.Name.Identifier.Text is "GetComponent" or "TryGetComponent"
                 ? owner : owner + " " + Words.Lower(m.Name.Identifier.Text),
             _ => owner
@@ -554,8 +566,13 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers, string? 
     {
         if (IsComponentLookup(call, out var owner)) return Describe(owner, scope);
         var method = code.Symbol(call) as IMethodSymbol;
+        if (method?.MethodKind == MethodKind.DelegateInvoke)
+        {
+            string held = Describe(DelegateSources.Called(call), scope);
+            return call.ArgumentList.Arguments.Count == 0 ? held : $"{held} ({string.Join(", ", call.ArgumentList.Arguments.Select(a => Item(a.Expression, scope)))})";
+        }
         string name = method?.Name ?? Raw(call.Expression);
-        var arguments = call.ArgumentList.Arguments.Where(a => a.Expression is not DeclarationExpressionSyntax).Select(a => a.Expression).ToList();
+        var arguments = call.ArgumentList.Arguments.Where(a => a.Expression is not DeclarationExpressionSyntax && !a.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)).Select(a => a.Expression).ToList();
         string First() => arguments.Count > 0 ? Describe(arguments[0], scope) : "";
         if (method?.ContainingType?.Name == "Math")
             return name switch

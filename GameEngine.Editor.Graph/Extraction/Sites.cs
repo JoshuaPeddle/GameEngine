@@ -4,8 +4,8 @@ using Microsoft.CodeAnalysis;
 namespace GameEngine.Editor.Graph.Extraction;
 
 // Where a count is taken: as a statement starts, as an expression is evaluated, when control
-// comes out of a statement, on entering a body, or when a named method is run as a callback.
-public enum Place { Before, Value, After, Body, Callback }
+// comes out of a statement, or on entering a body.
+public enum Place { Before, Value, After, Body }
 
 public readonly record struct SiteKey(SyntaxNode Node, Place Place);
 

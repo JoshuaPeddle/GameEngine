@@ -9,13 +9,93 @@ public sealed partial class SceneLogicExtractor
 {
     private sealed record SpawnedEntity(string Tag, bool IsLabel);
 
+    private const string OwnCode = ", through its own code";
+
+    // Reads one whole expression, then writes down anything in it that runs and was not put into
+    // words on the way. Being quiet about code that runs is the one thing the graph must not do.
+    private void Whole(ExpressionSyntax expression, Binding scope, StepList steps, Action read)
+    {
+        if (reading) { read(); return; }
+        Scoped(() =>
+        {
+            reading = true;
+            read();
+            foreach (var node in expression.DescendantNodesAndSelf(n => n is not AnonymousFunctionExpressionSyntax))
+            {
+                Unseen(node, scope, steps);
+                if (node is IdentifierNameSyntax { Parent: MemberAccessExpressionSyntax whole } && whole.Name == node) continue;
+                if (said.Add(node) && effects.DoesItself(node)) steps.Add(new ActionStep(StepKind.Call, "This also runs code that is not shown in its place: " + Words.Clip(Flat(node), 100), Span(node), -1));
+            }
+        });
+    }
+
+    private void Skip(SyntaxNode part)
+    {
+        foreach (var node in part.DescendantNodesAndSelf()) { said.Add(node); foreach (var call in unseen.At(node)) said.Add(call); }
+    }
+
+    // Writes down what the compiler calls at this place without the author writing a call.
+    private void Unseen(SyntaxNode node, Binding scope, StepList steps, Func<ImplicitCall, bool>? only = null)
+    {
+        foreach (var call in unseen.At(node))
+        {
+            if (only?.Invoke(call) == false || !said.Add(call) || !effects.Does(call)) continue;
+            string What(SyntaxNode at) => Words.Clip(at is ExpressionSyntax e ? text.Describe(e, scope) : Flat(at), 80);
+            int site = node is ExpressionSyntax ? sites.Get(node, Place.Value, scope) : -1;
+            if (call.Method == null) { steps.Add(new ActionStep(StepKind.Call, "This runs code that is not shown, chosen while the game runs: " + Words.Clip(Flat(node), 80), Span(node), site)); continue; }
+            string words = call.Kind switch
+            {
+                Runs.Operator => "Work out " + node switch
+                {
+                    AssignmentExpressionSyntax a => $"{What(a.Left)} {a.OperatorToken.Text.TrimEnd('=')} {What(a.Right)}",
+                    PostfixUnaryExpressionSyntax p => $"{What(p.Operand)} {p.OperatorToken.Text[0]} 1",
+                    PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p => $"{What(p.Operand)} {p.OperatorToken.Text[0]} 1",
+                    _ => What(node)
+                },
+                Runs.Conversion => $"Turn {What(node)} into {Words.A(TypeWords(call.Method.ReturnType))}",
+                Runs.Read => "Work out " + (node is ElementAccessExpressionSyntax ? What(node) : Words.Lower(call.Method.AssociatedSymbol?.Name ?? call.Method.Name)),
+                Runs.Write => "Set " + Words.Lower(call.Method.AssociatedSymbol?.Name ?? call.Method.Name),
+                Runs.Finish => "Finish with it",
+                Runs.Next => (call.Method.Name == "Dispose" ? "Finish with " : "Get the next one from ") + (node is CommonForEachStatementSyntax loop ? What(loop.Expression) : "it"),
+                Runs.Text => $"Put {What(call.Written)} into words",
+                Runs.Fill => "Fill in the new " + Words.Lower(call.Method.ContainingType.Name),
+                Runs.Listen => Words.Title(call.Method.Name),
+                Runs.Split => $"Take {(node is AssignmentExpressionSyntax a ? What(a.Right) : What(node))} apart",
+                _ => $"This may also run {Words.Lower(call.Method.ContainingType.Name)} {Words.Lower(call.Method.Name)}"
+            };
+            steps.Add(new ActionStep(StepKind.Call, Words.Sentence(words + (call.Kind == Runs.Library ? "" : OwnCode)), Span(node), site, MethodNode(call.Method, null)));
+        }
+    }
+
+    // A change to a property whose setter does more than keep the value leads to that setter.
+    private void AddSet(ActionStep step, ExpressionSyntax target, Binding scope, StepList steps)
+    {
+        var setters = effects.Setters(target, scope.Self);
+        if (setters.Count == 0) { steps.Add(step); return; }
+        var kind = step.Kind is StepKind.Timer or StepKind.Visual or StepKind.Detail ? StepKind.State : step.Kind;
+        string aside = setters.All(effects.HasEffects) ? OwnCode : "";
+        if (setters.Count == 1) { steps.Add(step with { Kind = kind, Text = step.Text + aside, Target = MethodNode(setters[0], scope.Self) }); return; }
+        steps.Add(step with { Kind = kind, Text = step.Text + aside });
+        foreach (var setter in setters) steps.Add(new ActionStep(StepKind.Call, $"{Words.Sentence(Words.Lower(setter.AssociatedSymbol!.Name))} changes, if this is {Words.A(Words.Lower(setter.ContainingType.Name))}", step.Source, -1, MethodNode(setter, null)));
+    }
+
     // Writes down everything evaluating an expression does, in order. Parts that only sometimes
     // run, such as the right side of `&&`, go under the condition that decides it. `whole` is the
     // statement the expression makes up, or null when it is part of something larger.
     private void Evaluate(ExpressionSyntax? expression, SyntaxNode? whole, Place place, Binding scope, StepList steps)
     {
         if (expression == null) return;
-        expression = CodeModel.Strip(expression);
+        var outer = expression;
+        Whole(outer, scope, steps, () =>
+        {
+            var inner = CodeModel.Strip(outer);
+            Read(inner, whole, place, scope, steps);
+            for (SyntaxNode at = inner; ; at = at.Parent!) { Unseen(at, scope, steps); if (at == outer) break; }
+        });
+    }
+
+    private void Read(ExpressionSyntax expression, SyntaxNode? whole, Place place, Binding scope, StepList steps)
+    {
         switch (expression)
         {
             case LiteralExpressionSyntax or ThisExpressionSyntax or BaseExpressionSyntax or TypeSyntax and not NameSyntax or DefaultExpressionSyntax or TypeOfExpressionSyntax or SizeOfExpressionSyntax:
@@ -32,6 +112,7 @@ public sealed partial class SceneLogicExtractor
                 break;
             case ConditionalExpressionSyntax choice: Choose(choice); break;
             case SwitchExpressionSyntax choice: ChooseArm(choice); break;
+            case RefExpressionSyntax taken: Evaluate(taken.Expression, null, Place.Value, scope, steps); break;
             case ConditionalAccessExpressionSyntax access: IfThere(access); return;
             case InvocationExpressionSyntax call: Invoke(call, whole, place, scope, steps); return;
             case BaseObjectCreationExpressionSyntax created: Create(created); break;
@@ -41,7 +122,8 @@ public sealed partial class SceneLogicExtractor
                 return;
             case IdentifierNameSyntax or MemberAccessExpressionSyntax:
                 if (expression is MemberAccessExpressionSyntax { Expression: var owner }) Evaluate(owner, null, Place.Value, scope, steps);
-                if (code.Symbol(expression) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null && effects.HasEffects(getter))
+                said.Add(expression);
+                if (code.Symbol(expression) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && effects.DoesItself(expression))
                     Run(null, getter, expression, expression, Place.Value, scope, steps);
                 break;
             case QueryExpressionSyntax query:
@@ -55,12 +137,15 @@ public sealed partial class SceneLogicExtractor
 
         void Count(ExpressionSyntax step, ExpressionSyntax target, string sign)
         {
+            said.Add(step);
             var node = whole ?? step;
             int site = sites.Get(node, whole == null ? Place.Value : place, scope);
             foreach (var part in Parts(target)) Evaluate(part, null, Place.Value, scope, steps);
+            Unseen(step, scope, steps);
+            Unseen(target, scope, steps);
             if (!effects.Changes(target)) { if (whole != null) Detail(node, site, steps); return; }
             string subject = text.Describe(target, scope);
-            steps.Add(new ActionStep(StepKind.State, Words.Sentence($"{subject} {(sign == "++" ? "+1" : "-1")}"), Span(node), site, SetterNode(target), subject));
+            AddSet(new ActionStep(StepKind.State, Words.Sentence($"{subject} {(sign == "++" ? "+1" : "-1")}"), Span(node), site, null, subject), target, scope, steps);
         }
 
         void Shortcut(ExpressionSyntax left, ExpressionSyntax right, bool negated)
@@ -84,7 +169,7 @@ public sealed partial class SceneLogicExtractor
 
         void Choose(ConditionalExpressionSyntax choice)
         {
-            if (text.Known(choice.Condition, scope) is { } known) { Evaluate(known ? choice.WhenTrue : choice.WhenFalse, null, Place.Value, scope, steps); return; }
+            if (text.Known(choice.Condition, scope) is { } known) { Skip(choice.Condition); Skip(known ? choice.WhenFalse : choice.WhenTrue); Evaluate(known ? choice.WhenTrue : choice.WhenFalse, null, Place.Value, scope, steps); return; }
             Evaluate(choice.Condition, null, Place.Value, scope, steps);
             var yes = Nested(choice.WhenTrue);
             var no = Nested(choice.WhenFalse);
@@ -99,6 +184,7 @@ public sealed partial class SceneLogicExtractor
         void ChooseArm(SwitchExpressionSyntax choice)
         {
             Evaluate(choice.GoverningExpression, null, Place.Value, scope, steps);
+            Unseen(choice, scope, steps);
             string subject = text.Describe(choice.GoverningExpression, scope);
             var branches = choice.Arms.Select(arm => new LogicBranch(Words.Clip($"{subject} is {(arm.Pattern is DiscardPatternSyntax ? "anything else" : text.PatternWords(arm.Pattern, scope))}"
                 + (arm.WhenClause == null ? "" : " when " + text.Condition(arm.WhenClause.Condition, scope)), 200), arm.Pattern is DiscardPatternSyntax, Nested(arm.Expression), Span(arm), -1)).Where(b => b.Body.Steps.Count > 0).ToList();
@@ -124,9 +210,10 @@ public sealed partial class SceneLogicExtractor
             foreach (var argument in created.ArgumentList?.Arguments ?? []) Evaluate(argument.Expression, null, Place.Value, scope, steps);
             foreach (var value in created.Initializer?.Expressions ?? [])
                 Evaluate(value is AssignmentExpressionSyntax set ? set.Right : value, null, Place.Value, scope, steps);
+            said.Add(created);
             var constructor = code.Symbol(created) as IMethodSymbol;
             if (constructor == null || !code.IsOwn(constructor)) { if (effects.CreatingDoesMore(created)) AsCode(whole ?? created, sites.Get(whole ?? created, whole == null ? Place.Value : place, scope), steps); }
-            else if (CodeModel.BodyOf(constructor) != null && effects.CreatingDoesMore(created)) steps.Add(new ActionStep(StepKind.Call, "Make a " + Words.Lower(constructor.ContainingType.Name), Span(created), sites.Get(created, Place.Value, scope), MethodNode(constructor, null)));
+            else if (effects.CreatingDoesMore(created)) steps.Add(new ActionStep(StepKind.Call, "Make " + Words.A(Words.Lower(constructor.ContainingType.Name)), Span(created), sites.Get(created, Place.Value, scope), MethodNode(constructor, null)));
             HandedOver(created.ArgumentList, constructor, Words.Lower(created is ObjectCreationExpressionSyntax o ? o.Type.ToString() : "it"), scope, steps);
         }
     }
@@ -140,10 +227,9 @@ public sealed partial class SceneLogicExtractor
             else if (child is not StatementSyntax) foreach (var inner in Parts(child)) yield return inner;
     }
 
-    private string? SetterNode(ExpressionSyntax target) => effects.Setter(target) is { } setter && !CodeModel.IsVirtual(setter) ? MethodNode(setter, null) : null;
-
     private void Assign(AssignmentExpressionSyntax a, SyntaxNode? whole, Place place, Binding scope, StepList steps)
     {
+        said.Add(a);
         var node = whole ?? a;
         int Site() => sites.Get(node, whole == null ? Place.Value : place, scope);
         var left = CodeModel.Strip(a.Left);
@@ -168,7 +254,7 @@ public sealed partial class SceneLogicExtractor
             if (!effects.Changes(left)) { steps.AddRange(inner.ToBlock().Steps); if (whole != null) Detail(node, Site(), steps); return; }
             if (IsWiring(left, value)) { steps.AddRange(inner.ToBlock().Steps); Detail(node, Site(), steps); return; }
             string name = text.Describe(left, scope);
-            inner.Add(new ActionStep(KindOf(target, left), Words.Sentence(Words.Clip($"{name} = {text.Describe(value, scope)}", 160)), Span(node), -1, SetterNode(left), name));
+            AddSet(new ActionStep(KindOf(target, left), Words.Sentence(Words.Clip($"{name} = {text.Describe(value, scope)}", 160)), Span(node), -1, null, name), left, scope, inner);
             steps.Add(new DecisionStep(null, [new LogicBranch(text.Exists(left, scope, negated: true), false, inner.ToBlock(), Span(node), -1)], Span(node), Site()));
             return;
         }
@@ -177,7 +263,7 @@ public sealed partial class SceneLogicExtractor
             AddSpawnChain(chain, node, whole == null ? Place.Value : place, target, scope, steps);
             return;
         }
-        if (value is AnonymousFunctionExpressionSyntax kept)
+        if (value is AnonymousFunctionExpressionSyntax kept && effects.Setters(left, scope.Self).Count == 0)
         {
             if (effects.HasEffects(kept.Body)) Later(kept, $"code kept in {text.Describe(left, scope)}, to run when that is called", scope, steps);
             else Detail(node, Site(), steps);
@@ -185,8 +271,10 @@ public sealed partial class SceneLogicExtractor
         }
         int before = steps.Count;
         var targets = new List<ExpressionSyntax> { left };
-        while (value is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } next && a.IsKind(SyntaxKind.SimpleAssignmentExpression)) { targets.Add(CodeModel.Strip(next.Left)); value = CodeModel.Strip(next.Right); }
+        while (value is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } next && a.IsKind(SyntaxKind.SimpleAssignmentExpression)) { said.Add(next); targets.Add(CodeModel.Strip(next.Left)); value = CodeModel.Strip(next.Right); }
         Evaluate(value, null, Place.Value, scope, steps);
+        Unseen(a, scope, steps);
+        Unseen(left, scope, steps);
         if (!targets.Any(effects.Changes)) { if (steps.Count == before && whole != null) Detail(node, Site(), steps); return; }
         if (targets.Count == 1 && IsWiring(left, value)) { Detail(node, Site(), steps); return; }
 
@@ -198,13 +286,15 @@ public sealed partial class SceneLogicExtractor
             return;
         }
         string subject = string.Join(", ", targets.Where(effects.Changes).Select(t => text.Describe(t, scope)));
+        var last = targets.FirstOrDefault(t => effects.Setters(t, scope.Self).Count > 0) ?? left;
         int winds = TimerIndex.Winds(a);
-        if (winds != 0 && timers.IsTimer(target)) { steps.Add(new ActionStep(StepKind.Timer, (winds < 0 ? "Count down " : "Count up ") + subject, Span(node), Site(), null, subject)); return; }
+        if (winds != 0 && timers.IsTimer(target)) { AddSet(new ActionStep(StepKind.Timer, (winds < 0 ? "Count down " : "Count up ") + subject, Span(node), Site(), null, subject), last, scope, steps); return; }
         var kind = KindOf(target, left);
         string? words2 = kind == StepKind.State && IsMessage(a, value) ? null : AssignText(a, kind, subject, target, value, scope);
-        if (kind == StepKind.State && IsMessage(a, value)) steps.Add(new ActionStep(StepKind.Say, text.Describe(value, scope), Span(node), Site(), SetterNode(left), subject));
+        if (kind == StepKind.State && IsMessage(a, value)) AddSet(new ActionStep(StepKind.Say, text.Describe(value, scope), Span(node), Site(), null, subject), last, scope, steps);
         else if (words2 == null) AsCode(node, Site(), steps);
-        else steps.Add(new ActionStep(kind, Words.Sentence(Words.Clip(words2, 160)), Span(node), Site(), SetterNode(left), subject));
+        else AddSet(new ActionStep(kind, Words.Sentence(Words.Clip(words2, 160)), Span(node), Site(), null, subject), last, scope, steps);
+        foreach (var other in targets.Where(t => t != last)) foreach (var setter in effects.Setters(other, scope.Self)) steps.Add(new ActionStep(StepKind.Call, Words.Sentence(text.Describe(other, scope)) + OwnCode, Span(node), -1, MethodNode(setter, scope.Self)));
 
         void Deconstruct()
         {
@@ -213,11 +303,16 @@ public sealed partial class SceneLogicExtractor
                 foreach (var part in from.Arguments) Evaluate(part.Expression, null, Place.Value, scope, steps);
                 var pairs = into.Arguments.Zip(from.Arguments).Where(p => effects.Changes(p.First.Expression)).Select(p => $"{text.Describe(p.First.Expression, scope)} = {text.Describe(p.Second.Expression, scope)}");
                 steps.Add(new ActionStep(StepKind.State, Words.Sentence(Words.Clip("At once: " + string.Join(", ", pairs), 160)), Span(node), Site()));
+                Own();
                 return;
             }
             Evaluate(a.Right, null, Place.Value, scope, steps);
+            Unseen(a, scope, steps);
             if (effects.Changes(left)) AsCode(node, Site(), steps);
             else if (whole != null) Detail(node, Site(), steps);
+            Own();
+
+            void Own() { foreach (var setter in effects.Setters(left, scope.Self)) steps.Add(new ActionStep(StepKind.Call, Words.Sentence(Words.Lower(setter.AssociatedSymbol!.Name)) + " changes" + OwnCode, Span(node), -1, MethodNode(setter, scope.Self))); }
         }
     }
 
@@ -298,7 +393,21 @@ public sealed partial class SceneLogicExtractor
 
     private void Invoke(InvocationExpressionSyntax call, SyntaxNode? whole, Place place, Binding scope, StepList steps)
     {
-        if (EffectIndex.IsNameOf(call)) return;
+        if (EffectIndex.IsNameOf(call)) { Skip(call); return; }
+        said.Add(call);
+        Call(call, whole, place, scope, steps);
+        // `TryParse(text, out lives)` sets `lives` as surely as an assignment does.
+        foreach (var given in call.ArgumentList.Arguments.Where(a => a.RefKindKeyword.RawKind != 0 && effects.Changes(a.Expression)))
+        {
+            if (!said.Add(given) || given.RefKindKeyword.IsKind(SyntaxKind.InKeyword)) continue;
+            string subject = text.Describe(given.Expression, scope), by = code.Symbol(call) is IMethodSymbol method ? (code.IsOwn(method) ? "" : TypeWords(method.ContainingType) + " ") + Words.Lower(method.Name) : "it";
+            var node = whole ?? call;
+            AddSet(new ActionStep(StepKind.State, Words.Sentence($"{subject} {(given.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) ? "is set" : "may be changed")} by {by}"), Span(node), sites.Get(node, whole == null ? Place.Value : place, scope), null, subject), given.Expression, scope, steps);
+        }
+    }
+
+    private void Call(InvocationExpressionSyntax call, SyntaxNode? whole, Place place, Binding scope, StepList steps)
+    {
         var node = whole ?? call;
         int Site() => sites.Get(node, whole == null ? Place.Value : place, scope);
         if (SpawnChain(call, scope) is { } chain) { AddSpawnChain(chain, node, whole == null ? Place.Value : place, null, scope, steps); return; }
@@ -332,9 +441,9 @@ public sealed partial class SceneLogicExtractor
                 return;
             case KnownCall.ChangeScene: GoToScene(call, node, Site(), steps); return;
             case KnownCall.Mutation when EffectIndex.Mutated(call, method) is { } changed:
-                if (effects.IsBeingBuilt(changed)) { if (whole != null) Detail(node, Site(), steps); return; }
+                if (effects.IsBeingBuilt(changed)) { HandedOver(call.ArgumentList, method, "", scope, steps, "code put in " + text.Describe(changed, scope) + ", to run when that is called"); if (whole != null) Detail(node, Site(), steps); return; }
                 Change(changed);
-                HandedOver(call.ArgumentList, method, "", scope, steps);
+                HandedOver(call.ArgumentList, method, "", scope, steps, "code put in " + text.Describe(changed, scope) + ", to run when that is called");
                 return;
             case KnownCall.Pure or KnownCall.Wiring:
                 int before = steps.Count;
@@ -370,6 +479,7 @@ public sealed partial class SceneLogicExtractor
         {
             if (Binding.Argument(call, 0) is not { } value) return "an item";
             value = CodeModel.Strip(value);
+            if (value is AnonymousFunctionExpressionSyntax) return "code";
             return value is InvocationExpressionSyntax made && Spawn(made, scope) is { } entity ? entity.Tag : Words.Clip(text.Describe(value, scope), 60);
         }
 
@@ -395,6 +505,7 @@ public sealed partial class SceneLogicExtractor
 
     private void AddSpawn(InvocationExpressionSyntax call, SpawnedEntity spawned, SyntaxNode node, Place place, ISymbol? handle, Binding scope, StepList steps)
     {
+        said.Add(call);
         foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
         if (handle != null) spawnedAt[handle] = Span(node);
         steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn, (spawned.IsLabel ? "Put up text: " : "Spawn ") + spawned.Tag, Span(node), sites.Get(node, place, scope),
@@ -423,6 +534,7 @@ public sealed partial class SceneLogicExtractor
         int at = steps.Count - 1;
         foreach (var part in chain.Parts)
         {
+            said.Add(part);
             foreach (var argument in part.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
             string component = ComponentGiven(part, (IMethodSymbol)code.Symbol(part)!);
             var spawn = (ActionStep)steps[at];
@@ -464,7 +576,7 @@ public sealed partial class SceneLogicExtractor
         var targets = code.Targets(method, receiver, scope.Self);
         int site = sites.Get(node, place, scope);
         string words = CallText(call, method, scope);
-        if (targets.Count == 0) steps.Add(new ActionStep(StepKind.Call, words, Span(node), site));
+        if (targets.Count == 0) steps.Add(new ActionStep(StepKind.Call, words + ", code that is not shown here", Span(node), site));
         else if (targets.Count == 1)
         {
             if (!effects.HasEffects(targets[0].Method)) { if (node is StatementSyntax || place != Place.Value) Detail(node, site, steps); }
@@ -508,24 +620,45 @@ public sealed partial class SceneLogicExtractor
     private void InvokeDelegate(InvocationExpressionSyntax call, SyntaxNode node, Func<int> site, Binding scope, StepList steps)
     {
         foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
-        var target = call.Expression switch
-        {
-            MemberBindingExpressionSyntax => CodeModel.Receiver(call),
-            MemberAccessExpressionSyntax { Name.Identifier.Text: "Invoke" } invoke => invoke.Expression,
-            _ => call.Expression
-        } ?? call.Expression;
+        var target = DelegateSources.Called(call);
         if (CodeModel.ChangesScene(code.Type(target))) { GoToScene(call, node, site(), steps); return; }
         var (argument2, symbol) = code.Resolve(target, scope);
         if (argument2.Expression is AnonymousFunctionExpressionSyntax lambda) steps.AddRange(Block(lambda.Body, argument2.Scope.With(scope)).Steps);
         else if (symbol is IMethodSymbol { MethodKind: not MethodKind.DelegateInvoke } method && code.IsOwn(method)) RunCallback(argument2.Expression, method, argument2.Scope, steps);
-        else if (code.Symbol(call) is IMethodSymbol { ReturnsVoid: true } || node is StatementSyntax) steps.Add(new ActionStep(StepKind.Call, "Run " + text.Describe(target, scope), Span(node), site()));
+        else RunHeld(target, node, site(), scope, steps);
+    }
+
+    // Runs whatever a variable holds: everything the game ever puts there, and a plain word when
+    // that may not be all of it.
+    private void RunHeld(ExpressionSyntax target, SyntaxNode node, int site, Binding scope, StepList steps)
+    {
+        string name = text.Describe(target, scope), run = "Run " + name;
+        var (held, open) = delegates.Of(target);
+        var doing = held.Where(h => h.Lambda != null ? effects.HasEffects(h.Lambda.Body) : code.IsOwn(h.Method) ? effects.HasEffects(h.Method!) : KnownCalls.Kind(h.Method!) != KnownCall.Pure).ToList();
+        if (doing.Count == 0 && !open) { if (node is StatementSyntax) Detail(node, site, steps); return; }
+        if (doing is [var only] && held.Count == 1 && !open) { steps.Add(Lead(only, run, site)); return; }
+        if (doing.Count == 0) { steps.Add(new ActionStep(StepKind.Call, run + ", code that is not shown here", Span(node), site)); return; }
+        var branches = doing.Take(8).Select(h => new LogicBranch($"{name} holds {Named(h)}", false, new LogicBlock([Lead(h, h.Method == null ? "Run it" : Words.Title(h.Method.Name), -1)]), Span(h.Written), -1)).ToList();
+        if (open || doing.Count > 8) branches.Add(new LogicBranch($"{name} holds something else", false, new LogicBlock([new ActionStep(StepKind.Call, "Run code that is not shown here", Span(node), -1)]), Span(node), -1));
+        steps.Add(new DecisionStep(null, branches, Span(node), site));
+
+        ActionStep Lead(HeldCode one, string words, int at)
+        {
+            if (one.Lambda != null) return new ActionStep(StepKind.Call, words, Span(node), at, KeptNode(one.Lambda, name));
+            var targets = code.IsOwn(one.Method) ? code.Targets(one.Method!, (one.Written as MemberAccessExpressionSyntax)?.Expression, null) : [];
+            return targets.Count == 1 ? new ActionStep(StepKind.Call, words, Span(node), at, MethodNode(targets[0].Method, scope.Self)) : new ActionStep(StepKind.Call, words + ", code that is not shown here", Span(node), at);
+        }
+
+        string Named(HeldCode one) => one.Method != null ? Words.Lower(one.Method.Name) : "the code at line " + Span(one.Written).StartLine;
     }
 
     // A method named as a callback: counted where the name is given, since that belongs to one caller.
     private void RunCallback(ExpressionSyntax name, IMethodSymbol method, Binding scope, StepList steps)
     {
         var targets = code.Targets(method, (name as MemberAccessExpressionSyntax)?.Expression, scope.Self);
-        int site = sites.Get(name, Place.Callback, scope);
+        // The tracer never touches the name itself: a delegate made some other way is another
+        // delegate, and `-=` would miss it. The method's own count serves when this is its only use.
+        int site = targets is [var counted] && delegates.OnlyUse(method, name) && CodeModel.BodyOf(counted.Method) is { } entered ? sites.Get(entered, Place.Body, scope) : -1;
         string words = Words.Title(method.Name);
         if (targets.Count != 1) { steps.Add(new ActionStep(StepKind.Call, words, Span(name), site)); return; }
         if (!effects.HasEffects(targets[0].Method)) { Detail(name, site, steps); return; }
@@ -534,8 +667,9 @@ public sealed partial class SceneLogicExtractor
     }
 
     // Lambdas and method names passed along run at a time this code does not decide.
-    private void HandedOver(ArgumentListSyntax? arguments, IMethodSymbol? method, string who, Binding scope, StepList steps)
+    private void HandedOver(ArgumentListSyntax? arguments, IMethodSymbol? method, string who, Binding scope, StepList steps, string? aside = null)
     {
+        string words = aside ?? $"code given to {who}, which decides when it runs";
         foreach (var argument in arguments?.Arguments ?? [])
         {
             var value = CodeModel.Strip(argument.Expression);
@@ -544,13 +678,13 @@ public sealed partial class SceneLogicExtractor
             {
                 if (!effects.HasEffects(lambda.Body)) continue;
                 if (method is { Name: "ForEach" } && !code.IsOwn(method)) steps.Add(new LoopStep("For each of them", Block(lambda.Body, scope), false, Span(lambda), sites.Get(lambda, Place.Body, scope)));
-                else Later(lambda, $"code given to {who}, which decides when it runs", scope, steps);
+                else Later(lambda, words, scope, steps);
             }
             else if (code.ConvertedType(value)?.TypeKind == TypeKind.Delegate && code.Symbol(value) is IMethodSymbol { MethodKind: not MethodKind.DelegateInvoke } named && value is not InvocationExpressionSyntax && code.IsOwn(named) && effects.HasEffects(named))
             {
                 var inner = new StepList();
                 RunCallback(value, named, scope, inner);
-                steps.Add(new CallbackStep($"code given to {who}, which decides when it runs", inner.ToBlock(), Span(value), -1));
+                steps.Add(new CallbackStep(words, inner.ToBlock(), Span(value), -1));
             }
         }
     }

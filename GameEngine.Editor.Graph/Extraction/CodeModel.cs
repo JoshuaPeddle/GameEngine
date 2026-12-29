@@ -37,6 +37,49 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
     public object? Constant(ExpressionSyntax node) => For(node).GetConstantValue(node, Cancel) is { HasValue: true } c ? c.Value
         : Symbol(node) is IFieldSymbol { HasConstantValue: true } field ? field.ConstantValue : null;
 
+    public IOperation? Operation(SyntaxNode node) => For(node).GetOperation(node, Cancel);
+    public DeconstructionInfo Deconstruction(AssignmentExpressionSyntax node) => For(node).GetDeconstructionInfo(node);
+    public ForEachStatementInfo Enumeration(CommonForEachStatementSyntax node) => For(node).GetForEachStatementInfo(node);
+    public AwaitExpressionInfo Awaited(AwaitExpressionSyntax node) => For(node).GetAwaitExpressionInfo(node);
+    public IMethodSymbol Object(string name) => Compilation.GetSpecialType(SpecialType.System_Object).GetMembers(name).OfType<IMethodSymbol>().First();
+
+    // The bodies a member can have when all that is known is the type it is asked of.
+    public IReadOnlyList<IMethodSymbol> Implementations(IMethodSymbol method, INamedTypeSymbol type) =>
+        Concrete(type).Select(t => Implementation(t, method.OriginalDefinition)).OfType<IMethodSymbol>().Where(m => BodyOf(m) != null).Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).ToList();
+
+    // What `using` calls when it is done with a value of this type.
+    public IReadOnlyList<IMethodSymbol> Disposers(ITypeSymbol type, bool later)
+    {
+        if (type is not INamedTypeSymbol named) return [];
+        string name = later ? "DisposeAsync" : "Dispose";
+        if (named.IsRefLikeType) return named.GetMembers(name).OfType<IMethodSymbol>().Where(m => m.Parameters.IsEmpty && BodyOf(m) != null).ToList();
+        var contract = Compilation.GetTypeByMetadataName(later ? "System.IAsyncDisposable" : "System.IDisposable")?.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault();
+        return contract == null ? [] : Implementations(contract, named);
+    }
+
+    // Everything that making an object runs: the values its fields start with, the constructor
+    // it hands over to, and its own body.
+    public sealed record Making(IReadOnlyList<ExpressionSyntax> Fields, ArgumentListSyntax? Passed, IMethodSymbol? Above, SyntaxNode? Body);
+
+    public Making HowMade(IMethodSymbol constructor)
+    {
+        constructor = constructor.OriginalDefinition;
+        var type = constructor.ContainingType;
+        var declaration = constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(Cancel);
+        var chained = (declaration as ConstructorDeclarationSyntax)?.Initializer;
+        var primary = (declaration as TypeDeclarationSyntax)?.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().FirstOrDefault();
+        var above = chained != null ? Symbol(chained) as IMethodSymbol : primary != null ? Symbol(primary) as IMethodSymbol
+            : type.TypeKind == TypeKind.Class ? type.BaseType?.InstanceConstructors.FirstOrDefault(c => c.Parameters.All(p => p.IsOptional || p.IsParams)) : null;
+        var fields = chained != null && chained.IsKind(SyntaxKind.ThisConstructorInitializer) ? []
+            : type.DeclaringSyntaxReferences.Select(r => r.GetSyntax(Cancel)).OfType<TypeDeclarationSyntax>().SelectMany(t => t.Members).SelectMany(m => m switch
+            {
+                BaseFieldDeclarationSyntax f when !f.Modifiers.Any(SyntaxKind.StaticKeyword) && !f.Modifiers.Any(SyntaxKind.ConstKeyword) => f.Declaration.Variables.Select(v => v.Initializer?.Value),
+                PropertyDeclarationSyntax p when !p.Modifiers.Any(SyntaxKind.StaticKeyword) => [p.Initializer?.Value],
+                _ => []
+            }).OfType<ExpressionSyntax>().ToList();
+        return new Making(fields, chained?.ArgumentList ?? primary?.ArgumentList, IsOwn(above) ? above : null, BodyOf(constructor));
+    }
+
     public bool IsOwn(ISymbol? symbol) => SymbolEqualityComparer.Default.Equals(symbol?.ContainingAssembly, Compilation.Assembly);
 
     public (BoundArgument Argument, ISymbol? Symbol) Resolve(ExpressionSyntax expression, Binding scope)
@@ -64,6 +107,9 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
     public bool IsSettled(ISymbol symbol)
     {
         if (settled.TryGetValue(symbol, out bool known)) return known;
+        // The value a setter is given is declared nowhere, but it can still be written over.
+        if (symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.PropertySet } setter, Name: "value" })
+            return settled[symbol] = BodyOf(setter)?.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.Text == "value" && IsWritten(id)) == false;
         var declaration = symbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
         var body = declaration?.FirstAncestorOrSelf<SyntaxNode>(n => n is MemberDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax);
         if (declaration == null || body == null) return settled[symbol] = false;
@@ -113,6 +159,10 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
         }
         return null;
     }
+
+    // A setter that only keeps what it is given does nothing worth a word.
+    public bool OnlyStores(IMethodSymbol setter) => BodyOf(setter) is not { } body ? !setter.IsAbstract && !setter.IsExtern : (body is BlockSyntax { Statements: [ExpressionStatementSyntax { Expression: var only }] } ? only : body)
+        is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Right: IdentifierNameSyntax { Identifier.Text: "value" } } store && (store.Left is FieldExpressionSyntax || Symbol(store.Left) is IFieldSymbol);
 
     public static bool IsVirtual(IMethodSymbol method) =>
         (method.IsVirtual || method.IsAbstract || method.IsOverride && !method.IsSealed || method.ContainingType.TypeKind == TypeKind.Interface) && !method.IsStatic;

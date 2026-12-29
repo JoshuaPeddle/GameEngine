@@ -2,155 +2,143 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Rendering.SceneGraph;
-using Avalonia.Skia;
 using GameEngine.Core;
-using GameEngine.Core.Systems;
-using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Runtime;
-using SkiaSharp;
+using GameEngine.Editor.Graph.Worker;
 
 namespace GameEngine.Editor.Graph.Controls;
 
-// The scene being traced, playing beside its graph. The host calls Step, so a test or a
-// recording advances it by exact amounts.
+// Shows a game that runs in another process and passes on what the player does. Steps are asked
+// for and awaited, so a slow or stuck game never holds up the window.
 public sealed class GamePreview : Control, IDisposable
 {
-    private Engine? engine;
-    private LogicTrace? trace;
-    private SceneLogic? logic;
-    private StageReader? stages;
+    private readonly List<string> down = [];
+    private readonly List<string> up = [];
+    private readonly List<PlayPointer> pointer = [];
+    private bool releaseAll;
+    private PlayedScene? game;
+    private WriteableBitmap? picture;
 
     public GamePreview()
     {
         ClipToBounds = true;
         Focusable = true;
-        SizeChanged += (_, _) => engine?.SizeChanged((int)Bounds.Width, (int)Bounds.Height);
     }
 
     public HeatMap? Heat { get; private set; }
-    public bool IsOnTracedScene => trace?.IsOnTracedScene != false;
-    public Engine? Engine => engine;
-    public string? Problem => engine?.Fault?.ToString();
+    public PlayedScene? Game => game;
+    public bool IsStepping { get; private set; }
 
-    public void Play(LogicTrace next, SceneLogic logic, string contentFolder)
+    private int PixelWidth => Math.Max(1, (int)Bounds.Width);
+    private int PixelHeight => Math.Max(1, (int)Bounds.Height);
+
+    public async Task PlayAsync(TracedScene traced, CancellationToken cancel = default, bool allowRealSaves = false)
     {
         Dispose();
-        trace = next;
-        this.logic = logic;
-        Heat = new HeatMap(next.Counts.Length, next.Unmeasured);
-        engine = new Engine(audioEnabled: false, assetSource: Content(contentFolder));
-        engine.RenderOptions.DrawFps = false;
-        engine.SizeChanged(Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
-        var scene = next.CreateScene();
-        engine.ChangeScene(scene);
-        engine.Tick(0);
-        engine.NotifyFirstPresent();
+        var started = await traced.StartAsync(PixelWidth, PixelHeight, cancel, allowRealSaves);
+        if (cancel.IsCancellationRequested) { started.Dispose(); cancel.ThrowIfCancellationRequested(); }
+        game = started;
+        Heat = new HeatMap(started.Counts.Length, started.Unmeasured);
+        Show(started);
+    }
+
+    // Runs the game on by this much. Does nothing while the last step is still running.
+    public async Task StepAsync(double seconds)
+    {
+        if (game is not { Problem: null } playing || IsStepping) return;
+        IsStepping = true;
+        try
+        {
+            playing.Resize(PixelWidth, PixelHeight);
+            var request = new PlayRequest { Id = 0, Operation = PlayRequest.Advance, Ticks = [seconds], KeysDown = [.. down], KeysUp = [.. up], Pointer = [.. pointer], ReleaseAllKeys = releaseAll, Picture = true };
+            down.Clear();
+            up.Clear();
+            pointer.Clear();
+            releaseAll = false;
+            await playing.AskAsync(request);
+            if (game != playing) return;
+            Heat!.Update(playing.Counts, seconds);
+            Show(playing);
+        }
+        finally { IsStepping = false; }
+    }
+
+    private void Show(PlayedScene playing)
+    {
+        if (playing.Problem != null) return;
+        if (picture == null || picture.PixelSize.Width != playing.Width || picture.PixelSize.Height != playing.Height)
+        {
+            picture?.Dispose();
+            picture = new WriteableBitmap(new PixelSize(playing.Width, playing.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        }
+        using (var pixels = picture.Lock()) playing.ReadPicture(pixels.Address, pixels.RowBytes);
         InvalidateVisual();
     }
 
-    // A restarted scene is a new object, so the stage is always read from the one playing now.
-    public IReadOnlySet<string>? CurrentStages()
-    {
-        if (trace is not { IsOnTracedScene: true, Current: { } playing } || logic == null) return null;
-        if (stages?.Scene != playing) stages = new StageReader(playing, logic);
-        return stages.Current();
-    }
-
-    public void Step(double seconds)
-    {
-        if (engine == null || trace == null) return;
-        engine.Tick(seconds);
-        engine.NotifyFirstPresent();
-        Heat!.Update(trace.Counts, seconds);
-        InvalidateVisual();
-    }
-
-    public void Press(GeKeys key) => engine?.Systems.TryGet<InputSystem>()?.KeyDown(key);
-    public void Release(GeKeys key) => engine?.Systems.TryGet<InputSystem>()?.KeyUp(key);
-
-    public static IAssetSource Content(string folder) => new DelegateAssetSource(path =>
-    {
-        string direct = Path.Combine(folder, path);
-        return File.OpenRead(File.Exists(direct) ? direct : Path.Combine(folder, "assets", path));
-    });
+    public void Press(GeKeys key) => down.Add(key.ToString());
+    public void Release(GeKeys key) => up.Add(key.ToString());
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (engine != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Press(key); e.Handled = true; }
+        if (game != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Press(key); e.Handled = true; }
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (engine != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Release(key); e.Handled = true; }
+        if (game != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Release(key); e.Handled = true; }
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
-        engine?.InputManager.ReleaseAllKeys();
+        releaseAll = true;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
         Focus();
-        engine?.Systems.TryGet<InputSystem>()?.PointerPressed(Pointer(e));
+        Point("press", e);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        engine?.Systems.TryGet<InputSystem>()?.PointerMoved(Pointer(e));
+        Point("move", e);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        engine?.Systems.TryGet<InputSystem>()?.PointerReleased(Pointer(e));
+        Point("release", e);
     }
 
-    private GameEngine.Core.Pointer.PointerEvent Pointer(PointerEventArgs e)
+    private void Point(string type, PointerEventArgs e)
     {
+        if (game == null) return;
         var at = e.GetPosition(this);
-        return new GameEngine.Core.Pointer.PointerEvent(new Vec2(at.X, at.Y));
+        if (type == "move" && pointer is [.., { Type: "move" }]) pointer.RemoveAt(pointer.Count - 1);
+        pointer.Add(new PlayPointer(type, at.X, at.Y));
     }
 
     public void Dispose()
     {
-        engine?.Dispose();
-        trace?.Dispose();
-        engine = null;
-        trace = null;
+        game?.Dispose();
+        game = null;
         Heat = null;
-        stages = null;
+        down.Clear();
+        up.Clear();
+        pointer.Clear();
         InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)
     {
         context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
-        if (engine != null) context.Custom(new Draw(new Rect(Bounds.Size), engine));
-    }
-
-    private sealed class Draw(Rect bounds, Engine engine) : ICustomDrawOperation
-    {
-        public Rect Bounds => bounds;
-        public bool HitTest(Point p) => bounds.Contains(p);
-        public bool Equals(ICustomDrawOperation? other) => false;
-        public void Dispose() { }
-
-        public void Render(ImmediateDrawingContext context)
-        {
-            using var lease = context.TryGetFeature<ISkiaSharpApiLeaseFeature>()?.Lease();
-            if (lease == null || engine.IsDisposed || engine.Systems.TryGet<RenderSystem>() is not { } renderer) return;
-            lease.SkCanvas.Save();
-            lease.SkCanvas.ClipRect(SKRect.Create((float)bounds.Width, (float)bounds.Height));
-            renderer.DrawEntitiesToCanvas(lease.SkCanvas, engine.GetRenderSnapshot(), SKRect.Create((float)bounds.Width, (float)bounds.Height));
-            lease.SkCanvas.Restore();
-        }
+        if (game != null && picture != null) context.DrawImage(picture, new Rect(Bounds.Size));
     }
 }
