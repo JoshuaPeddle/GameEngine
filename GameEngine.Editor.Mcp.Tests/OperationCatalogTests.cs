@@ -77,6 +77,30 @@ public class OperationCatalogTests
     }
 
     [Test]
+    public async Task AProjectIsNotClosedUnderARunningJob()
+    {
+        foreach (var name in new[] { "One", "Two" })
+        {
+            _temporary.Write($"{name}/{name}.slnx", "<Solution />");
+            _temporary.Write($"{name}/{name}.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
+        }
+
+        await Call("project_open", """{ "name": "One" }""");
+        var finish = new TaskCompletionSource();
+        var job = await _session.Jobs.RunAsync("Baking", null, 0, async (_, _) =>
+        {
+            await finish.Task;
+            return OperationResult.Of("Baked.");
+        }, default);
+
+        Assert.That(async () => await Call("project_open", """{ "name": "Two" }"""),
+            Throws.TypeOf<OperationException>().With.Message.Contains("(Baking) is still running"));
+        finish.SetResult();
+        await _session.Jobs.WaitAsync(job.Data["job"]!.GetValue<string>(), null, 10, default);
+        Assert.That(async () => await Call("project_open", """{ "name": "Two" }"""), Throws.Nothing);
+    }
+
+    [Test]
     public void TheWholeHomeFolderIsTooBroad()
     {
         Assert.That(() => new EditorSession(new EditorSessionOptions
