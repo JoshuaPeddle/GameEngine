@@ -29,11 +29,25 @@ public sealed class FalseAlarms
     public string? Example { get; init; }
 }
 
+public sealed class ShiftDetection
+{
+    public double Metres { get; init; }
+    public int Planted { get; init; }
+    public int Found { get; init; }
+    public double Rate { get; init; }
+    public double RateLow { get; init; }
+    public double RateHigh { get; init; }
+    public double MeasuredMetres { get; init; }
+    public double RightSize { get; init; }
+    public int Certain { get; init; }
+}
+
 public sealed class ProofReport
 {
     public int Towns { get; init; }
     public int Seed { get; init; }
     public ProofLine[] Lines { get; init; } = [];
+    public ShiftDetection[] RoadShifts { get; init; } = [];
     public FalseAlarms[] FalseAlarms { get; init; } = [];
     public string[] Notes { get; init; } = [];
 }
@@ -59,7 +73,7 @@ public static class Proof
         var notes = Views(seed, tally);
         return new ProofReport
         {
-            Towns = towns, Seed = seed, Notes = notes,
+            Towns = towns, Seed = seed, Notes = notes, RoadShifts = Shifts(seed, Math.Max(1, towns / 2)),
             Lines = [.. tally.Found.GroupBy(f => f.P.Error).Select(g =>
             {
                 var hits = g.Where(h => h.F is not null).ToArray();
@@ -78,6 +92,40 @@ public static class Proof
                 Example = tally.Alarms.GetValueOrDefault(m.Key)?.First()
             })]
         };
+    }
+
+    // The same streets, mapped further and further off, checked against lidar only. Below the tolerance of 1.5 m nothing should be found.
+    private static ShiftDetection[] Shifts(int seed, int towns)
+    {
+        double[] distances = [1, 2, 3, 5, 7, 9, 12, 14, 17];
+        var results = distances.Select(_ => (Planted: 0, Sizes: new List<double>(), Certain: 0)).ToArray();
+        for (int t = 0; t < towns; t++)
+        {
+            var truth = SyntheticWorld.Create(seed * 100 + 50 + t);
+            var (ground, surface) = truth.Lidar(seed + t);
+            var random = new Random(seed + t);
+            var chosen = Enumerable.Range(0, truth.Roads.Count).Where(i => truth.Roads[i].Line.All(SyntheticWorld.Area.Grow(-10).Contains)).OrderBy(_ => random.Next()).Take(12).ToArray();
+            for (int d = 0; d < distances.Length; d++)
+            {
+                var wrong = truth.Copy();
+                foreach (int i in chosen) wrong.Roads[i] = wrong.Roads[i] with { Line = Bowed(wrong.Roads[i].Line, distances[d] * (random.Next(2) * 2 - 1)) };
+                var context = new CheckContext(wrong.Package(), new LayerSet { Layers = [ground, surface] }, [], new CheckOptions { Area = SyntheticWorld.Area });
+                var findings = new RoadCheck().Run(context).SelectMany(Judge.Findings).Where(f => f.Quantity == "offset").ToArray();
+                results[d].Planted += chosen.Length;
+                results[d].Certain += chosen.Count(i => findings.Any(f => f.Cause != Cause.Unclear && f.Subject.StartsWith($"road:{i}/", StringComparison.Ordinal)));
+                results[d].Sizes.AddRange(chosen.Select(i => findings.Where(f => f.Subject.StartsWith($"road:{i}/", StringComparison.Ordinal)).Select(f => Math.Abs(f.Error)).DefaultIfEmpty(double.NaN).Max()).Where(double.IsFinite));
+            }
+        }
+        return [.. results.Select((r, d) =>
+        {
+            double rate = (double)r.Sizes.Count / r.Planted;
+            var (low, high) = Statistics.Wilson(rate, r.Planted);
+            return new ShiftDetection
+            {
+                Metres = distances[d], Planted = r.Planted, Found = r.Sizes.Count, Certain = r.Certain, Rate = Math.Round(rate, 3), RateLow = Math.Round(low, 3), RateHigh = Math.Round(high, 3), MeasuredMetres = Math.Round(Statistics.Median(r.Sizes), 2),
+                RightSize = Math.Round(r.Sizes.Count == 0 ? 0 : (double)r.Sizes.Count(s => Math.Abs(s - distances[d]) < 1.5) / r.Sizes.Count, 3)
+            };
+        })];
     }
 
     private static P2[] Bowed(P2[] line, double by) => [.. line.Select((p, i) => p + (line[^1] - line[0]).Unit.Right * (by * Math.Min(1, 2.2 * Math.Sin(Math.PI * i / (line.Length - 1)))))];

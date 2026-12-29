@@ -63,6 +63,7 @@ public sealed class BuildingCheck : IWorldCheck
         var form = New("roof_shape", 1.2, visible: 1.5);
         var ridge = New("ridge", 15, "degrees", side * Math.PI / 720, 180);
         if (model.Roof is "gable" or "shed") ridge.Add(c.FromPackage("buildings", model.Ridge));
+        if (model.Roof == "unknown") { rise.Readings.Clear(); roof.Readings.Clear(); }
         var kind = New("class", 0.5, "", 0.2).Add(c.FromPackage("buildings", 0, f.Estimated("class") ? 0.1 : 0.02, text: Group(f.Text("kind"))));
 
         Reading Tag(Reading r, Layer l) => family.Length > 0 && family == l.Family ? r with { Independent = false, Stage = c.IsSource(l) ? Stage.Source : r.Stage } : r;
@@ -125,7 +126,8 @@ public sealed class BuildingCheck : IWorldCheck
             if (fit is null) return;
             tall.Add(read("height", fit.Top - floor, Math.Max(0.15, fit.Sigma), null));
             if (fit.Shape == "unclear") return;
-            rise.Add(read("roof_rise", fit.Rise, fit.Sigma + 0.1, null));
+            // Samples a metre wide round off ridges and eaves, more so on steep roofs.
+            rise.Add(read("roof_rise", fit.Rise, fit.Sigma + 0.1 + 0.15 * fit.Rise, null));
             roof.Add(read("roof", 0, Math.Clamp(0.65 - Math.Abs(fit.Gain - 0.45), 0.05, 0.5), Word(fit.Shape)));
             if (fit.Shape == "gable") ridge.Add(read("ridge", fit.Ridge, 4, null));
         }

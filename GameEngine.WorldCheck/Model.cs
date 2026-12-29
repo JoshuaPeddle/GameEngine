@@ -4,7 +4,7 @@ public enum Stage { Source, Package, Capture, Evidence }
 
 public enum Cause { Processing, Drawing, Data, Change, Unclear }
 
-public sealed record Reading(Stage Stage, string Layer, double X, double Sigma, double Y = 0, string? Text = null, bool Independent = false, double YearFrom = double.NaN, double YearTo = double.NaN, double Accuracy = 0, bool Direct = false);
+public sealed record Reading(Stage Stage, string Layer, double X, double Sigma, double Y = 0, string? Text = null, bool Independent = false, double YearFrom = double.NaN, double YearTo = double.NaN, double Accuracy = 0, bool Direct = false, bool Alone = false);
 
 public sealed class Subject
 {
@@ -34,7 +34,8 @@ public sealed class Measurement
     public double SampleWeight { get; set; } = 1;
     public bool UpperBound { get; init; }
     public P2 Across { get; init; }
-    public List<Reading> Readings { get; } = [];
+    public List<Reading> Readings { get; private set; } = [];
+    internal void Replace(Reading old, Reading by) => Readings = [.. Readings.Select(r => ReferenceEquals(r, old) ? by : r)];
 
     public Measurement Add(Reading? reading)
     {

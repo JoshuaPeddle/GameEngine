@@ -116,6 +116,9 @@ A map that misses many buildings which height data shows standing is not used as
 size was off, and how often an untouched place raised an alarm. `GameEngine.WorldCheck.Tests` keeps those numbers from slipping. Real places are messier than
 invented ones, so treat the result as a best case, and look at the pictures before acting on a single place.
 
+Roads mapped far from the real one are looked for up to about 20 m to both sides. A shift of more than 6 m counts as certain only if a stretch nearby
+shows the same one; alone it is reported as unclear, because on real ground about half of the lone ones were yards or paths.
+
 It cannot judge colours, materials, textures, signs' wording, or anything the evidence does not show. Confidence is the chance that the error is
 larger than the tolerance, given the stated accuracy of the evidence; if that accuracy is wrong, so is the confidence.
 

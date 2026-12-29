@@ -12,8 +12,19 @@ public sealed class RoadCheck : IWorldCheck
         var others = c.Others("roads").Select(l => (Layer: l, Net: new RoadNet(l), Shift: c.Shift(l))).ToArray();
         var isOpen = Open(c);
         var results = c.Net.Roads.AsParallel().AsOrdered().SelectMany(road => Pieces(c, road).SelectMany(p => Measure(c, road, p.Id, p.Stations, others, isOpen))).ToList();
+        Corroborate(results);
         results.AddRange(Missing(c, others));
         return results;
+    }
+
+    // Far from the stored line a yard, a path or the next street can look like the road. A real error of that size goes on along the street.
+    private static void Corroborate(List<Measurement> results)
+    {
+        const double Far = 6;
+        P2 Shift(Measurement m, Reading r) => m.Across * r.X;
+        var far = results.Where(m => m.Quantity == "offset").SelectMany(m => m.Readings.Where(r => r.Direct && Math.Abs(r.X) > Far).Select(r => (M: m, R: r))).ToArray();
+        foreach (var (m, r) in far)
+            if (!far.Any(o => o.M != m && o.R.Layer == r.Layer && (o.M.Subject.Position - m.Subject.Position).Length < 250 && (Shift(o.M, o.R) - Shift(m, r)).Length < 6)) m.Replace(r, r with { Alone = true });
     }
 
     // The stretch of road behind a finding, for its picture.
@@ -114,7 +125,7 @@ public sealed class RoadCheck : IWorldCheck
             var platform = New("platform", 1, bound: true).Add(drawn is { } w ? new Reading(Stage.Package, "package", w.Edges.Width, w.Edges.Sigma) : c.FromPackage("roads", road.Width));
             foreach (var layer in c.Others("terrain").Where(l => l.Raster?.Spacing <= 1))
             {
-                if (open.Where(s => layer.Covers(s.Point)).ToList() is not { Count: >= 8 } at || Profiles.Bed(at, layer.Raster!) is not { } bed) continue;
+                if (open.Where(s => layer.Covers(s.Point)).ToList() is not { Count: >= 8 } at || Bed(c, road, at, layer.Raster!) is not { } bed) continue;
                 // Much wider smooth ground is a car park or a field beside the road, not the road.
                 if (bed.Edges.Width > road.Width + 5.5) continue;
                 // Kerb to kerb includes the gutters and an embankment includes its shoulders, so both only say how wide the paving can be at most.
@@ -126,6 +137,24 @@ public sealed class RoadCheck : IWorldCheck
         }
         foreach (var m in new[] { presence, offset, surface, lanes, width }) Keep(m);
         return results;
+    }
+
+    // Looks on the stored line first and then to both sides, because a street can be mapped a whole house front away from the real one.
+    // Further out only a bed about as wide as the road counts, and not one that belongs to another road.
+    private static RoadBed? Bed(CheckContext c, Road road, List<Station> at, Raster ground)
+    {
+        if (Profiles.Bed(at, ground) is { } here) return here;
+        foreach (double aside in new[] { 6.0, -6, 11, -11, 16, -16 })
+        {
+            var moved = at.Select(s => s with { Point = s.Point + s.Direction.Right * aside }).ToList();
+            if (Profiles.Bed(moved, ground) is not { Kerbed: true } bed || bed.Edges.Width < 0.65 * road.Width || bed.Edges.Width > 1.5 * road.Width) continue;
+            double centre = aside + bed.Edges.Offset;
+            var middle = at[at.Count / 2];
+            if (Math.Abs(centre) > 20 || c.Net.Nearest(middle.Point + middle.Direction.Right * centre, 8, r => r.Index != road.Index, middle.Direction) is not null) continue;
+            double half = bed.Edges.Width / 2;
+            return bed with { Edges = new Edges(half - centre, half + centre, bed.Edges.Sigma, bed.Edges.Stations), CentreSigma = Math.Max(bed.CentreSigma, 1) };
+        }
+        return null;
     }
 
     private static List<(Station At, CaptureFrame Frame)> Frames(CheckContext c, List<Station> stations)

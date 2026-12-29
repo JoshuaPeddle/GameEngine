@@ -41,6 +41,13 @@ public class ProofTests
     public void MeasuredSizesAreCloseToThePlantedOnes(string error, double within) =>
         Assert.That(Result.Value.Lines.Single(l => l.Error == error).SizeError, Is.LessThanOrEqualTo(within));
 
+    [TestCase(1, 0, 0.1)]
+    [TestCase(3, 0.8, 1)]
+    [TestCase(7, 0.6, 1)]
+    [TestCase(12, 0.6, 1)]
+    public void StreetsAreFoundHoweverFarOffTheyAreMapped(double metres, double least, double most) =>
+        Assert.That(Result.Value.RoadShifts.Single(s => s.Metres == metres).Rate, Is.InRange(least, most));
+
     [Test]
     public void UntouchedPlacesRarelyRaiseAnAlarm()
     {

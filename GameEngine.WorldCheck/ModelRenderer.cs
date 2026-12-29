@@ -3,12 +3,13 @@ namespace GameEngine.WorldCheck;
 public sealed record BuildingModel(int Index, Polygon Footprint, double Base, double Height, double Eave, string Roof, double Ridge)
 {
     private readonly OrientedRect _rect = Footprint.MinimumRect();
+    public double RidgeOffset { get; init; }
 
     public static BuildingModel From(Feature f, Func<P2, double> ground)
     {
         double height = f.Number("height", 5), eave = f.Number("eave", height);
         string roof = f.Text("roof", "flat");
-        return new BuildingModel(f.Index, f.Polygon!, f.Number("base") is var b && double.IsFinite(b) ? b : ground(f.Polygon!.Centroid), height, Math.Min(eave, height), roof, f.Number("ridge", f.Polygon!.MinimumRect().Axis.Bearing));
+        return new BuildingModel(f.Index, f.Polygon!, f.Number("base") is var b && double.IsFinite(b) ? b : ground(f.Polygon!.Centroid), height, Math.Min(eave, height), roof, f.Number("ridge", f.Polygon!.MinimumRect().Axis.Bearing)) { RidgeOffset = f.Number("ridge_off", 0) };
     }
 
     public double Top => Base + Height;
@@ -23,7 +24,7 @@ public sealed record BuildingModel(int Index, Polygon Footprint, double Base, do
         double v = (p - _rect.Centre).Dot(axis.Right), u = (p - _rect.Centre).Dot(axis);
         return Base + Eave + rise * Math.Clamp(Roof switch
         {
-            "gable" => 1 - Math.Abs(v) / halfAcross,
+            "gable" => Math.Clamp(RidgeOffset, -0.8 * halfAcross, 0.8 * halfAcross) is var off && v > off ? (halfAcross - v) / (halfAcross - off) : (halfAcross + v) / (halfAcross + off),
             "shed" => 0.5 + v / (2 * halfAcross),
             _ => Math.Min(halfAcross - Math.Abs(v), halfAlong - Math.Abs(u)) / halfAcross
         }, 0, 1);

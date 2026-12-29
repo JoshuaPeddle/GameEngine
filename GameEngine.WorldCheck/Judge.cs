@@ -5,6 +5,7 @@ namespace GameEngine.WorldCheck;
 public static class Judge
 {
     public const double Sure = 0.8;
+    private const string Lonely = "One stretch alone suggests a large shift and no stretch beside it agrees, so this may be a yard or a path. Look at the picture.";
 
     public static List<Finding> Findings(Measurement m)
     {
@@ -32,7 +33,8 @@ public static class Judge
         {
             var agrees = independent.FirstOrDefault(i => m.Confidence(package, i) < 0.5 && m.Confidence(origin!, i) > 0.5);
             double confidence = agrees is null ? processed : processed * 0.4;
-            if (confidence > Sure || agrees is null)
+            if (origin!.Alone) found.Add(Make(m, package, origin, Cause.Unclear, Lonely, processed * 0.5, false));
+            else if (confidence > Sure || agrees is null)
                 found.Add(Make(m, package, origin!, Cause.Processing, $"The package differs from {origin!.Layer}, the data it was built from." + (capture is not null && m.Confidence(capture, origin) < 0.5 ? " The drawing already corrects this." : ""), confidence, false));
         }
 
@@ -46,6 +48,11 @@ public static class Judge
         double sure = m.Confidence(package, best) * (supporting.Length == 0 ? 1 : 0.5) * (against.Length > 1 ? 1 : 0.95);
         bool dataAlreadyBlamed = processed > Sure && origin is not null && m.Confidence(origin, best) < 0.5;
         if (dataAlreadyBlamed) return found;
+        if (best.Alone)
+        {
+            found.Add(Make(m, package, best, Cause.Unclear, Lonely, sure * 0.5, best.Independent));
+            return found;
+        }
         var (cause, why) = Blame(m, package, origin, best, against.Length, supporting.Length);
         if (sure > 0.45) found.Add(Make(m, package, best, cause, why, sure, best.Independent));
         return found;

@@ -34,6 +34,13 @@ public class JudgeTests
         Assert.That(Judge.Findings(Width(Source(6), Package(6), Capture(8.4), Evidence(8.4))).Select(f => f.Cause), Is.EqualTo(new[] { Cause.Data }));
 
     [Test]
+    public void ALargeShiftSeenOnOneStretchOnlyIsUnclear()
+    {
+        var f = Judge.Findings(Width(Package(6), Evidence(16) with { Alone = true })).Single();
+        Assert.Multiple(() => { Assert.That(f.Cause, Is.EqualTo(Cause.Unclear)); Assert.That(f.Confidence, Is.LessThan(0.6)); });
+    }
+
+    [Test]
     public void OldEvidenceAloneSuggestsChange() =>
         Assert.That(Judge.Findings(Width(Source(6), Package(6), Evidence(8.4, year: 2008))).Single().Cause, Is.EqualTo(Cause.Change));
 
