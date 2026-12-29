@@ -75,6 +75,33 @@ public sealed partial class GameProject
         return null;
     }
 
+    /// <summary>The virtual size the start scene declares, which is what its levels are laid out for.</summary>
+    public (int Width, int Height)? DesignSize()
+    {
+        var start = StartScene();
+        if (Scenes().FirstOrDefault(scene => scene.Name == start) is not { } scene)
+            return null;
+
+        var source = File.ReadAllText(Path.Combine(Files.Root, scene.File));
+        return VirtualSize("Width", source) is { } width && VirtualSize("Height", source) is { } height ? (width, height) : null;
+    }
+
+    private static int? VirtualSize(string side, string source) =>
+        Regex.Match(source, $@"\bVirtual{side}\s*=>\s*(\d{{2,5}})\s*;") is { Success: true } match ? int.Parse(match.Groups[1].Value) : null;
+
+    /// <summary>The folder of the whole game, given the project file of one part of it.</summary>
+    public static string RootOf(string projectFile)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(projectFile))!;
+        for (var candidate = folder; candidate != null; candidate = Path.GetDirectoryName(candidate))
+        {
+            if (Directory.Exists(candidate) && Directory.EnumerateFiles(candidate, "*.sln*").Any())
+                return candidate;
+        }
+
+        return folder;
+    }
+
     public static GameProject Find(ConfinedFolder files)
     {
         var heads = new Dictionary<GamePlatform, string>();

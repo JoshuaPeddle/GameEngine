@@ -38,8 +38,8 @@ internal sealed class RunOperations(EditorSession session)
         [Description("Set on the scene's 'public int Seed { get; set; }' before it starts, for repeatable randomness.")] int? seed = null,
         [Description("A recording made by play_save to run again instead, as a path in the project, or 'last' for the most recent game played in this project.")] string? recording = null,
         [Description("Simulated ticks per second, 10 to 240. Defaults to 60.")] int? tickRate = null,
-        [Description("Width of a level shown on its own. Defaults to 1600.")] int? width = null,
-        [Description("Height of a level shown on its own. Defaults to 1600.")] int? height = null,
+        [Description("Width of a level shown on its own. Defaults to the start scene's.")] int? width = null,
+        [Description("Height of a level shown on its own. Defaults to the start scene's.")] int? height = null,
         PlayView? view = null,
         [Description("Take a screenshot at the end. Defaults to true.")] bool? screenshot = null,
         [Description(Waiting)] int? waitSeconds = null,
@@ -53,8 +53,8 @@ internal sealed class RunOperations(EditorSession session)
                 Scene = scene ?? (level == null ? project.Game.StartScene() : null),
                 Level = level == null ? null : LevelPath(project, level),
                 Seed = seed,
-                Width = width,
-                Height = height,
+                Width = width ?? (level == null ? null : project.Game.DesignSize()?.Width),
+                Height = height ?? (level == null ? null : project.Game.DesignSize()?.Height),
                 TickRate = tickRate ?? 60,
                 Steps = steps ?? []
             }

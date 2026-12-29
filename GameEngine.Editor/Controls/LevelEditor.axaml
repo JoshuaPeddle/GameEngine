@@ -14,260 +14,250 @@
     <vm:LevelEditorViewModel />
   </Design.DataContext>
 
-  <TabControl>
-    <TabItem Header="Runtime">
-      <Grid RowDefinitions="Auto,Auto,*" Margin="8">
-        <Border Grid.Row="0" Background="#1E1E1E" Padding="4">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="Scene:" VerticalAlignment="Center"/>
-            <ComboBox Width="250"
-                      ItemsSource="{Binding SceneCatalog.Scenes}"
-                      SelectedItem="{Binding SceneCatalog.SelectedScene, Mode=TwoWay}"
-                      PlaceholderText="Select a scene..." />
-            <Button Content="Reload Scenes"
-                    Command="{Binding SceneCatalog.ReloadScenesCommand}"
-                    IsEnabled="{Binding SceneCatalog.IsBusy, Converter={x:Static conv:BoolInvertConverter.Instance}, FallbackValue=True}"/>
-            <CheckBox Content="Run"
-                      IsChecked="{Binding IsEngineRunning, Mode=TwoWay}"
-                      VerticalAlignment="Center"/>
-            <Button Content="Preview Level"
-                    Command="{Binding PreviewLevelCommand}"/>
-            <TextBlock Text="{Binding Status.Message}" Margin="12,0,0,0"
-                       Foreground="LightGray" VerticalAlignment="Center"/>
-            <Button Content="Edit"
-                    Command="{Binding SceneCatalog.EditSceneCommand}"/>
+  <UserControl.Styles>
+    <Style Selector="Border.Changed">
+      <Setter Property="Background" Value="#66C98A2B"/>
+      <Setter Property="CornerRadius" Value="3"/>
+    </Style>
+    <Style Selector="Border.Notice">
+      <Setter Property="Background" Value="#5A3E16"/>
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="CornerRadius" Value="3"/>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="8">
+    <WrapPanel Grid.Row="0" ItemSpacing="8" LineSpacing="6">
+      <TextBlock Text="Level:" VerticalAlignment="Center"/>
+      <ComboBox Width="260"
+                ItemsSource="{Binding Level.LevelFileOptions}"
+                SelectedItem="{Binding Level.SelectedLevelFile, Mode=TwoWay}"
+                PlaceholderText="Select a level file..."
+                AutomationProperties.Name="Level file">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding Converter={x:Static conv:FileNameConverter.Instance}}" ToolTip.Tip="{Binding}"/>
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button Content="Load Level" Command="{Binding Level.LoadLevelFileCommand}"/>
+      <Button Content="Save Level" Command="{Binding Level.SaveLevelFileCommand}"/>
+      <Button Content="Undo" Command="{Binding Level.UndoCommand}" IsEnabled="{Binding Level.CanUndo}"/>
+      <Button Content="Redo" Command="{Binding Level.RedoCommand}" IsEnabled="{Binding Level.CanRedo}"/>
+      <Button Content="Preview Level" Command="{Binding PreviewLevelCommand}"/>
+      <TextBlock Text="{Binding Level.UnsavedChangesSummary}" Foreground="#E0B080" VerticalAlignment="Center"/>
+    </WrapPanel>
+
+    <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6" Margin="0,6,0,0">
+      <TextBlock Text="Scene:" VerticalAlignment="Center"/>
+      <ComboBox Width="260"
+                ItemsSource="{Binding SceneCatalog.Scenes}"
+                SelectedItem="{Binding SceneCatalog.SelectedScene, Mode=TwoWay}"
+                PlaceholderText="Select a scene..."
+                AutomationProperties.Name="Scene"/>
+      <Button Content="Reload Scenes"
+              Command="{Binding SceneCatalog.ReloadScenesCommand}"
+              IsEnabled="{Binding SceneCatalog.IsBusy, Converter={x:Static conv:BoolInvertConverter.Instance}, FallbackValue=True}"/>
+      <Button Content="Edit Code" Command="{Binding SceneCatalog.EditSceneCommand}"/>
+      <CheckBox Content="Run" IsChecked="{Binding IsEngineRunning, Mode=TwoWay}" VerticalAlignment="Center"/>
+      <TextBlock Text="{Binding Status.Message}" Foreground="LightGray" VerticalAlignment="Center"
+                 AutomationProperties.Name="Level editor status"/>
+    </WrapPanel>
+
+    <Border Grid.Row="2"
+            Background="#2A1F1F"
+            Padding="6"
+            Margin="0,4,0,0"
+            IsVisible="{Binding SceneCatalog.HasDiagnostics}">
+      <ScrollViewer MaxHeight="160" HorizontalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding SceneCatalog.Diagnostics}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="magic:CompileDiagnostic">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding Severity}"
+                           Width="60"
+                           FontFamily="monospace"
+                           Foreground="{Binding IsError, Converter={x:Static conv:SeverityBrushConverter.Instance}}"/>
+                <TextBlock Text="{Binding Location}" Width="200" FontFamily="monospace" Foreground="#C8C8C8"/>
+                <TextBlock Text="{Binding Id}" Width="70" FontFamily="monospace" Foreground="#C8C8C8"/>
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="#E6E6E6"/>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <Border Grid.Row="3" Classes="Notice" Margin="0,6,0,0" IsVisible="{Binding Level.ChangedOnDisk}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="This level was changed outside the editor while you have unsaved edits." VerticalAlignment="Center"/>
+        <Button Content="Take that version" Command="{Binding Level.TakeTheirsCommand}"/>
+        <Button Content="Keep mine" Command="{Binding Level.KeepMineCommand}"/>
+      </StackPanel>
+    </Border>
+
+    <Grid x:Name="WorkspaceGrid"
+          Grid.Row="4"
+          Margin="0,8,0,0"
+          ColumnDefinitions="210,5,*,5,360">
+      <Border Grid.Column="0" BorderBrush="#444" BorderThickness="1" Padding="4">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Entities" FontWeight="Bold" Margin="2"/>
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
+            <Button Content="+" Width="30" Command="{Binding Level.AddEntityCommand}" AutomationProperties.Name="Add entity"/>
+            <Button Content="-" Width="30" Command="{Binding Level.RemoveEntityCommand}" AutomationProperties.Name="Remove entity"/>
           </StackPanel>
-        </Border>
+          <ListBox x:Name="EntityList"
+                   ItemsSource="{Binding Level.LevelEntities}" SelectedItem="{Binding Level.SelectedLevelEntity}"
+                   AutomationProperties.Name="Entities">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes.Changed="{Binding RecentlyChanged}" Padding="2,0">
+                  <TextBox Text="{Binding Tag, Mode=TwoWay}" BorderThickness="0" Background="Transparent"
+                           AutomationProperties.Name="Entity tag"/>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
 
-        <Border Grid.Row="1"
-                Background="#2A1F1F"
-                Padding="6"
-                Margin="0,4,0,0"
-                IsVisible="{Binding SceneCatalog.HasDiagnostics}">
-          <ScrollViewer MaxHeight="160" HorizontalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding SceneCatalog.Diagnostics}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="magic:CompileDiagnostic">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="{Binding Severity}"
-                               Width="60"
-                               FontFamily="monospace"
-                               Foreground="{Binding IsError, Converter={x:Static conv:SeverityBrushConverter.Instance}}"/>
-                    <TextBlock Text="{Binding Location}" Width="200" FontFamily="monospace" Foreground="#C8C8C8"/>
-                    <TextBlock Text="{Binding Id}" Width="70" FontFamily="monospace" Foreground="#C8C8C8"/>
-                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="#E6E6E6"/>
+      <GridSplitter Grid.Column="1" Width="5" Background="#333" ResizeDirection="Columns"/>
+
+      <Border Grid.Column="2" BorderBrush="#666" BorderThickness="1" ClipToBounds="True" MinWidth="150">
+        <local:EngineView HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True"
+                          AutomationProperties.Name="Level canvas"/>
+      </Border>
+
+      <GridSplitter x:Name="ViewportSplitter"
+                    Grid.Column="3"
+                    Width="5"
+                    Background="#444"
+                    HorizontalAlignment="Stretch"
+                    ResizeDirection="Columns"
+                    ResizeBehavior="BasedOnAlignment"
+                    ShowsPreview="False"
+                    Cursor="SizeWestEast"
+                    DoubleTapped="ViewportSplitter_DoubleTapped"
+                    DragCompleted="ViewportSplitter_DragCompleted"/>
+
+      <Border x:Name="RightPanel" Grid.Column="4" BorderBrush="#444" BorderThickness="1" Padding="6" MinWidth="0">
+        <DockPanel>
+          <Expander DockPanel.Dock="Bottom" Header="Running entity" HorizontalAlignment="Stretch"
+                    IsExpanded="{Binding Inspector.HasEntitySelection, Mode=OneWay}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Click something in the canvas while a scene runs." Foreground="#888" TextWrapping="Wrap"
+                         IsVisible="{Binding Inspector.HasEntitySelection, Converter={x:Static conv:BoolInvertConverter.Instance}}"/>
+              <StackPanel Spacing="4" IsVisible="{Binding Inspector.HasEntitySelection}">
+                <TextBlock><Run Text="ID: "/><Run Text="{Binding Inspector.SelectedEntityId}"/></TextBlock>
+                <TextBlock><Run Text="Tag: "/><Run Text="{Binding Inspector.SelectedEntityTag}"/></TextBlock>
+                <TextBlock><Run Text="Active: "/><Run Text="{Binding Inspector.SelectedEntityActive}"/></TextBlock>
+                <ItemsControl ItemsSource="{Binding Inspector.SelectedEntityComponents}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+          <TextBlock DockPanel.Dock="Top" Text="Components" FontWeight="Bold" Margin="2"/>
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
+            <Button Content="+" Width="30" Command="{Binding Level.AddComponentCommand}" AutomationProperties.Name="Add component"/>
+            <Button Content="-" Width="30" Command="{Binding Level.RemoveComponentCommand}" AutomationProperties.Name="Remove component"/>
+          </StackPanel>
+          <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}"
+                   AutomationProperties.Name="Components of the selected entity">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="Type:" VerticalAlignment="Center"/>
+                    <ComboBox Width="180"
+                              ItemsSource="{x:Static vm:LevelDocumentViewModel.ComponentTypes}"
+                              SelectedItem="{Binding Type, Mode=TwoWay}"
+                              AutomationProperties.Name="Component type"/>
                   </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </Border>
 
-        <Grid x:Name="WorkspaceGrid"
-              Grid.Row="2"
-              ColumnDefinitions="*,Auto,300"
-              RowDefinitions="*">
-          <Border Grid.Column="0"
-                  BorderBrush="LightGray"
-                  BorderThickness="5"
-                  ClipToBounds="True"
-                  MinWidth="150">
-            <local:EngineView HorizontalAlignment="Stretch"
-                              VerticalAlignment="Stretch"
-                              ClipToBounds="True"/>
-          </Border>
+                  <!-- CTransform editor -->
+                  <StackPanel Spacing="4" IsVisible="{Binding IsTransform}">
+                    <TextBlock Text="Transform" FontWeight="Bold"/>
+                    <UniformGrid Columns="2" Rows="4" Margin="0,2,0,0">
+                      <TextBlock Text="Pos X"/>
+                      <TextBox Text="{Binding PosX, Mode=TwoWay}" AutomationProperties.Name="Position X"/>
+                      <TextBlock Text="Pos Y"/>
+                      <TextBox Text="{Binding PosY, Mode=TwoWay}" AutomationProperties.Name="Position Y"/>
+                      <TextBlock Text="Rotation"/>
+                      <TextBox Text="{Binding Rotation, Mode=TwoWay}" AutomationProperties.Name="Rotation"/>
+                      <TextBlock Text="Layer"/>
+                      <TextBox Text="{Binding Layer, Mode=TwoWay}" AutomationProperties.Name="Layer"/>
+                    </UniformGrid>
+                    <UniformGrid Columns="2" Rows="2" Margin="0,2,0,0">
+                      <TextBlock Text="Vel X"/>
+                      <TextBox Text="{Binding VelX, Mode=TwoWay}" AutomationProperties.Name="Velocity X"/>
+                      <TextBlock Text="Vel Y"/>
+                      <TextBox Text="{Binding VelY, Mode=TwoWay}" AutomationProperties.Name="Velocity Y"/>
+                    </UniformGrid>
+                    <UniformGrid Columns="2" Rows="2" Margin="0,2,0,0">
+                      <TextBlock Text="Scale X"/>
+                      <TextBox Text="{Binding ScaleX, Mode=TwoWay}" AutomationProperties.Name="Scale X"/>
+                      <TextBlock Text="Scale Y"/>
+                      <TextBox Text="{Binding ScaleY, Mode=TwoWay}" AutomationProperties.Name="Scale Y"/>
+                    </UniformGrid>
+                  </StackPanel>
 
-          <GridSplitter x:Name="ViewportSplitter"
-                        Grid.Column="1"
-                        Width="5"
-                        Background="#444"
-                        HorizontalAlignment="Stretch"
-                        ResizeDirection="Columns"
-                        ResizeBehavior="BasedOnAlignment"
-                        ShowsPreview="False"
-                        Cursor="SizeWestEast"
-                        DoubleTapped="ViewportSplitter_DoubleTapped"
-                        DragCompleted="ViewportSplitter_DragCompleted"/>
-
-          <Border x:Name="RightPanel"
-                  Grid.Column="2"
-                  BorderBrush="Gray"
-                  BorderThickness="1"
-                  Background="#222"
-                  Padding="6"
-                  MinWidth="0">
-            <ScrollViewer>
-              <StackPanel Spacing="6">
-                <TextBlock Text="Properties"
-                           FontWeight="Bold"
-                           Foreground="#DDD"/>
-                <TextBlock Text="No entity selected." Foreground="#888" TextWrapping="Wrap"
-                           IsVisible="{Binding Inspector.HasEntitySelection, Converter={x:Static conv:BoolInvertConverter.Instance}}"/>
-                <StackPanel Spacing="4" IsVisible="{Binding Inspector.HasEntitySelection}">
-                  <TextBlock><Run Text="ID: "/><Run Text="{Binding Inspector.SelectedEntityId}"/></TextBlock>
-                  <TextBlock><Run Text="Tag: "/><Run Text="{Binding Inspector.SelectedEntityTag}"/></TextBlock>
-                  <TextBlock><Run Text="Active: "/><Run Text="{Binding Inspector.SelectedEntityActive}"/></TextBlock>
-                  <Separator/>
-                  <TextBlock Text="Components" FontWeight="Bold"/>
-                  <ItemsControl ItemsSource="{Binding Inspector.SelectedEntityComponents}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding}"/>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </StackPanel>
-            </ScrollViewer>
-          </Border>
-        </Grid>
-      </Grid>
-    </TabItem>
-
-    <TabItem Header="Level File">
-      <Grid RowDefinitions="Auto,*" Margin="8">
-        <StackPanel Orientation="Horizontal" Spacing="8" Grid.Row="0">
-          <TextBlock Text="File:" VerticalAlignment="Center"/>
-          <ComboBox Width="300"
-                    ItemsSource="{Binding Level.LevelFileOptions}"
-                    SelectedItem="{Binding Level.SelectedLevelFile, Mode=TwoWay}"
-                    PlaceholderText="Select a level file..."/>
-          <Button Content="Load Level" Command="{Binding Level.LoadLevelFileCommand}"/>
-          <Button Content="Save Level" Command="{Binding Level.SaveLevelFileCommand}"/>
-          <Button Content="Undo" Command="{Binding Level.UndoCommand}" IsEnabled="{Binding Level.CanUndo}"/>
-          <Button Content="Redo" Command="{Binding Level.RedoCommand}" IsEnabled="{Binding Level.CanRedo}"/>
-          <Button Content="Preview Level" Command="{Binding PreviewLevelCommand}"/>
-          <TextBlock Text="{Binding Level.UnsavedChangesSummary}" Foreground="#E0B080" VerticalAlignment="Center"/>
-          <TextBlock Text="{Binding Level.LevelFilePath}" Foreground="#ccc" VerticalAlignment="Center"/>
-        </StackPanel>
-
-        <Grid Grid.Row="1" ColumnDefinitions="250,5,*,5,350" RowDefinitions="*">
-          <Border Grid.Column="0" BorderBrush="#444" BorderThickness="1" Padding="4">
-            <StackPanel>
-              <TextBlock Text="Entities" FontWeight="Bold"/>
-              <ListBox ItemsSource="{Binding Level.LevelEntities}" SelectedItem="{Binding Level.SelectedLevelEntity}">
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
-                    <TextBox Text="{Binding Tag, Mode=TwoWay}" BorderThickness="0" Background="Transparent"/>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-              <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
-                <Button Content="+" Width="30" Command="{Binding Level.AddEntityCommand}"/>
-                <Button Content="-" Width="30" Command="{Binding Level.RemoveEntityCommand}"/>
-              </StackPanel>
-            </StackPanel>
-          </Border>
-
-          <GridSplitter Grid.Column="1" Width="5" Background="#333" ResizeDirection="Columns"/>
-
-          <Border Grid.Column="2" BorderBrush="#444" BorderThickness="1" Padding="8">
-            <StackPanel>
-              <TextBlock Text="Components" FontWeight="Bold"/>
-              <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}">
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
-                    <StackPanel Spacing="6">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="Type:" VerticalAlignment="Center"/>
-                        <ComboBox Width="180"
-                                  ItemsSource="{x:Static vm:LevelDocumentViewModel.ComponentTypes}"
-                                  SelectedItem="{Binding Type, Mode=TwoWay}"/>
-                      </StackPanel>
-
-                      <!-- CTransform editor -->
-                      <StackPanel Spacing="4" IsVisible="{Binding IsTransform}">
-                        <TextBlock Text="Transform" FontWeight="Bold"/>
-                        <UniformGrid Columns="2" Rows="4" Margin="0,2,0,0">
-                          <TextBlock Text="Pos X"/>
-                          <TextBox Text="{Binding PosX, Mode=TwoWay}"/>
-                          <TextBlock Text="Pos Y"/>
-                          <TextBox Text="{Binding PosY, Mode=TwoWay}"/>
-                          <TextBlock Text="Rotation"/>
-                          <TextBox Text="{Binding Rotation, Mode=TwoWay}"/>
-                          <TextBlock Text="Layer"/>
-                          <TextBox Text="{Binding Layer, Mode=TwoWay}"/>
-                        </UniformGrid>
-                        <UniformGrid Columns="2" Rows="2" Margin="0,2,0,0">
-                          <TextBlock Text="Vel X"/>
-                          <TextBox Text="{Binding VelX, Mode=TwoWay}"/>
-                          <TextBlock Text="Vel Y"/>
-                          <TextBox Text="{Binding VelY, Mode=TwoWay}"/>
-                        </UniformGrid>
-                        <UniformGrid Columns="2" Rows="2" Margin="0,2,0,0">
-                          <TextBlock Text="Scale X"/>
-                          <TextBox Text="{Binding ScaleX, Mode=TwoWay}"/>
-                          <TextBlock Text="Scale Y"/>
-                          <TextBox Text="{Binding ScaleY, Mode=TwoWay}"/>
-                        </UniformGrid>
-                      </StackPanel>
-
-                      <!-- CAnimation editor -->
-                      <StackPanel Spacing="4" IsVisible="{Binding IsAnimation}">
-                        <TextBlock Text="Animation" FontWeight="Bold"/>
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                          <TextBlock Text="Name"/>
-                          <TextBox Width="180" Text="{Binding AnimationName, Mode=TwoWay}"/>
-                        </StackPanel>
-                      </StackPanel>
-
-                      <!-- CBoundingBox editor -->
-                      <StackPanel Spacing="4" IsVisible="{Binding IsBoundingBox}">
-                        <TextBlock Text="Bounding Box" FontWeight="Bold"/>
-                        <UniformGrid Columns="2" Rows="2">
-                          <TextBlock Text="Width"/>
-                          <TextBox Text="{Binding Width, Mode=TwoWay}"/>
-                          <TextBlock Text="Height"/>
-                          <TextBox Text="{Binding Height, Mode=TwoWay}"/>
-                        </UniformGrid>
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                          <CheckBox Content="Block Vision" IsChecked="{Binding BlockVision, Mode=TwoWay}"/>
-                          <CheckBox Content="Block Movement" IsChecked="{Binding BlockMovement, Mode=TwoWay}"/>
-                        </StackPanel>
-                      </StackPanel>
-
-                      <!-- CMovement editor -->
-                      <StackPanel Spacing="4" IsVisible="{Binding IsMovement}">
-                        <TextBlock Text="Movement" FontWeight="Bold"/>
-                        <UniformGrid Columns="2" Rows="2">
-                          <TextBlock Text="Speed"/>
-                          <TextBox Text="{Binding Speed, Mode=TwoWay}"/>
-                          <TextBlock Text="Max Speed"/>
-                          <TextBox Text="{Binding MaxSpeed, Mode=TwoWay}"/>
-                        </UniformGrid>
-                      </StackPanel>
-
-                      <!-- CInput has no fields -->
-                      <TextBlock Text="No properties" IsVisible="{Binding IsInput}" Foreground="#888"/>
-
-                      <!-- Types with no typed form yet are edited as JSON below -->
-                      <TextBlock Text="Edit this component in its JSON."
-                                 IsVisible="{Binding IsJsonOnly}" Foreground="#888" TextWrapping="Wrap"/>
-
-                      <Expander Header="Advanced JSON" IsExpanded="False">
-                        <TextBox Text="{Binding RawJson, Mode=TwoWay}" AcceptsReturn="True" FontFamily="Consolas, Courier New" FontSize="12" MinHeight="120" TextWrapping="NoWrap"/>
-                      </Expander>
+                  <!-- CAnimation editor -->
+                  <StackPanel Spacing="4" IsVisible="{Binding IsAnimation}">
+                    <TextBlock Text="Animation" FontWeight="Bold"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="Name"/>
+                      <TextBox Width="180" Text="{Binding AnimationName, Mode=TwoWay}" AutomationProperties.Name="Animation name"/>
                     </StackPanel>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
-              <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
-                <Button Content="+" Width="30" Command="{Binding Level.AddComponentCommand}"/>
-                <Button Content="-" Width="30" Command="{Binding Level.RemoveComponentCommand}"/>
-              </StackPanel>
-            </StackPanel>
-          </Border>
+                  </StackPanel>
 
-          <GridSplitter Grid.Column="3" Width="5" Background="#333" ResizeDirection="Columns"/>
+                  <!-- CBoundingBox editor -->
+                  <StackPanel Spacing="4" IsVisible="{Binding IsBoundingBox}">
+                    <TextBlock Text="Bounding Box" FontWeight="Bold"/>
+                    <UniformGrid Columns="2" Rows="2">
+                      <TextBlock Text="Width"/>
+                      <TextBox Text="{Binding Width, Mode=TwoWay}" AutomationProperties.Name="Box width"/>
+                      <TextBlock Text="Height"/>
+                      <TextBox Text="{Binding Height, Mode=TwoWay}" AutomationProperties.Name="Box height"/>
+                    </UniformGrid>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                      <CheckBox Content="Block Vision" IsChecked="{Binding BlockVision, Mode=TwoWay}"/>
+                      <CheckBox Content="Block Movement" IsChecked="{Binding BlockMovement, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </StackPanel>
 
-          <Border Grid.Column="4" BorderBrush="#444" BorderThickness="1" Padding="4">
-            <StackPanel>
-              <TextBlock Text="Component JSON (Selected)" FontWeight="Bold"/>
-              <TextBox Text="{Binding Level.SelectedLevelComponent.RawJson, Mode=TwoWay}" AcceptsReturn="True" FontFamily="Consolas, Courier New" FontSize="12" TextWrapping="NoWrap"/>
-            </StackPanel>
-          </Border>
-        </Grid>
-      </Grid>
-    </TabItem>
-  </TabControl>
+                  <!-- CMovement editor -->
+                  <StackPanel Spacing="4" IsVisible="{Binding IsMovement}">
+                    <TextBlock Text="Movement" FontWeight="Bold"/>
+                    <UniformGrid Columns="2" Rows="2">
+                      <TextBlock Text="Speed"/>
+                      <TextBox Text="{Binding Speed, Mode=TwoWay}" AutomationProperties.Name="Speed"/>
+                      <TextBlock Text="Max Speed"/>
+                      <TextBox Text="{Binding MaxSpeed, Mode=TwoWay}" AutomationProperties.Name="Maximum speed"/>
+                    </UniformGrid>
+                  </StackPanel>
+
+                  <!-- CInput has no fields -->
+                  <TextBlock Text="No properties" IsVisible="{Binding IsInput}" Foreground="#888"/>
+
+                  <!-- Types with no typed form yet are edited as JSON below -->
+                  <TextBlock Text="Edit this component in its JSON."
+                             IsVisible="{Binding IsJsonOnly}" Foreground="#888" TextWrapping="Wrap"/>
+
+                  <Expander Header="Advanced JSON" IsExpanded="False">
+                    <TextBox Text="{Binding RawJson, Mode=TwoWay}" AutomationProperties.Name="Component JSON" AcceptsReturn="True" FontFamily="Consolas, Courier New" FontSize="12" MinHeight="120" TextWrapping="NoWrap"/>
+                  </Expander>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
 </UserControl>

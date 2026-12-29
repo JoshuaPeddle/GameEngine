@@ -1,15 +1,15 @@
-using GameEngine.Editor.Services;
+using GameEngine.Editor.Operations.Projects;
 
 namespace GameEngine.Editor.Tests;
 
-public class GameProjectCreatorTests
+public class ProjectCreatorTests
 {
     [TestCase("MyGame")]
     [TestCase("_Game")]
     [TestCase("Space.Jelly")]
     public void AcceptsANameThatCanBecomeANamespace(string name)
     {
-        Assert.That(GameProjectCreator.Validate(name), Is.Null);
+        Assert.That(ProjectCreator.Validate(name), Is.Null);
     }
 
     [TestCase("", "Give the game a name")]
@@ -19,7 +19,7 @@ public class GameProjectCreatorTests
     [TestCase("my game", "letters, digits")]
     public void RejectsANameWithAReason(string name, string expected)
     {
-        Assert.That(GameProjectCreator.Validate(name), Does.Contain(expected));
+        Assert.That(ProjectCreator.Validate(name), Does.Contain(expected));
     }
 
     [Test]
@@ -31,7 +31,7 @@ public class GameProjectCreatorTests
             Directory.CreateDirectory(Path.Combine(parent, "Taken"));
             File.WriteAllText(Path.Combine(parent, "Taken", "something.txt"), "in the way");
 
-            var result = await GameProjectCreator.CreateAsync(parent, "Taken");
+            var result = await ProjectCreator.CreateAsync(parent, "Taken");
 
             Assert.Multiple(() =>
             {
@@ -48,7 +48,7 @@ public class GameProjectCreatorTests
     [Test]
     public async Task ReportsAMissingParentFolder()
     {
-        var result = await GameProjectCreator.CreateAsync(
+        var result = await ProjectCreator.CreateAsync(
             Path.Combine(Path.GetTempPath(), "ge-does-not-exist-" + Guid.NewGuid().ToString("N")), "MyGame");
 
         Assert.Multiple(() =>
@@ -61,7 +61,7 @@ public class GameProjectCreatorTests
     [Test]
     public void TheCreatedProjectIsWhereTheEditorLooksForIt()
     {
-        Assert.That(GameProjectCreator.ProjectPathFor("/games", "SpaceJelly"),
+        Assert.That(ProjectCreator.ProjectPathFor("/games", "SpaceJelly"),
             Is.EqualTo(Path.Combine("/games", "SpaceJelly", "src", "SpaceJelly", "SpaceJelly.csproj")));
     }
 }

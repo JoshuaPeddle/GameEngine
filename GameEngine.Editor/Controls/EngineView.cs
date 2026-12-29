@@ -148,6 +148,7 @@ namespace GameEngine.Editor.Controls
                 _vm.ScenesReloading -= OnScenesReloading;
                 _vm.PreviewLevelRequested -= OnPreviewLevelRequested;
                 _vm.PropertyChanged -= VmOnPropertyChanged;
+                _vm.Level.HighlightsChanged -= QueueInvalidate;
             }
 
             DisposeEngine();
@@ -160,6 +161,7 @@ namespace GameEngine.Editor.Controls
                 _vm.ScenesReloading += OnScenesReloading;
                 _vm.PreviewLevelRequested += OnPreviewLevelRequested;
                 _vm.PropertyChanged += VmOnPropertyChanged;
+                _vm.Level.HighlightsChanged += QueueInvalidate;
             }
         }
 
@@ -303,18 +305,25 @@ namespace GameEngine.Editor.Controls
 
         public override void Render(DrawingContext context)
         {
-            context.Custom(new CustomDrawOp(new Rect(0, 0, Bounds.Width, Bounds.Height), _gameEngine));
+            var highlighted = _vm?.Level.HighlightedIds ?? [];
+            context.Custom(new CustomDrawOp(new Rect(0, 0, Bounds.Width, Bounds.Height), _gameEngine,
+                highlighted.Count == 0 ? null : _vm, highlighted));
         }
 
         class CustomDrawOp : ICustomDrawOperation
         {
             public Rect Bounds { get; set; }
             private readonly Engine? _engine;
+            private readonly LevelEditorViewModel? _level;
+            private readonly System.Collections.Generic.IReadOnlyList<Guid> _highlighted;
 
-            public CustomDrawOp(Rect bounds, Engine? engine)
+            public CustomDrawOp(Rect bounds, Engine? engine, LevelEditorViewModel? level,
+                System.Collections.Generic.IReadOnlyList<Guid> highlighted)
             {
                 Bounds = bounds;
                 _engine = engine;
+                _level = level;
+                _highlighted = highlighted;
             }
 
             public void Dispose() { }
@@ -333,11 +342,50 @@ namespace GameEngine.Editor.Controls
                 using var lease = leaseFeature.Lease();
                 var canvas = lease.SkCanvas;
 
-                renderSystem.DrawEntitiesToCanvas(canvas, _engine.GetRenderSnapshot(),
+                var snapshot = _engine.GetRenderSnapshot();
+                renderSystem.DrawEntitiesToCanvas(canvas, snapshot,
                     new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
+                DrawHighlights(canvas, renderSystem, snapshot);
 
                 // Resume updates after first visible frame of a new scene
                 _engine.NotifyFirstPresent();
+            }
+
+            // Drawn over the finished frame, through the same viewport and camera, so the scene
+            // itself never contains anything the game would not.
+            private void DrawHighlights(SKCanvas canvas, RenderSystem renderSystem, RenderSnapshot snapshot)
+            {
+                if (_level == null)
+                    return;
+
+                var options = renderSystem.options;
+                var viewport = renderSystem.ViewportFor(new Vec2(Bounds.Width, Bounds.Height));
+                using var line = new SKPaint { Color = new SKColor(0xFF, 0x8C, 0x00), Style = SKPaintStyle.Stroke, IsAntialias = true };
+                using var glow = new SKPaint { Color = new SKColor(0xFF, 0x8C, 0x00, 0x48) };
+
+                canvas.Save();
+                canvas.Translate((float)viewport.OffsetX, (float)viewport.OffsetY);
+                canvas.Scale((float)viewport.ScaleX, (float)viewport.ScaleY);
+                if (snapshot.ActiveCamera is { } camera)
+                {
+                    canvas.Translate(options.VirtualWidth / 2, options.VirtualHeight / 2);
+                    canvas.Scale(camera.Zoom);
+                    canvas.Translate(-(float)camera.Position.X, -(float)camera.Position.Y);
+                }
+
+                line.StrokeWidth = 3 / (float)viewport.ScaleX;
+                foreach (var entry in snapshot.Entries)
+                {
+                    if (_level.DocumentIdOf(entry.EntityId) is not { } id || !System.Linq.Enumerable.Contains(_highlighted, id))
+                        continue;
+
+                    var bounds = RenderSystem.VisualBounds(entry);
+                    bounds.Inflate(4, 4);
+                    canvas.DrawRoundRect(bounds, 4, 4, glow);
+                    canvas.DrawRoundRect(bounds, 4, 4, line);
+                }
+
+                canvas.Restore();
             }
         }
     }

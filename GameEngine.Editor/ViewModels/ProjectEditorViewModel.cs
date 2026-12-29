@@ -1,4 +1,5 @@
-﻿using GameEngine.Editor.Services;
+﻿using GameEngine.Editor.Operations.Projects;
+using GameEngine.Editor.Services;
 using ReactiveUI;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -36,7 +37,7 @@ namespace GameEngine.Editor.ViewModels
             OpenSelectedRecentProjectCommand = ReactiveCommand.CreateFromTask(OpenSelectedRecentProject, canOpenRecent);
 
             var canCreate = this.WhenAnyValue(vm => vm.NewProjectName,
-                                              name => GameProjectCreator.Validate(name) == null);
+                                              name => ProjectCreator.Validate(name) == null);
             NewProjectCommand = ReactiveCommand.CreateFromTask(NewProject, canCreate);
 
             LoadRecentProjects();
@@ -105,7 +106,7 @@ namespace GameEngine.Editor.ViewModels
             if (folder == null) return;
 
             NewProjectStatus = $"Creating {NewProjectName}...";
-            var result = await GameProjectCreator.CreateAsync(folder, NewProjectName);
+            var result = await ProjectCreator.CreateAsync(folder, NewProjectName, EnginePackages.Find(null));
             NewProjectStatus = result.Message;
 
             if (!result.Success || result.ProjectPath == null) return;
@@ -146,19 +147,28 @@ namespace GameEngine.Editor.ViewModels
             ProjectFolderPath = filePath;
             var projectFolder = Path.GetDirectoryName(ProjectFolderPath);
             if (projectFolder == null) return;
-            var assetCollection = await AssetFileLoader.LoadAssetCollectionAsync(projectFolder);
-            _parentViewModel.LoadAssetCollection(assetCollection);
+            await _parentViewModel.ReloadAssetsAsync(projectFolder);
+            _parentViewModel.Live.Open(filePath);
         }
 
         public async Task SaveProject()
         {
+            // The lists here were read when the project was opened. Writing them over a manifest
+            // that has changed since would silently drop whatever was added to it.
+            if (_parentViewModel.AssetsChangedOnDisk())
+            {
+                await _parentViewModel.ReloadAssetsAsync(Path.GetDirectoryName(ProjectFolderPath)!);
+                NewProjectStatus = "The assets were changed outside the editor, so they were read again. Repeat your change and save.";
+                return;
+            }
+
             var assetCollection = new AssetCollection([.. _parentViewModel.SharedTextures], [.. _parentViewModel.SharedAnimations], [.. _parentViewModel.SharedSounds]);
             var projectFolder = Path.GetDirectoryName(ProjectFolderPath);
             if (projectFolder != null)
                 await AssetFileWriter.WriteAssetFilesAsync(projectFolder, assetCollection);
 
-            ProjectFolderPath = "";
-            _parentViewModel.SharedTextures.Clear();
+            _parentViewModel.RememberAssets(projectFolder);
+            NewProjectStatus = "Project saved.";
         }
     }
 }

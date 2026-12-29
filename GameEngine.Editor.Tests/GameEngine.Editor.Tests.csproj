@@ -32,6 +32,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="NUnit.Framework" />
+    <AssemblyMetadata Include="RepositoryRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))" />
     <Content Include="../GameEngine.Runner.Winforms/MainView.cs" Link="RunnerSources/MainView.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

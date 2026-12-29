@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
-using GameEngine.Editor.Controls;
 using GameEngine.Editor.Magic;
 using ReactiveUI;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -45,8 +44,7 @@ namespace GameEngine.Editor.ViewModels
                 if (scene == null || string.IsNullOrWhiteSpace(scene.FilePath)) return;
                 if (!System.IO.File.Exists(scene.FilePath)) return;
 
-                var window = new CodeEditor(scene.FilePath);
-                window.Show();
+                EditRequested?.Invoke(scene.FilePath);
             });
         }
 
@@ -92,6 +90,7 @@ namespace GameEngine.Editor.ViewModels
         public ReactiveCommand<Unit, Unit> ReloadScenesCommand { get; }
         public ReactiveCommand<Unit, Unit> EditSceneCommand { get; }
 
+        public event Action<string>? EditRequested;
         public event Action<Type>? SceneSelected;
         public event Action? ScenesReloading;
 
@@ -116,6 +115,15 @@ namespace GameEngine.Editor.ViewModels
         {
             var warnings = _diagnostics.Count(d => !d.IsError);
             return warnings == 0 ? string.Empty : $", {warnings} warning{(warnings == 1 ? "" : "s")}";
+        }
+
+        /// <summary>Compiles the game again and shows a scene, keeping the current one if none is named.</summary>
+        public async Task ReloadAsync(string? sceneName)
+        {
+            var wanted = sceneName ?? SelectedScene;
+            await LoadScenesAsync(forceReload: true);
+            if (wanted != null && _scenes.Contains(wanted))
+                SelectedScene = wanted;
         }
 
         public async Task EnsureScenesLoadedAsync()

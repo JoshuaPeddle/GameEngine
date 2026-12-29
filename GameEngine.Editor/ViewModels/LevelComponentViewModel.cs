@@ -28,6 +28,26 @@ namespace GameEngine.Editor.ViewModels
         }
 
         public ObservableCollection<LevelComponentViewModel> Components { get; } = new();
+
+        private DateTime? _changedAt;
+
+        /// <summary>Set while this entity is highlighted as something an agent just changed.</summary>
+        public bool RecentlyChanged => _changedAt != null;
+
+        public void MarkChanged(DateTime? at)
+        {
+            _changedAt = at;
+            this.RaisePropertyChanged(nameof(RecentlyChanged));
+        }
+
+        public bool ExpireChange(DateTime before)
+        {
+            if (_changedAt is not { } at || at > before)
+                return false;
+
+            MarkChanged(null);
+            return true;
+        }
     }
 
     public class LevelComponentViewModel : ReactiveObject

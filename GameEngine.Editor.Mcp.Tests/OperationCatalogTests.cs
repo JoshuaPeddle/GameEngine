@@ -55,7 +55,7 @@ public class OperationCatalogTests
     [TestCase("play_stop", """{ "now": true }""", "takes no arguments")]
     [TestCase("project_inspect", "{}", "No project is open. Open one with project_open")]
     [TestCase("project_open", """{ "name": "Nope" }""", "There is no project 'Nope'. Projects here: none yet.")]
-    [TestCase("engine_reference", """{ "topic": "Camera" }""", "Types with that in their name: CameraEffects")]
+    [TestCase("engine_reference", """{ "topic": "Camera" }""", "Types with that in their name: CameraData, CameraEffects")]
     public void AWrongCallSaysWhatWasAllowed(string operation, string arguments, string expected)
     {
         Assert.That(async () => await Call(operation, arguments),

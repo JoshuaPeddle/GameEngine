@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using GameEngine.Core;
 using GameEngine.Core.Components;
 using GameEngine.Core.Utils;
+using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 using Unit = ReactiveUI.Primitives.RxVoid;
 
@@ -25,6 +26,8 @@ namespace GameEngine.Editor.ViewModels
         private readonly EditorStatus _status;
 
         private LevelFile? _levelFile;
+        private string? _loadedRevision;
+        private DateTime _loadedWriteTime;
 
         public EditHistory History { get; } = new();
 
@@ -46,6 +49,9 @@ namespace GameEngine.Editor.ViewModels
             RemoveEntityCommand = ReactiveCommand.Create((Action)RemoveEntity, canModifyEntity);
             AddComponentCommand = ReactiveCommand.Create((Action)AddComponent, canModifyEntity);
             RemoveComponentCommand = ReactiveCommand.Create((Action)RemoveComponent, canModifyComponent);
+
+            TakeTheirsCommand = ReactiveCommand.Create(() => { ReloadFromDisk(); });
+            KeepMineCommand = ReactiveCommand.Create(KeepMine);
 
             UndoCommand = ReactiveCommand.Create((Action)Undo);
             RedoCommand = ReactiveCommand.Create((Action)Redo);
@@ -78,6 +84,12 @@ namespace GameEngine.Editor.ViewModels
             : "No unsaved changes";
 
         public ReactiveCommand<Unit, Unit> UndoCommand { get; }
+
+        /// <summary>Drops the unsaved edits here and shows the level as it is on disk.</summary>
+        public ReactiveCommand<Unit, Unit> TakeTheirsCommand { get; }
+
+        /// <summary>Lets the next save replace what someone else wrote.</summary>
+        public ReactiveCommand<Unit, Unit> KeepMineCommand { get; }
 
         public ReactiveCommand<Unit, Unit> RedoCommand { get; }
 
@@ -212,25 +224,13 @@ namespace GameEngine.Editor.ViewModels
                     return;
                 }
 
-                var lf = LevelFile.LoadFromFile(levelFile, new FileAssetSource());
+                var lf = ReadFromDisk(levelFile);
                 _levelFile = lf;
                 LevelFilePath = levelFile;
 
                 LevelEntities.Clear();
-                foreach (var e in lf.Entities)
-                {
-                    var evm = new LevelEntityViewModel { Tag = e.Tag };
-                    foreach (var c in e.Components)
-                    {
-                        var cvm = new LevelComponentViewModel
-                        {
-                            Type = c.Type
-                        };
-                        cvm.RawJson = c.Data.GetRawText();
-                        evm.Components.Add(cvm);
-                    }
-                    LevelEntities.Add(evm);
-                }
+                foreach (var entity in lf.Entities)
+                    LevelEntities.Add(ToViewModel(entity));
                 SelectedLevelEntity = LevelEntities.FirstOrDefault();
                 History.Clear();
                 _status.Message = "Level loaded.";
@@ -242,12 +242,179 @@ namespace GameEngine.Editor.ViewModels
             await Task.CompletedTask;
         }
 
+        private static LevelEntityViewModel ToViewModel(EntityData entity)
+        {
+            var viewModel = new LevelEntityViewModel { Tag = entity.Tag };
+            foreach (var component in entity.Components)
+                viewModel.Components.Add(new LevelComponentViewModel { Type = component.Type, RawJson = component.Data.GetRawText() });
+            return viewModel;
+        }
+
+        private LevelFile ReadFromDisk(string path)
+        {
+            var writeTime = File.GetLastWriteTimeUtc(path);
+            var bytes = File.ReadAllBytes(path);
+            var level = LevelFile.LoadFromJson(Encoding.UTF8.GetString(bytes));
+            _loadedRevision = ChangeJournal.RevisionOf(bytes);
+            _loadedWriteTime = writeTime;
+            ChangedOnDisk = false;
+            return level;
+        }
+
+        private bool _changedOnDisk;
+
+        /// <summary>Someone else saved this level while there were unsaved edits here.</summary>
+        public bool ChangedOnDisk
+        {
+            get => _changedOnDisk;
+            private set => this.RaiseAndSetIfChanged(ref _changedOnDisk, value);
+        }
+
+        /// <summary>
+        /// Looks whether the open level was changed by someone else, and shows the change in
+        /// place. Unsaved edits are never replaced: the author is told and decides.
+        /// </summary>
+        public bool CheckDisk()
+        {
+            if (LevelFilePath == null || !File.Exists(LevelFilePath))
+                return false;
+
+            var writeTime = File.GetLastWriteTimeUtc(LevelFilePath);
+            if (writeTime == _loadedWriteTime || DiskRevision() == _loadedRevision)
+                return false;
+
+            if (!HasUnsavedChanges)
+                return ReloadFromDisk();
+
+            _loadedWriteTime = writeTime;
+            ChangedOnDisk = true;
+            _status.Message = "This level was changed outside the editor while you have unsaved edits.";
+            return false;
+        }
+
+        private string? DiskRevision() => LevelFilePath == null ? null : ChangeJournal.RevisionOf(LevelFilePath);
+
+        private bool ReloadFromDisk()
+        {
+            if (LevelFilePath == null)
+                return false;
+
+            LevelFile level;
+            try
+            {
+                level = ReadFromDisk(LevelFilePath);
+            }
+            catch (Exception ex)
+            {
+                _status.Message = $"The level changed on disk but cannot be read: {ex.Message}";
+                return false;
+            }
+
+            _levelFile = level;
+            var before = LevelEntities.ToArray();
+            var after = Match(before, level.Entities);
+            var changed = after.Except(before).ToArray();
+            var selected = SelectedLevelEntity == null ? -1 : LevelEntities.IndexOf(SelectedLevelEntity);
+
+            if (changed.Length > 0 || after.Length != before.Length)
+                History.Do(new ReplaceEntitiesEdit(LevelEntities, before, after));
+            History.MarkClean();
+
+            foreach (var entity in changed)
+                entity.MarkChanged(DateTime.UtcNow);
+
+            if (SelectedLevelEntity == null || !LevelEntities.Contains(SelectedLevelEntity))
+                SelectedLevelEntity = selected >= 0 && selected < LevelEntities.Count ? LevelEntities[selected] : LevelEntities.FirstOrDefault();
+
+            var removed = before.Except(after).Count() - changed.Length;
+            _status.Message = changed.Length > 0 ? $"Updated {changed.Length} {(changed.Length == 1 ? "entity" : "entities")} changed outside the editor."
+                : removed > 0 ? $"Removed {removed} {(removed == 1 ? "entity" : "entities")}, as changed outside the editor."
+                : "The level was changed outside the editor.";
+            HighlightsChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>Raised when an entity starts or stops being highlighted.</summary>
+        public event Action? HighlightsChanged;
+
+        public IReadOnlyList<Guid> HighlightedIds =>
+            LevelEntities.Where(entity => entity.RecentlyChanged).Select(entity => entity.DocumentId).ToList();
+
+        public void ExpireHighlights(DateTime before)
+        {
+            var expired = false;
+            foreach (var entity in LevelEntities)
+                expired |= entity.ExpireChange(before);
+
+            if (expired)
+                HighlightsChanged?.Invoke();
+        }
+
+        // Entities that are the same as before keep their view model, and with it their
+        // identity, selection and place in the undo history. What is left over is the change.
+        private static LevelEntityViewModel[] Match(LevelEntityViewModel[] before, IReadOnlyList<EntityData> wanted)
+        {
+            var available = before.GroupBy(ContentOf).ToDictionary(group => group.Key, group => new Queue<LevelEntityViewModel>(group));
+            return wanted.Select(entity =>
+            {
+                var made = ToViewModel(entity);
+                return available.TryGetValue(ContentOf(made), out var same) && same.Count > 0 ? same.Dequeue() : made;
+            }).ToArray();
+        }
+
+        private static string ContentOf(LevelEntityViewModel entity) =>
+            entity.Tag + "\n" + string.Join("\n", entity.Components.Select(component => Compact(component.RawJson)));
+
+        private static string Compact(string json)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(json);
+                return JsonSerializer.Serialize(document.RootElement);
+            }
+            catch (JsonException)
+            {
+                return json;
+            }
+        }
+
+        private void KeepMine()
+        {
+            _loadedRevision = DiskRevision();
+            ChangedOnDisk = false;
+            _status.Message = "Your version is kept. Save the level to replace the one on disk.";
+        }
+
+        /// <summary>Opens a level by path, unless that would drop unsaved edits.</summary>
+        public bool TryOpen(string path)
+        {
+            if (LevelFilePath == path)
+                return true;
+            if (HasUnsavedChanges || !File.Exists(path))
+                return false;
+
+            SelectedLevelFile = path;
+            LoadLevelFileCommand.Execute().Subscribe();
+            return LevelFilePath == path;
+        }
+
+        /// <summary>Raised after the level was written, with its path.</summary>
+        public event Action<string>? Saved;
+
         // The document on disk and the document in memory are both replaced only once a
         // complete, validated candidate has been written, so a rejected save costs the author
         // neither their file nor their unsaved edits.
         private void SaveLevelFile()
         {
             if (_levelFile == null || LevelFilePath == null) return;
+
+            // Checked here as well as while watching, because the file may have changed since.
+            if (File.Exists(LevelFilePath) && DiskRevision() != _loadedRevision)
+            {
+                ChangedOnDisk = true;
+                _status.Message = "Level not saved: it was changed outside the editor. Take that version, or keep yours and save again.";
+                return;
+            }
 
             LevelFile candidate;
             try
@@ -272,8 +439,11 @@ namespace GameEngine.Editor.ViewModels
             }
 
             _levelFile = candidate;
+            _loadedRevision = DiskRevision();
+            _loadedWriteTime = File.GetLastWriteTimeUtc(LevelFilePath);
             History.MarkClean();
             _status.Message = "Level saved.";
+            Saved?.Invoke(LevelFilePath);
         }
 
         /// <summary>
