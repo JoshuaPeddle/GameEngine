@@ -62,7 +62,7 @@ public class OperationCatalogTests
             Throws.TypeOf<OperationException>().With.Message.Contains(expected));
     }
 
-    [TestCase("overview", "class PaddleScene")]
+    [TestCase("overview", "class CatchScene")]
     [TestCase("components", "animationName (text, required)")]
     [TestCase("Entity", "T GetComponent<T>()")]
     [TestCase("ParticleOptions", "required SKImage Texture { get; init; }")]

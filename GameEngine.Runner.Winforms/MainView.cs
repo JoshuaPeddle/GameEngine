@@ -150,6 +150,7 @@ namespace GameEngine
 
             var canvas = e.Surface.Canvas;
             renderSystem.DrawEntitiesToCanvas(canvas, _gameEngine.GetRenderSnapshot());
+            _gameEngine.ReleaseRenderSnapshot();
 
             // Resume updates after first visible frame of a new scene
             _gameEngine.NotifyFirstPresent();

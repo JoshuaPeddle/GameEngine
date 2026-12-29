@@ -23,6 +23,12 @@ namespace GameEngine.Core.Components
             Style = SKPaintStyle.Fill
         };
 
+        public SKColor Color
+        {
+            get => Paint.Color;
+            set => Paint.Color = value;
+        }
+
         public bool ShouldDraw { get; set; } = true;
     }
 }

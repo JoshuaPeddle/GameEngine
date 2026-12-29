@@ -257,6 +257,41 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task TheExampleInTheReferenceIsAGameThatRuns()
+    {
+        var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "overview" } }))["text"]!.GetValue<string>();
+        var start = guide.IndexOf("using GameEngine.Core;", StringComparison.Ordinal);
+        var example = guide[start..guide.IndexOf("The short forms", StringComparison.Ordinal)];
+        await _server.DoAsync("files_write", new { path = "src/Hopper/CatchScene.cs", content = example });
+        await _server.DoAsync("files_edit", new
+        {
+            path = "src/Hopper/assets.json",
+            edits = new[]
+            {
+                new
+                {
+                    find = "\"animations\": {",
+                    replace = "\"animations\": { \"Paddle\": { \"texture\": \"TexBlock\", \"frames\": 1 }, \"Coin\": { \"texture\": \"TexPickup\", \"frames\": 1 },"
+                }
+            }
+        });
+
+        var early = await _server.DoAsync("play_start", new { scene = "CatchScene", steps = new[] { new { hold = new[] { "Left" }, ticks = 60 } } });
+        var late = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 900 } } });
+        await _server.DoAsync("play_stop", new { });
+        await Undo();
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(early["succeeded"]!.GetValue<bool>(), Is.True, early.ToJsonString());
+            Assert.That(early["entityCounts"]!["coin"]!.GetValue<int>(), Is.GreaterThan(0));
+            Assert.That(late["succeeded"]!.GetValue<bool>(), Is.True, late.ToJsonString());
+            Assert.That(late["sceneState"]!["seed"]!.GetValue<int>(), Is.GreaterThan(1), "a missed coin starts a new game, which has to keep running");
+        });
+    }
+
+    [Test]
     public async Task GameCodeCannotSeeTheClientsCredentials()
     {
         await WriteScene("Nosy", """

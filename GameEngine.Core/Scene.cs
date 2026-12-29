@@ -17,10 +17,40 @@ namespace GameEngine.Core
             ?? throw new InvalidOperationException(
                 $"{GetType().Name} has no engine yet; assets are only available from Initialize onwards.");
 
+        protected EntityManager Entities => Running.EntityManager;
+        protected InputManager Input => Running.InputManager;
+        protected AudioSystem? Audio => Running.Systems.TryGet<AudioSystem>();
+
+        private Engine Running => Engine
+            ?? throw new InvalidOperationException(
+                $"{GetType().Name} has no engine yet; this is only available from Initialize onwards.");
+
+        /// <summary>
+        /// The assets a manifest names, decoded once and shared by every scene the game moves
+        /// through. The engine owns them, so do not dispose them. Call this in every Initialize
+        /// rather than keeping a result across them: a host that replaces the scene or disposes the
+        /// engine releases them.
+        /// </summary>
+        protected Assets LoadAssets(string manifestPath = AssetManifest.DefaultFileName) =>
+            Running.LoadAssets(manifestPath);
+
+        /// <summary>
+        /// Moves the game to another scene before the next frame. Does nothing once this scene is
+        /// being unloaded or has been replaced, so neither Unload nor a late callback can interrupt
+        /// the scene that follows it.
+        /// </summary>
+        protected void ChangeScene(Scene scene) => Running.ContinueWith(scene, from: this);
+
         public virtual int VirtualWidth => 1600;
         public virtual int VirtualHeight => 1600;
 
         public abstract void Initialize(EntityManager entityManager, InputManager inputManager, AudioSystem? audioPlayer, Action<Scene?> ResetScene);
         public virtual void Update(EntityManager entityManager, SystemContainer systems, double deltaSeconds) { }
+
+        /// <summary>
+        /// Runs once when an initialized scene is replaced, reset or its engine is disposed.
+        /// Undo here what outlives the scene, such as a subscription to an event it does not own.
+        /// </summary>
+        public virtual void Unload() { }
     }
 }

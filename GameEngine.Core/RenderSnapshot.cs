@@ -11,7 +11,7 @@ namespace GameEngine.Core;
 /// <para>
 /// Instances are pooled and recycled by <see cref="Engine"/>. The buffer returned by
 /// <see cref="Engine.GetRenderSnapshot"/> stays valid until that reader asks for the next
-/// one; the engine never fills a buffer a reader still holds. Steady-state rendering
+/// one or releases this one; the engine never fills a buffer a reader still holds. Steady-state rendering
 /// allocates nothing — <see cref="Entries"/>' backing array only grows when the entity
 /// count exceeds its capacity.
 /// </para>
@@ -130,6 +130,9 @@ public sealed partial class RenderSnapshot
     /// How many readers currently hold this buffer. Only ever touched under the engine's
     /// snapshot lock; a buffer with readers is never handed back out to be filled.
     internal int Readers;
+
+    /// Which published snapshot this is, counting from one. Written under the same lock.
+    internal long Sequence;
 
     public ReadOnlySpan<Entry> Entries => _entries.AsSpan(0, _count);
 
