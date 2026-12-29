@@ -51,6 +51,8 @@ internal static class KnownCalls
         ("Engine", "ChangeScene" or "ResetScene") => KnownCall.ChangeScene,
         ("Scene", "ChangeScene") => KnownCall.ChangeScene,
         ("Scene", "LoadAssets") => KnownCall.Pure,
+        // Timing a stretch of code changes nothing in the game.
+        ("Scene" or "ScriptStats", "Measure") => KnownCall.Pure,
         ("CollisionEvent", _) => KnownCall.Pure,
         ("Assets", var n) when n.StartsWith("Get", StringComparison.Ordinal) => KnownCall.Pure,
         ("Animation", "AsScaledAnimation" or "GetSourceRect") => KnownCall.Pure,

@@ -98,6 +98,7 @@ public class HiddenCodeTests
 
     [TestCase("Health = 0;", "Health = 0, through its own code")]
     [TestCase("Plain = 5;", "Plain = 5")]
+    [TestCase("using var _ = Engine!.ScriptStats!.Measure(); score++;", "Score +1")]
     [TestCase("int.TryParse(\"5\", out lives);", "Lives is set by int try parse")]
     [TestCase("if (int.TryParse(\"5\", out lives)) score++;", "Lives is set by int try parse\nif try parse (\"5\")\n  Score +1")]
     [TestCase("onDone = Finish; onDone();", "On done = finish\nRun on done")]

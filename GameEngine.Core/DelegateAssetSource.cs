@@ -13,7 +13,7 @@ namespace GameEngine.Core
         public Stream Open(string path)
         {
             ArgumentException.ThrowIfNullOrEmpty(path);
-            return open(path);
+            return ScriptStats.Read(path, open);
         }
     }
 }

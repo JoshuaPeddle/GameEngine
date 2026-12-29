@@ -1,0 +1,11 @@
+<Project>
+  <!-- These rules can still be wrong about unusual code, so they never fail a build. -->
+  <PropertyGroup>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);GAME002;GAME004;GAME006;GAME007</WarningsNotAsErrors>
+  </PropertyGroup>
+  <!-- Shows the analyzer the names a game's data files declare. See docs/20-analyzer.md. -->
+  <ItemGroup Condition="'$(GameEngineNameChecks)' != 'false'">
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)/assets.json" Condition="Exists('$(MSBuildProjectDirectory)/assets.json')" Visible="false" />
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)/levels/**/*.json" Visible="false" />
+  </ItemGroup>
+</Project>

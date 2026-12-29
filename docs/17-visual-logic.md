@@ -232,7 +232,13 @@ comes in two steps.
 
 **Then Play:** set `ShowsPlay = true`, and ship the worker beside the editor.
 
-Later, the MCP server can return `GraphPainter.ToBitmap` images and the step list, so an agent can
+**Later: show a slow-script report on the graph.** A [script report](19-script-reports.md) names what
+made a frame slow as a `Method` and a `Line`. The graph knows the source of every step, so it can
+mark the steps in that method with their share of the time and the suggested fix, and list the
+culprits beside the graph. `ShowLine` already finds the step for a line. Reports can come from Play,
+or from a file saved by a test or an agent. Not built.
+
+The MCP server can also return `GraphPainter.ToBitmap` images and the step list, so an agent can
 check that what it wrote reads the way it meant.
 
 ## Effort for a full version

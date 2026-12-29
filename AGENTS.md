@@ -29,6 +29,7 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | Project | What it is |
 |---|---|
 | `GameEngine.Core` | The engine: ECS, systems, rendering, input, level and asset formats. Published as a NuGet package. No UI framework may enter it. |
+| `GameEngine.Analyzers` | Compiler warnings for mistakes in game code, packed into `GameEngine.Core`. Fixes are in `GameEngine.Analyzers.CodeFixes`. |
 | `GameEngine.Demo` | Sample games, and the first consumer of everything Core exposes |
 | `GameEngine.Runner.Avalonia` | `GameView` plus the Desktop / Android / iOS / Browser heads. Published as a NuGet package. |
 | `GameEngine.Audio.Sdl` | The SDL2_mixer desktop audio backend. Published as a NuGet package. |
@@ -70,6 +71,13 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   compositor's damage rectangle) only limits which pixels are written. Without bounds the scene
   fills the whole canvas.
 - **Render statistics are opt-in.** `RenderOptions.DrawStats` reports CPU stage timings with a per-layer span borrowed for the callback.
+- **Script statistics are opt-in too.** `Engine.StartScriptStats()` times game logic, counts scans,
+  lookups and decodes, and reports the culprits; `ScriptLimits` holds a test to counts. Anything
+  costly added to the engine should report itself through `ScriptStats.Current`. The report's shape
+  is a contract: see `docs/19-script-reports.md`.
+- **The engine ships compiler warnings, `GAME001` to `GAME007`.** The demos, their tests and the
+  benchmarks import `GameEngine.Analyzers/FromSource.targets` and stay free of them. Fix what a
+  warning says rather than suppressing it. See `docs/20-analyzer.md` before adding a rule.
 - **Components are data; logic lives in systems.** Rendering stays inside `RenderSystem`.
 - **`CTransform.Position` is the top-left of the bounding box, or the sprite centre when
   there is no box.** A sprite is drawn centred on that point; rotation and scale are applied

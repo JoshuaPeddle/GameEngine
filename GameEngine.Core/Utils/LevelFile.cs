@@ -60,6 +60,7 @@ namespace GameEngine.Core.Utils
         {
             ArgumentNullException.ThrowIfNull(source);
 
+            using var _ = ScriptStats.Reading();
             using (Stream fileStream = source.Open(filePath))
             {
                 using var reader = new StreamReader(fileStream);
