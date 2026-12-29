@@ -4,7 +4,6 @@ on:
   push:
     branches: [ "master" ]
   pull_request:
-    branches: [ "master" ]
 
 # A newer push to the same branch makes the previous run's answer irrelevant.
 concurrency:
