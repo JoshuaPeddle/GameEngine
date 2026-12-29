@@ -19,7 +19,7 @@ namespace GameEngine.Core
         public bool Active { get; set; } = true;
 
         private string tag;
-        private readonly Dictionary<Type, Component> components = [];
+        private readonly ComponentMap components = new();
         private readonly EntityManager entityManager;
 
         internal EntityState State { get; set; } = EntityState.Pending;
@@ -41,14 +41,15 @@ namespace GameEngine.Core
                 if (tag == value)
                     return;
 
+                var previous = tag;
                 tag = value;
-                entityManager.TagChanged(this);
+                entityManager.TagChanged(this, previous);
             }
         }
 
         public IReadOnlyDictionary<Type, Component> Components => components;
 
-        internal IEnumerable<Type> ComponentTypes => components.Keys;
+        internal ReadOnlySpan<KeyValuePair<Type, Component>> ComponentEntries => components.Entries;
 
         public EntitySnapshot Capture() =>
             new(Id, Tag, Active, components.Keys.Select(t => t.Name).OrderBy(n => n).ToArray());
@@ -70,48 +71,35 @@ namespace GameEngine.Core
 
         private Component Set(Type componentType, Component component)
         {
-            components[componentType] = component;
+            components.Set(componentType, component);
             entityManager.ComponentAdded(componentType, this);
             return component;
         }
 
         public bool HasComponent<T>() where T : Component
         {
-            return components.ContainsKey(typeof(T));
+            return components.Find(typeof(T)) != null;
         }
 
         public bool TryGetComponent<T>([NotNullWhen(true)] out T? component) where T : Component
         {
-            if (components.TryGetValue(typeof(T), out var comp))
-            {
-                component = (T)comp;
-                return true;
-            }
-            component = default;
-            return false;
+            component = (T?)components.Find(typeof(T));
+            return component != null;
         }
 
         public T GetComponent<T>() where T : Component
         {
-            if (components.TryGetValue(typeof(T), out var comp))
-            {
-                return (T)comp;
-            }
-            throw new ComponentNotFoundException<T>(this);
+            return (T?)components.Find(typeof(T)) ?? throw new ComponentNotFoundException<T>(this);
         }
 
         public T? TryGetComponent<T>() where T : Component
         {
-            if (components.TryGetValue(typeof(T), out var comp))
-            {
-                return (T)comp;
-            }
-            return default;
+            return (T?)components.Find(typeof(T));
         }
 
         public void RemoveComponent<T>() where T : Component
         {
-            if (components.Remove(typeof(T), out _))
+            if (components.Remove(typeof(T)))
             {
                 entityManager.ComponentRemoved(typeof(T), this);
             }
@@ -121,7 +109,7 @@ namespace GameEngine.Core
         {
             ArgumentNullException.ThrowIfNull(component);
 
-            if (components.Remove(component.GetType(), out _))
+            if (components.Remove(component.GetType()))
             {
                 entityManager.ComponentRemoved(component.GetType(), this);
             }

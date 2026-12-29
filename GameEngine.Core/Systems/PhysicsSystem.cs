@@ -29,8 +29,8 @@ namespace GameEngine.Core.Systems
 
         private const double MinimumCellSize = 1.0;
 
-        private readonly List<(Entity entity, CBoundingBox bbox, CTransform transform)> _validEntities = new(1000);
-        private readonly List<(Entity entity, CGravity gravity, CTransform transform)> _entitiesWithGravity = new(100);
+        private readonly ComponentQuery<CBoundingBox, CTransform> _colliders = new();
+        private readonly ComponentQuery<CGravity, CTransform> _fallers = new();
 
         // A cell is stamped with the frame that last put anything in it, so a still world
         // re-uses its cells without touching the dictionary and a moving one clears only what
@@ -68,8 +68,10 @@ namespace GameEngine.Core.Systems
 
         public void Update(EntityManager entityManager, double deltaSeconds)
         {
-            ResetEntityLists();
-            PopulateEntityLists(entityManager);
+            ReleaseOccupiedCells();
+            CollisionEvents.Clear();
+            _colliders.Refresh(entityManager);
+            _fallers.Refresh(entityManager);
             ProcessGravity(deltaSeconds);
             ProcessCollisions();
             DropCellsNothingOccupies();
@@ -77,7 +79,7 @@ namespace GameEngine.Core.Systems
 
         private void ProcessCollisions()
         {
-            int count = _validEntities.Count;
+            int count = _colliders.Items.Length;
             if (count < 2)
                 return;
 
@@ -89,7 +91,7 @@ namespace GameEngine.Core.Systems
 
             for (int i = 0; i < count; i++)
             {
-                (Entity entity, CBoundingBox bbox, CTransform transform) entityA = _validEntities[i];
+                (Entity entity, CBoundingBox bbox, CTransform transform) entityA = _colliders.Items[i];
 
                 CollectCandidates(i, entityA.transform, entityA.bbox.Size);
                 _candidates.Sort();
@@ -101,7 +103,7 @@ namespace GameEngine.Core.Systems
                 // again rather than taken on trust.
                 foreach (int j in _overlapCandidates)
                 {
-                    (Entity entity, CBoundingBox bbox, CTransform transform) entityB = _validEntities[j];
+                    (Entity entity, CBoundingBox bbox, CTransform transform) entityB = _colliders.Items[j];
 
                     Vec2 overlap = Physics.GetOverlap(
                         entityA.transform, entityB.transform,
@@ -130,7 +132,7 @@ namespace GameEngine.Core.Systems
 
             foreach (int j in _candidates)
             {
-                var b = _validEntities[j];
+                (Entity entity, CBoundingBox bbox, CTransform transform) b = _colliders.Items[j];
 
                 if (TrySweptContact(
                         a.transform, a.bbox.Size, b.transform, b.bbox.Size,
@@ -167,7 +169,7 @@ namespace GameEngine.Core.Systems
             foreach (var contact in _sweptContacts)
             {
                 if (contact.Entry <= earliest + epsilon)
-                    ReportSweptContact(a, _validEntities[contact.Index], contact.Entry, contact.OnXAxis);
+                    ReportSweptContact(a, _colliders.Items[contact.Index], contact.Entry, contact.OnXAxis);
             }
         }
 
@@ -272,9 +274,9 @@ namespace GameEngine.Core.Systems
         {
             _cellSize = ChooseCellSize();
 
-            for (int i = 0; i < _validEntities.Count; i++)
+            for (int i = 0; i < _colliders.Items.Length; i++)
             {
-                var (_, bbox, transform) = _validEntities[i];
+                var (_, bbox, transform) = _colliders.Items[i];
                 SweptCellRange(transform, bbox.Size, out int minX, out int minY, out int maxX, out int maxY);
 
                 for (int cellY = minY; cellY <= maxY; cellY++)
@@ -333,7 +335,7 @@ namespace GameEngine.Core.Systems
         {
             double largestExtent = MinimumCellSize;
 
-            foreach (var (_, bbox, _) in _validEntities)
+            foreach (var (_, bbox, _) in _colliders.Items)
             {
                 if (bbox.Size.X > largestExtent) largestExtent = bbox.Size.X;
                 if (bbox.Size.Y > largestExtent) largestExtent = bbox.Size.Y;
@@ -398,8 +400,13 @@ namespace GameEngine.Core.Systems
             maxY = (int)Math.Floor((position.Y + Math.Max(size.Y, 0)) / _cellSize);
         }
 
+        // A long hashes to its two halves combined, so packing the coordinates alone gives
+        // every cell on a diagonal the same hash. The odd multiplier spreads them and stays
+        // reversible, so no two cells share a key.
+        private const ulong CellKeySpread = 0x9E3779B97F4A7C15;
+
         private static long CellKey(int cellX, int cellY) =>
-            ((long)cellX << 32) ^ (uint)cellY;
+            (long)((((ulong)(uint)cellX << 32) | (uint)cellY) * CellKeySpread);
 
         private static bool QuickAABBTest(Vec2 pos1, Vec2 size1, Vec2 pos2, Vec2 size2)
         {
@@ -411,24 +418,10 @@ namespace GameEngine.Core.Systems
 
         private void ProcessGravity(double deltaSeconds)
         {
-            foreach ((Entity entity, CGravity gravity, CTransform transform) in _entitiesWithGravity)
+            foreach ((Entity entity, CGravity gravity, CTransform transform) in _fallers.Items)
             {
                 transform.Velocity += new Vec2(0, gravity.Acceleration * deltaSeconds);
             }
-        }
-
-        private void PopulateEntityLists(EntityManager entityManager)
-        {
-            _validEntities.AddRange(entityManager.GetEntitiesWithComponents<CBoundingBox, CTransform>());
-            _entitiesWithGravity.AddRange(entityManager.GetEntitiesWithComponents<CGravity, CTransform>());
-        }
-
-        private void ResetEntityLists()
-        {
-            ReleaseOccupiedCells();
-            CollisionEvents.Clear();
-            _validEntities.Clear();
-            _entitiesWithGravity.Clear();
         }
 
         private static void ResolveCollision(
