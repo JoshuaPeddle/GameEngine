@@ -75,6 +75,15 @@ public sealed class ChangeJournal(ConfinedFolder project, ProjectState state)
             document.Position < document.Entries.Count ? document.Entries[document.Position] : null);
     }
 
+    /// <summary>What a file held before the latest change to it, or null if it did not exist.</summary>
+    public byte[]? Before(string relativePath)
+    {
+        var document = Read();
+        var latest = document.Entries.Take(document.Position).Reverse()
+            .SelectMany(entry => entry.Files).FirstOrDefault(file => file.Path == relativePath);
+        return latest?.Before is { } hash && File.Exists(BlobPath(hash)) ? File.ReadAllBytes(BlobPath(hash)) : null;
+    }
+
     private async Task<JournalEntry> StepAsync(bool back, CancellationToken cancellation)
     {
         using var held = await state.LockAsync("files", LockPatience, cancellation);

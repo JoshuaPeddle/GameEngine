@@ -79,6 +79,8 @@ namespace GameEngine.Editor.ViewModels
             return true;
         }
 
+        public bool IsOpen(string path) => _open.ContainsKey(ConfinedFolder.RealPath(path));
+
         public void CheckDisk()
         {
             foreach (var document in _open.Values)

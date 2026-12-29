@@ -25,7 +25,7 @@
   <DockPanel>
     <Border DockPanel.Dock="Bottom" BorderBrush="#444" BorderThickness="0,1,0,0" Padding="8,4" DataContext="{Binding Live}">
       <Grid ColumnDefinitions="*,Auto">
-        <Expander Grid.Column="0" HorizontalAlignment="Stretch">
+        <Expander x:Name="ActivityList" Grid.Column="0" HorizontalAlignment="Stretch">
           <Expander.Header>
             <TextBlock Text="{Binding Latest, StringFormat='Recent: {0}'}" TextTrimming="CharacterEllipsis"
                        AutomationProperties.Name="Latest action"/>

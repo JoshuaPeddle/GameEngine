@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -92,10 +94,13 @@ namespace GameEngine.Editor.Controls
 
         private void ShowChangedLines()
         {
-            _changedLines.Lines = _document?.ChangedLines;
+            _changedLines.Lines = _document?.ChangedLines ?? [];
             Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
-            if (_document?.ChangedLines is { } changed)
-                Dispatcher.UIThread.Post(() => Editor.ScrollToLine(Math.Min(changed.First + changed.Count / 2, Editor.LineCount)), DispatcherPriority.Background);
+            if (_changedLines.Lines.Count > 0)
+            {
+                var first = Math.Min(_changedLines.Lines[0].First, Editor.LineCount);
+                Dispatcher.UIThread.Post(() => Editor.ScrollToLine(first), DispatcherPriority.Background);
+            }
         }
 
         private void TakeTheirs(object? sender, RoutedEventArgs e) => _document?.TakeTheirs();
@@ -121,19 +126,19 @@ namespace GameEngine.Editor.Controls
         {
             private static readonly IBrush Fill = new SolidColorBrush(Color.FromArgb(0x55, 0xC9, 0x8A, 0x2B));
 
-            public CodeEditorViewModel.LineRange? Lines { get; set; }
+            public IReadOnlyList<CodeEditorViewModel.LineRange> Lines { get; set; } = [];
 
             public KnownLayer Layer => KnownLayer.Background;
 
             public void Draw(TextView textView, DrawingContext drawingContext)
             {
-                if (Lines is not { } lines || !textView.VisualLinesValid)
+                if (Lines.Count == 0 || !textView.VisualLinesValid)
                     return;
 
                 foreach (var line in textView.VisualLines)
                 {
                     var number = line.FirstDocumentLine.LineNumber;
-                    if (number < lines.First || number >= lines.First + lines.Count)
+                    if (!Lines.Any(range => number >= range.First && number < range.First + range.Count))
                         continue;
 
                     drawingContext.FillRectangle(Fill,

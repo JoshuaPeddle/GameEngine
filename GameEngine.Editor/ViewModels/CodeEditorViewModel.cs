@@ -1,6 +1,7 @@
 ﻿using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Unit = ReactiveUI.Primitives.RxVoid;
 using System.Reactive.Linq;
@@ -67,11 +68,11 @@ namespace GameEngine.Editor.ViewModels
 
         public sealed record LineRange(int First, int Count);
 
-        private LineRange? _changedLines;
+        private IReadOnlyList<LineRange> _changedLines = [];
         private DateTime _changedAt;
 
         /// <summary>Lines someone else just changed, highlighted until they expire.</summary>
-        public LineRange? ChangedLines
+        public IReadOnlyList<LineRange> ChangedLines
         {
             get => _changedLines;
             private set => this.RaiseAndSetIfChanged(ref _changedLines, value);
@@ -120,10 +121,17 @@ namespace GameEngine.Editor.ViewModels
             ChangedOnDisk = false;
         }
 
+        /// <summary>Highlights what differs from an earlier version, for a file that was not open to see it change.</summary>
+        public void HighlightChangesSince(string earlier)
+        {
+            ChangedLines = Difference(earlier, SourceCode);
+            _changedAt = DateTime.UtcNow;
+        }
+
         public void ExpireHighlight(DateTime before)
         {
-            if (ChangedLines != null && _changedAt < before)
-                ChangedLines = null;
+            if (ChangedLines.Count > 0 && _changedAt < before)
+                ChangedLines = [];
         }
 
         private string Read()
@@ -134,9 +142,11 @@ namespace GameEngine.Editor.ViewModels
             return new StreamReader(new MemoryStream(bytes)).ReadToEnd();
         }
 
-        // Everything between the first and the last line that differ. One edit is one block
-        // that way, which is all a glance at the screen needs.
-        internal static LineRange? Difference(string before, string after)
+        private const int LargestComparison = 4_000_000;
+
+        // The lines of the new text that are not in the old one, by longest common subsequence.
+        // Where lines were only taken out, the line that closed the gap is marked instead.
+        public static IReadOnlyList<LineRange> Difference(string before, string after)
         {
             var old = before.Split('\n');
             var now = after.Split('\n');
@@ -148,7 +158,40 @@ namespace GameEngine.Editor.ViewModels
             while (tail < old.Length - first && tail < now.Length - first && old[^(tail + 1)] == now[^(tail + 1)])
                 tail++;
 
-            return first == now.Length && now.Length == old.Length ? null : new LineRange(first + 1, Math.Max(1, now.Length - tail - first));
+            var (oldCount, nowCount) = (old.Length - first - tail, now.Length - first - tail);
+            if (oldCount == 0 && nowCount == 0)
+                return [];
+            if (oldCount == 0 || nowCount == 0 || (long)oldCount * nowCount > LargestComparison)
+                return [new LineRange(Math.Min(first + 1, now.Length), Math.Max(1, nowCount))];
+
+            var common = new int[oldCount + 1, nowCount + 1];
+            for (var i = oldCount - 1; i >= 0; i--)
+            {
+                for (var j = nowCount - 1; j >= 0; j--)
+                    common[i, j] = old[first + i] == now[first + j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
+            }
+
+            var changed = new SortedSet<int>();
+            for (int i = 0, j = 0; i < oldCount || j < nowCount;)
+            {
+                if (i < oldCount && j < nowCount && old[first + i] == now[first + j])
+                    (i, j) = (i + 1, j + 1);
+                else if (j < nowCount && (i == oldCount || common[i, j + 1] >= common[i + 1, j]))
+                    changed.Add(first + ++j);
+                else if (++i <= oldCount && !changed.Contains(first + j))
+                    changed.Add(Math.Min(first + j + 1, now.Length));
+            }
+
+            var ranges = new List<LineRange>();
+            foreach (var line in changed)
+            {
+                if (ranges.Count > 0 && ranges[^1].First + ranges[^1].Count == line)
+                    ranges[^1] = ranges[^1] with { Count = ranges[^1].Count + 1 };
+                else
+                    ranges.Add(new LineRange(line, 1));
+            }
+
+            return ranges;
         }
 
         /// <summary>Raised after the file was written, with its path.</summary>
@@ -166,7 +209,11 @@ namespace GameEngine.Editor.ViewModels
 
         public CodeEditorViewModel() : this("Program.cs") { }
 
-        public async Task InitializeAsync()
+        private Task? _initializing;
+
+        public Task InitializeAsync() => _initializing ??= LoadAsync();
+
+        private async Task LoadAsync()
         {
             try
             {

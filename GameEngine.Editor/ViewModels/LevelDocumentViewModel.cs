@@ -80,7 +80,7 @@ namespace GameEngine.Editor.ViewModels
         public bool HasUnsavedChanges => !History.IsClean;
 
         public string UnsavedChangesSummary => HasUnsavedChanges
-            ? $"Unsaved changes ({History.Depth})"
+            ? $"Unsaved changes ({Math.Abs(History.Depth)})"
             : "No unsaved changes";
 
         public ReactiveCommand<Unit, Unit> UndoCommand { get; }
@@ -376,6 +376,25 @@ namespace GameEngine.Editor.ViewModels
             {
                 return json;
             }
+        }
+
+        /// <summary>Highlights what differs from an earlier version, for a level that was not open to see it change.</summary>
+        public void HighlightChangesSince(byte[]? earlier)
+        {
+            List<string> known = [];
+            try
+            {
+                if (earlier != null)
+                    known = [.. LevelFile.LoadFromJson(Encoding.UTF8.GetString(earlier)).Entities.Select(entity => ContentOf(ToViewModel(entity)))];
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            {
+                return;
+            }
+
+            foreach (var entity in LevelEntities.Where(entity => !known.Remove(ContentOf(entity))))
+                entity.MarkChanged(DateTime.UtcNow);
+            HighlightsChanged?.Invoke();
         }
 
         private void KeepMine()

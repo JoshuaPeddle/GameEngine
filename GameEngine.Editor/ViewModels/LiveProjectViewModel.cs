@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
 using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
@@ -31,6 +33,7 @@ namespace GameEngine.Editor.ViewModels
         private ConfinedFolder? _files;
         private GameProject? _game;
         private ActivityLog? _activity;
+        private ChangeJournal? _journal;
         private string? _activityFile;
         private long _activityLength;
         private DateTimeOffset _lastEvent;
@@ -66,6 +69,7 @@ namespace GameEngine.Editor.ViewModels
             var state = new ProjectState(stateFolder ?? ProjectState.DefaultFolder(), _files.Root);
             _activity = new ActivityLog(state, "editor");
             _activityFile = state.Activity;
+            _journal = new ChangeJournal(_files, state);
 
             try
             {
@@ -182,22 +186,37 @@ namespace GameEngine.Editor.ViewModels
                 // The editor knows its files by the path it was given, which may lead here through a link.
                 var opened = Path.Combine(
                     Path.GetDirectoryName(_editor.ProjectEditor.ProjectFolderPath)!, Path.GetRelativePath(_game.Folder, full));
-                if (!_editor.LevelEditor.Level.TryOpen(opened))
+                var level = _editor.LevelEditor.Level;
+                var alreadyOpen = level.LevelFilePath == opened;
+                if (!level.TryOpen(opened))
                     return;
 
                 _editor.SelectedTab = (int)EditorTab.Level;
                 if (!_editor.LevelEditor.IsPreviewingLevel)
                     _editor.LevelEditor.PreviewLevel();
+                if (!alreadyOpen)
+                    level.HighlightChangesSince(_journal!.Before(file));
             }
             else if (full.EndsWith(".cs", StringComparison.Ordinal))
             {
-                if (_editor.Code.Show(full))
-                    _editor.SelectedTab = (int)EditorTab.Code;
+                var alreadyOpen = _editor.Code.IsOpen(full);
+                if (!_editor.Code.Show(full))
+                    return;
+
+                _editor.SelectedTab = (int)EditorTab.Code;
+                if (!alreadyOpen && _journal!.Before(file) is { } before)
+                    _ = HighlightOnceLoadedAsync(_editor.Code.Document!, Encoding.UTF8.GetString(before));
             }
             else if (full.StartsWith(_game.AssetsFolder, StringComparison.Ordinal))
             {
                 _editor.SelectedTab = (int)EditorTab.Textures;
             }
+        }
+
+        private static async Task HighlightOnceLoadedAsync(CodeEditorViewModel document, string before)
+        {
+            await document.InitializeAsync();
+            document.HighlightChangesSince(before);
         }
 
         private void ShowCode(string path)

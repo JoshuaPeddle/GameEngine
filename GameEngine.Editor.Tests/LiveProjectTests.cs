@@ -197,9 +197,21 @@ public class LiveProjectTests
         Assert.Multiple(() =>
         {
             Assert.That(_editor.Code.Document!.SourceCode, Does.Contain("Lives => 3"));
-            Assert.That(_editor.Code.Document!.ChangedLines, Is.EqualTo(new CodeEditorViewModel.LineRange(4, 2)));
+            Assert.That(_editor.Code.Document!.ChangedLines, Is.EqualTo(new[] { new CodeEditorViewModel.LineRange(4, 2) }));
             Assert.That(_editor.Code.Document!.IsDirty, Is.False);
         });
+    }
+
+    [TestCase("a\nb\nc\nd\ne", "a\nB\nc\nd\nE", "2+1 5+1")]
+    [TestCase("a\nb\nc", "a\nx\ny\nb\nc", "2+2")]
+    [TestCase("a\nb\nc\nd", "a\nd", "2+1")]
+    [TestCase("a\nb", "a\nb", "")]
+    [TestCase("a\nb\nc\nd\ne\nf", "a\nc\nd\ne2\nf", "2+1 4+1")]
+    public void OnlyTheLinesThatDifferAreMarked(string before, string after, string expected)
+    {
+        var ranges = CodeEditorViewModel.Difference(before, after);
+
+        Assert.That(string.Join(' ', ranges.Select(range => $"{range.First}+{range.Count}")), Is.EqualTo(expected));
     }
 
     [Test]
@@ -212,7 +224,10 @@ public class LiveProjectTests
         _editor.Live.Follow = true;
         await Agent("files_edit", new { path = "src/Hop/HopScene.cs", edits = new[] { new { find = "420", replace = "440" } } });
         _editor.Live.Tick();
+        await _editor.Code.Document!.InitializeAsync();
         Assert.That(_editor.SelectedTab, Is.EqualTo((int)EditorTab.Code));
+        Assert.That(() => _editor.Code.Document!.ChangedLines, Is.EqualTo(new[] { new CodeEditorViewModel.LineRange(3, 1) }).After(2000, 20),
+            "the file was not open when it changed, so the change is worked out from the history");
 
         await Agent("level_edit", new
         {
@@ -220,6 +235,7 @@ public class LiveProjectTests
         });
         _editor.Live.Tick();
         Assert.That((_editor.SelectedTab, Path.GetFileName(Level.LevelFilePath)), Is.EqualTo(((int)EditorTab.Level, "level2.json")));
+        Assert.That(Level.HighlightedIds, Has.Count.EqualTo(1));
     }
 
     [Test]
