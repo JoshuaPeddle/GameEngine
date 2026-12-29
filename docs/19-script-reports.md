@@ -56,7 +56,7 @@ component searches once and is then cached. A broken limit names the code:
 
 ```
 BadScene asked for too much in one frame.
-- entity scans: 401, limit 0. Most from: 400 in UpdateEnemies, line 136, in BadScene.Update; 1 for 'enemy' in CountPairs, line 144, in BadScene.Update > CountPairs.
+- entity scans: 401, limit 0. Most from: 400 in UpdateEnemies, line 136, in BadScene.Update; 1 for 'enemy' in CountPairs, line 143, in BadScene.Update > CountPairs.
 ```
 
 ## How far it can name the culprit
