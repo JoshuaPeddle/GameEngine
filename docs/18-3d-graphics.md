@@ -1,0 +1,219 @@
+# 3D graphics: what simulator quality would take
+
+Exploration, December 2026. Nothing here is part of the engine yet. The spike is in
+[`spikes/graphics-3d`](../spikes/graphics-3d), outside `GameEngine.sln`.
+
+## Recommendation
+
+**Extend GameEngine with a separate, opt-in 3D package built on WebGPU, commit to tier 1 only, and
+decide on tier 2 after it runs on a real phone. Do not build tier 3 here.** `GameEngine.Core` stays
+2D and unchanged. If a tier 3 simulator is the actual product, use an existing engine for it.
+
+Why:
+
+- The riskiest part works. C# renders a lit outdoor scene through WebGPU, and the frame reaches Skia
+  on the GPU with no CPU copy and with a 2D GameEngine scene on top.
+- WebGPU is the only route examined that has one shader language and one API design for desktop,
+  phones and browsers. It is thin: the spike is about 2,500 lines, including shaders.
+- Tier 3 is mostly content, streaming and tools. Owning that for one reviewer is a poor use of time
+  when Godot and Stride are MIT licensed and already have much of it.
+
+"Simulator quality" was not defined, so this document reads it as visuals in the class of a modern
+flight, driving or marine simulator: physically based materials and light, large outdoor worlds, sky,
+weather, water, long views without precision faults, and steady frame pacing.
+
+## Tiers
+
+Sizes are judgement, not measurement. A session is one focused agent work session ending in a
+reviewable pull request. Elapsed time depends on review and on access to devices, not on typing.
+
+| Tier | What a player sees | Agent sessions | What a person must do | Risk |
+|---|---|---|---|---|
+| 0. Today | 2D | 0 | Nothing | None |
+| 1. Solid 3D | Small lit worlds, imported models, shadows, sky, physics | 12 to 25 | Review; test on one iPhone and one Android phone | Medium: mobile native builds |
+| 2. Outdoor world | Kilometres of terrain, water, weather, vegetation, day and night | 40 to 80 more | Review; judge the look; choose assets; test several GPUs | High: performance and tooling |
+| 3. Simulator class | Real places, volumetric weather, detailed vehicles, long sessions | 150 or more, open ended | Fund data and art; domain experts; hardware lab | Very high |
+
+### What is missing
+
+"Spike" means a first version exists in the spike, not that it is production ready.
+
+| Area | Tier 1 | Tier 2 adds | Tier 3 adds | Risk |
+|---|---|---|---|---|
+| GPU layer | Thin interface over Dawn, wgpu-native and browser WebGPU; device loss | Pipeline cache, memory budgets | Ray tracing where present | Medium |
+| Render graph | Fixed pass list (spike) | Real graph with transient textures | Async compute | Low |
+| Materials | glTF metal and roughness, clear coat (spike) | Decals, blending, wetness | Measured materials | Low |
+| Shadows | Three cascades (spike) | Point and spot, caching | Very long range | Medium |
+| Global light | Sky lighting (spike) | Probes, screen-space occlusion | Dynamic bounce light | High |
+| Atmosphere | Physical sky (spike) | Time of day, fog, rain, 2D clouds (spike) | Volumetric clouds, real weather | High |
+| Terrain and water | None | Nested grid terrain and lake (spike), erosion, rivers | Real elevation and imagery, coast and swell | High |
+| Detail and streaming | Per-model levels | Culling on the GPU, tiles loaded in background | Planet scale | High |
+| Large worlds | Camera-relative drawing from 64-bit positions (spike) | Physics and audio origin shifting | Curved earth | Low |
+| Animation | Skinning and blending | State graphs, foot placement | Motion matching | Medium |
+| Physics | Jolt through [JoltPhysicsSharp](https://github.com/amerkoleci/JoltPhysicsSharp), MIT | Vehicles, terrain colliders | Validated flight or tyre models | Medium |
+| Audio | Position and falloff | Occlusion, reverb, Doppler | Full engine and cabin sound | Low |
+| Import | glTF through [SharpGLTF](https://github.com/vpenades/SharpGLTF), MIT | Texture compression, model levels | Map data pipeline | Medium |
+| Editor | 3D view, move and rotate handles | Terrain and foliage tools | World building tools | High |
+| Tests | Rendered-image comparison, shader checks in CI | Frame-time budgets per scene | Device lab | Medium |
+
+An agent team can realistically do tiers 1 and 2: the techniques are published, and an agent can
+render a frame, look at it and correct it. Agents are weak at judging feel, fixing faults that occur
+on one GPU model, and making a coherent set of art. Those set the pace from tier 2 on.
+
+## The spike
+
+An outdoor scene drawn from .NET 10 on an Apple M4 MacBook Air (10 GPU cores, no fan).
+
+![A 2D GameEngine scene drawn over the 3D surface](graphics-3d/2d-over-3d.jpg)
+![Lake and mountains from the air](graphics-3d/aerial.jpg)
+
+It includes PBR with clear coat, a computed atmosphere, image-based light from that sky, three shadow
+cascades, terrain out to 32 km, a lake with reflections, 28,540 trees, grass, 4x MSAA and filmic tone
+mapping. It loads in about 0.4 s once shaders are cached; the slowest uncached start was 5.6 s.
+
+### Measured
+
+GPU time comes from timestamp queries over 200 frames per row, one frame in flight. **The Mac was on
+battery in Low Power Mode**, so these should be conservative.
+
+| Resolution, 4x MSAA | Camera | Median | 95th | 99th |
+|---|---|---|---|---|
+| 1920x1080 | Chase | 10.7 ms | 12.3 ms | 13.3 ms |
+| 1920x1080 | Aerial | 13.4 ms | 14.2 ms | 14.5 ms |
+| 2560x1664 | Chase | 14.2 ms | 15.3 ms | 15.6 ms |
+| 2560x1664 | Aerial | 19.1 ms | 22.7 ms | 26.5 ms |
+| 3840x2160 | Chase | 21.2 ms | 24.0 ms | 26.4 ms |
+
+- 60 fps allows 16.7 ms. The scene fits at 1080p, fits from the road at 2560x1664, and does not fit
+  from the air at that size or at 4K.
+- CPU time to record a frame: median under 1 ms, 99th percentile under 1.4 ms, for 385 to 506 draws
+  and 3.2 to 3.5 million triangles submitted.
+- Without MSAA, the 1080p chase view takes 8.1 ms.
+- Sharing the frame with Skia and drawing the 2D scene on top: 17.89 ms a frame in total at 2560x1664
+  (median of three-frame averages, 95th percentile 19.92 ms).
+- A NativeAOT build runs and its image is byte-identical to the normal build. iOS requires
+  ahead-of-time compilation, so this matters, but it was tested on macOS only.
+
+### Large worlds
+
+The same view was drawn at increasing distances from the world origin and compared with the view at
+the origin. At 5,000 km, camera-relative drawing is on the left and ordinary 32-bit world coordinates
+are on the right.
+
+![Precision at 5,000 km](graphics-3d/precision.jpg)
+
+| Distance | Camera-relative, visibly wrong pixels | 32-bit world, visibly wrong pixels |
+|---|---|---|
+| 10 km | 0 % | 5.3 % |
+| 100 km | 0 % | 23.6 % |
+| 5,000 km | 0 % | 64.9 % |
+
+"Visibly wrong" means a channel differs by more than 8 of 255.
+
+### Not proven
+
+- **The live Avalonia window has not run.** The Mac's lid was closed, and Avalonia cannot start its
+  render timer without an active display. `Scene3DView` is written and compiles. What was tested is
+  the same IOSurface and MTLSharedEvent sequence Avalonia uses, on a separate Metal device and queue.
+  Display-synchronised pacing is therefore unmeasured. Run `window` mode with the lid open.
+- No phone, browser, Windows or Linux run.
+- No sustained-heat test.
+
+## Options
+
+| | Own renderer on WebGPU | Own on Vulkan or Metal | Filament | Stride 4.4 | Godot 4.8 |
+|---|---|---|---|---|---|
+| Windows, macOS, Linux | Yes | Vulkan yes, Metal Apple only | Yes | Yes | Yes |
+| iOS and Android | Yes, native library needed | Yes | Yes | Yes | C# support is experimental |
+| Browser | Yes, separate binding | No | WebGL 2 | Not listed | Not for C# |
+| .NET 10, AOT | Yes, tested on macOS | Yes | No .NET binding found | Yes, "NativeAOT and trimming-friendly" | .NET 10 required |
+| Licence | MIT and BSD | MIT and Apache 2.0 | Apache 2.0 | MIT | MIT |
+| Sharing with Avalonia | Proven to Skia on macOS | Avalonia has samples | Would need a C shim | Not examined | Through 2dog |
+| Upkeep for us | Renderer, bindings | Renderer, more per platform | C shim, native builds | Engine upgrades | Engine upgrades |
+| Quality ceiling | What we build | What we build | High for models, no terrain or water | High | High |
+
+Notes and sources:
+
+- **WebGPU.** The spike uses [WebGPUSharp](https://github.com/EmilSV/WebGPUSharp) 0.6.0, which ships
+  Google's Dawn for six desktop targets and supports AOT. It is a small project (45 stars), but much of
+  it is generated from Dawn's API, so it can be replaced. It does not bind Dawn's shared-texture
+  functions; the spike adds them. Phones need a Dawn build, or
+  [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases), which publishes iOS and Android
+  binaries. For browsers on .NET 10, [Evergine's binding](https://github.com/EvergineTeam/WebGPU.NET)
+  says to use its March 2026 version. [Can I use](https://caniuse.com/webgpu) lists current Chrome,
+  Chrome for Android, iOS Safari and Samsung Internet as supported, desktop Safari as partial, and
+  Firefox for Android as off.
+- **Avalonia.** Version 12.2.2 imports
+  [IOSurface and MTLSharedEvent on macOS](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Native/Metal.cs).
+  Its [iOS Metal device](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/iOS/Avalonia.iOS/Metal/MetalDevice.cs)
+  exposes no such feature, so on iOS the 3D view would be a native layer below a transparent Avalonia
+  view. Browsers would likewise use a second canvas. Neither has been tried.
+- **Vulkan.** [MoltenVK](https://github.com/KhronosGroup/MoltenVK) covers iOS. Its README now
+  recommends KosmicKrisp on Apple silicon Macs, so the Mac path is moving.
+- **Filament.** [Google's renderer](https://github.com/google/filament) has the strongest ready-made
+  material and shadow set, and is built for phones. Its feature list has no terrain, water or physical
+  sky, which are the parts a simulator needs.
+- **Stride.** [Version 4.4](https://doc.stride3d.net/latest/en/releasenotes/) (October 2026) is a full
+  C# engine and the closest cultural fit. Its
+  [editor does not run on macOS](https://doc.stride3d.net/latest/en/manual/platforms/index.html).
+- **Godot.** [Version 4.8](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/index.html)
+  is the most widely used of these. Large worlds need
+  [a custom double-precision build](https://docs.godotengine.org/en/stable/tutorials/physics/large_world_coordinates.html).
+  [2dog](https://github.com/outfox/2dog) packages Godot for .NET with an Avalonia control, a browser
+  target and double-precision packages. It is MIT licensed, but nearly all commits are one person's, it
+  uses a modified Godot, and its docs say
+  [physical iOS devices have not been tested](https://github.com/outfox/2dog/blob/main/docs/content/hosts/ios.md).
+
+Stride, Godot and 2dog were assessed from documentation and package contents only. Trying one means
+installing another game engine, which was left for a decision.
+
+## Phones: estimates only
+
+No phone was used. These scale from 3DMark Wild Life Extreme results: about 9,100 for the
+[M4](https://www.notebookcheck.net/Apple-M4-10-core-GPU-Benchmarks-and-Specs.835807.0.html), 5,304 for the
+[iPhone 17 Pro](https://benchmarks.ul.com/en-sc/hardware/phone/Apple+iPhone+17+Pro+review), 4,489 for a
+[Snapdragon 8 Gen 3 phone](https://benchmarks.ul.com/hardware/phone/Samsung+Galaxy+S24+Ultra+review) with
+59 % stability, and 874 for a [Snapdragon 855 phone](https://benchmarks.ul.com/hardware/phone/Samsung+Galaxy+S10+(SDM855)+review).
+The M4 figure is from the Unlimited variant, so the ratios are rough.
+
+| Phone class | Tier 1 | Tier 2 | Tier 3 |
+|---|---|---|---|
+| 2025 flagship | 60 fps | 60 fps at reduced resolution and vegetation, 30 fps when hot | Cut-down scenes at 30 fps |
+| 2024 flagship | 60 fps | 30 fps sustained; 60 fps in short bursts | No |
+| 2019 flagship | 30 fps, simple scenes | No | No |
+| Phone browser | 30 to 60 fps, small scenes | Not advised | No |
+
+## Main risks
+
+1. **Phones.** Native WebGPU libraries for iOS and Android, and Android driver faults, are untested
+   here. This is the first thing tier 1 should do.
+2. **Upkeep.** A renderer needs care with every OS, driver, Dawn and Avalonia release. Pin versions
+   and keep rendered-image tests.
+3. **Two native libraries.** Dawn and wgpu-native share a C API but differ in extensions, and browser
+   bindings are tied to .NET's Emscripten version.
+4. **Scope.** Good first pictures come early. Tools, content and performance on weak devices do not.
+5. **Heat.** The M4 has no fan and neither do phones. Budgets need sustained tests.
+
+## Decisions needed
+
+1. Extend this engine to tier 1, or use an existing engine for 3D games? Default: extend to tier 1.
+2. Which platforms must 3D reach first? Default: macOS and one phone platform, then the browser.
+3. May Stride and Godot (through 2dog) be installed for a short comparison before tier 2? Default: yes,
+   before any tier 2 work.
+4. Is there a specific simulator in mind? A named product would replace this document's general tiers.
+
+## Running the spike
+
+```bash
+spikes/graphics-3d/fetch-assets.sh
+dotnet run -c Release --project spikes/graphics-3d -- window
+```
+
+Other modes: `shot`, `bench`, `precision`, `share`, `compose` and `record`. Tested on macOS on Apple
+silicon only; surface sharing is written for Metal.
+
+The car is [Toy Car](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar) from the
+Khronos sample assets, CC0 1.0, by Guido Odendahl and Eric Chadwick. It is downloaded by the script, not
+stored here. The sky follows Hillaire,
+[A Scalable and Production Ready Sky and Atmosphere Rendering Technique](https://diglib.eg.org/handle/10.1111/cgf14050).
+All terrain, trees, grass, water and clouds are generated by the spike's own shaders and code.

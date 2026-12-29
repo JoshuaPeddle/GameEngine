@@ -40,9 +40,10 @@ switch (mode)
     case "bench": Bench(); break;
     case "precision": Precision(Option("out", ".")); break;
     case "record": Record(); break;
+    case "compose": Compose(Option("out", "compose.png")); break;
     case "share": Share(Option("out", "share.png")); break;
     case "window": return Window();
-    default: Console.Error.WriteLine("Modes: window, shot, bench, precision, record"); return 2;
+    default: Console.Error.WriteLine("Modes: window, shot, bench, precision, share, compose, record"); return 2;
 }
 gpu.ThrowOnError();
 return 0;
@@ -142,12 +143,40 @@ void Record()
     var target = Target();
     var view = target.CreateView();
     using var output = Console.OpenStandardOutput();
+    using var compositor = Array.IndexOf(args, "--hud") >= 0 ? new OffscreenCompositor(gpu, width, height, $"{east / 1000:0} km from the world origin") : null;
+    var pixels = new byte[width * height * 4];
     for (int i = 0; i < fps * seconds; i++)
     {
         float time = (float)i / fps, progress = time / seconds;
         Drive.PlaceCars(renderer, time);
-        output.Write(Capture(target, view, Pick(Option("camera", "orbit"), progress), time));
+        var camera = Pick(Option("camera", "orbit"), progress);
+        if (compositor is null) { output.Write(Capture(target, view, camera, time)); continue; }
+        compositor.Frame(shared => renderer.Render(shared, width, height, camera, time), 1.0 / fps);
+        compositor.Read(pixels);
+        output.Write(pixels);
     }
+}
+
+void Compose(string path)
+{
+    int frames = Number("frames", 600);
+    using var compositor = new OffscreenCompositor(gpu, width, height, $"{width}x{height}, {east / 1000:0} km from the world origin");
+    var intervals = new List<double>();
+    long last = 0;
+    for (int i = 0; i < frames; i++)
+    {
+        float time = i / 60f;
+        Drive.PlaceCars(renderer, time);
+        compositor.Frame(shared => renderer.Render(shared, width, height, Drive.Chase(origin, renderer), time), 1 / 60.0);
+        if (i % 3 == 2) compositor.Finish();
+        long now = Stopwatch.GetTimestamp();
+        if (i % 3 == 2) { if (i > 60) intervals.Add(Stopwatch.GetElapsedTime(last, now).TotalMilliseconds / 3); last = now; }
+    }
+    intervals.Sort();
+    Console.WriteLine($"{width}x{height} 3D, shared surface and 2D scene composed by Skia: median {intervals[intervals.Count / 2]:0.00} ms a frame, p95 {intervals[(int)(intervals.Count * .95)]:0.00}, max {intervals[^1]:0.00} (three-frame averages, not display synchronised)");
+    var pixels = new byte[width * height * 4];
+    compositor.Read(pixels);
+    Save(pixels, path);
 }
 
 void Share(string path)
