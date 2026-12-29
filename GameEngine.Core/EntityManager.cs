@@ -1,9 +1,10 @@
 ﻿using GameEngine.Core.Components;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace GameEngine.Core
 {
-    public class EntityManager
+    public partial class EntityManager
     {
         /// <summary>Tag the renderer looks for when picking the active camera.</summary>
         private const string CameraTag = "camera";
@@ -138,14 +139,16 @@ namespace GameEngine.Core
         public Entity CreateEntity(string tag)
         {
             Entity entity = new(nextEntityId++, tag, this);
+            ScriptStats.Current?.Add(Metric.Created, 1);
             entitiesToAdd.Add(entity);
             entitiesById[entity.Id] = entity;
             return entity;
         }
 
-        public IReadOnlyList<Entity> GetEntities()
+        public IReadOnlyList<Entity> GetEntities(
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
-            return entities;
+            return ScriptStats.Current?.Watch(entities, caller, line) ?? entities;
         }
 
         public Entity GetEntity(int id)
@@ -161,34 +164,42 @@ namespace GameEngine.Core
             return entitiesById.TryGetValue(id, out entity);
         }
 
-        public IReadOnlyList<Entity> GetEntitiesWith<T>() where T : Component
+        public IReadOnlyList<Entity> GetEntitiesWith<T>(
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0) where T : Component
         {
-            return GetCachedEntityList<T>();
+            return GetCachedEntityList<T>(caller, line);
         }
 
         // Only a match is remembered. A game may look for a new name every frame, and remembering
         // each miss would grow without bound; a match is forgotten when its entity goes away.
-        public Entity? GetEntityWithTag(string tag)
+        public Entity? GetEntityWithTag(string tag,
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
             if (cachedTags.TryGetValue(tag, out var cached))
                 return cached.First;
 
-            foreach (var entity in entities)
+            var stats = ScriptStats.Current;
+            var began = stats?.Begin() ?? default;
+            Entity? match = null;
+            int visited = 0;
+            while (match == null && visited < entities.Count)
             {
-                if (entity.Tag != tag)
-                    continue;
-
-                cachedTags[tag] = new TagQuery(entity, null);
-                return entity;
+                var entity = entities[visited++];
+                if (entity.Tag == tag)
+                    match = entity;
             }
 
-            return null;
+            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: visited, missed: match == null);
+            if (match != null)
+                cachedTags[tag] = new TagQuery(match, null);
+            return match;
         }
 
         /// <summary>The entity a scene cannot work without, or an error saying why it is not there.</summary>
-        public Entity RequireEntityWithTag(string tag)
+        public Entity RequireEntityWithTag(string tag,
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
-            if (GetEntityWithTag(tag) is { } entity)
+            if (GetEntityWithTag(tag, caller, line) is { } entity)
                 return entity;
 
             if (entitiesToAdd.Exists(pending => pending.Tag == tag))
@@ -200,11 +211,14 @@ namespace GameEngine.Core
                 $"No entity is tagged '{tag}'.{Suggest.Hint(tag, entities.Select(candidate => candidate.Tag))}");
         }
 
-        public IReadOnlyList<Entity> GetEntitiesWithTag(string tag)
+        public IReadOnlyList<Entity> GetEntitiesWithTag(string tag,
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
         {
             if (cachedTags.TryGetValue(tag, out var cached) && cached.Items != null)
                 return cached.Items;
 
+            var stats = ScriptStats.Current;
+            var began = stats?.Begin() ?? default;
             var matches = new List<Entity>();
             foreach (var entity in entities)
             {
@@ -213,20 +227,24 @@ namespace GameEngine.Core
             }
 
             cachedTags[tag] = new TagQuery(matches.Count > 0 ? matches[0] : null, matches);
+            stats?.End(began, ScriptOperation.TagSearch, tag, caller, line, visited: entities.Count);
             return matches;
         }
 
-        public IReadOnlyList<Entity> GetEntitiesWithComponent<T>() where T : Component
+        public IReadOnlyList<Entity> GetEntitiesWithComponent<T>(
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0) where T : Component
         {
-            return GetCachedEntityList<T>();
+            return GetCachedEntityList<T>(caller, line);
         }
 
-        public IReadOnlyList<(Entity, T)> GetEntitiesWithComponents<T>() where T : Component
+        public IReadOnlyList<(Entity, T)> GetEntitiesWithComponents<T>(
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0) where T : Component
         {
             var cache = CacheFor<(Entity, T)>(cachedTupleLists, typeof(T), typeof(T), typeof(T));
             if (cache.IsCurrent)
                 return cache.Items;
 
+            using var _ = Rebuilding<T>(cache.First, caller, line);
             var rebuilt = new List<(Entity, T)>(cache.First.Entities.Count);
             Collect(cache.First, rebuilt);
             return cache.Store(rebuilt);
@@ -258,12 +276,15 @@ namespace GameEngine.Core
             }
         }
 
-        public IReadOnlyList<(Entity, T1, T2)> GetEntitiesWithComponents<T1, T2>() where T1 : Component where T2 : Component
+        public IReadOnlyList<(Entity, T1, T2)> GetEntitiesWithComponents<T1, T2>(
+            [CallerMemberName] string caller = "", [CallerLineNumber] int line = 0)
+            where T1 : Component where T2 : Component
         {
             var cache = CacheFor<(Entity, T1, T2)>(cachedTuple2Lists, typeof((T1, T2)), typeof(T1), typeof(T2));
             if (cache.IsCurrent)
                 return cache.Items;
 
+            using var _ = Rebuilding<T1>(cache.First, caller, line);
             var rebuilt = new List<(Entity, T1, T2)>(cache.First.Entities.Count);
             Collect(cache.First, rebuilt);
             return cache.Store(rebuilt);
@@ -288,14 +309,20 @@ namespace GameEngine.Core
         // set is unchanged, so every add invalidates — a set membership test is not enough.
         internal void ComponentAdded(Type componentType, Entity entity)
         {
-            if (entity.State == EntityState.Live)
-                AddToIndex(componentType, entity);
+            if (entity.State != EntityState.Live)
+                return;
+
+            ScriptStats.Current?.Add(Metric.ComponentChanges, 1);
+            AddToIndex(componentType, entity);
         }
 
         internal void ComponentRemoved(Type componentType, Entity entity)
         {
-            if (entity.State == EntityState.Live)
-                RemoveFromIndex(componentType, entity);
+            if (entity.State != EntityState.Live)
+                return;
+
+            ScriptStats.Current?.Add(Metric.ComponentChanges, 1);
+            RemoveFromIndex(componentType, entity);
         }
 
         internal void TagChanged(Entity entity, string previous)
@@ -307,10 +334,26 @@ namespace GameEngine.Core
             cachedTags.Remove(entity.Tag);
         }
 
-        private IReadOnlyList<Entity> GetCachedEntityList<T>() where T : Component
+        private IReadOnlyList<Entity> GetCachedEntityList<T>(string caller, int line) where T : Component
         {
             var cache = CacheFor<Entity>(cachedEntityLists, typeof(T), typeof(T), typeof(T));
-            return cache.IsCurrent ? cache.Items : cache.Store([.. cache.First.Entities]);
+            if (cache.IsCurrent)
+                return cache.Items;
+
+            using var _ = Rebuilding<T>(cache.First, caller, line);
+            return cache.Store([.. cache.First.Entities]);
+        }
+
+        private static QueryRebuild Rebuilding<T>(ComponentIndex index, string caller, int line) =>
+            ScriptStats.Current is { } stats
+                ? new QueryRebuild(stats, stats.Begin(), typeof(T).Name, index.Entities.Count, caller, line)
+                : default;
+
+        private readonly struct QueryRebuild(
+            ScriptStats? stats, OperationStart began, string component, int visited, string caller, int line) : IDisposable
+        {
+            public void Dispose() =>
+                stats?.End(began, ScriptOperation.QueryRebuild, component, caller, line, visited: visited);
         }
 
         private void ClearCaches()

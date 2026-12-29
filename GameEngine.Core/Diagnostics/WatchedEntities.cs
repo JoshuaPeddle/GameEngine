@@ -1,0 +1,68 @@
+using System.Collections;
+
+namespace GameEngine.Core;
+
+// What GetEntities hands out while stats are kept: the same live list, counting the walks over it.
+internal sealed class WatchedEntities(ScriptStats stats, List<Entity> entities, string caller, int line)
+    : IReadOnlyList<Entity>, IList<Entity>
+{
+    private int indexedReads;
+    private int indexedFrame;
+
+    public bool Matches(List<Entity> otherEntities, string otherCaller, int otherLine) =>
+        line == otherLine && entities == otherEntities && caller == otherCaller;
+
+    public int Count => entities.Count;
+    public bool IsReadOnly => true;
+
+    // A loop over an index is a walk once it has read as many entities as there are.
+    public Entity this[int index]
+    {
+        get
+        {
+            var entity = entities[index];
+            if (indexedFrame != stats.FrameNumber) (indexedFrame, indexedReads) = (stats.FrameNumber, 0);
+            if (++indexedReads < entities.Count) return entity;
+            stats.Walked(caller, line, indexedReads);
+            indexedReads = 0;
+            return entity;
+        }
+        set => throw new NotSupportedException();
+    }
+
+    public IEnumerator<Entity> GetEnumerator()
+    {
+        long visited = 0;
+        try
+        {
+            foreach (var entity in entities)
+            {
+                visited++;
+                yield return entity;
+            }
+        }
+        finally { stats.Walked(caller, line, visited); }
+    }
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public bool Contains(Entity item) => IndexOf(item) >= 0;
+
+    public int IndexOf(Entity item)
+    {
+        stats.Walked(caller, line, entities.Count);
+        return entities.IndexOf(item);
+    }
+
+    public void CopyTo(Entity[] array, int arrayIndex)
+    {
+        stats.Walked(caller, line, entities.Count);
+        entities.CopyTo(array, arrayIndex);
+    }
+
+    public void Add(Entity item) => throw new NotSupportedException();
+    public void Insert(int index, Entity item) => throw new NotSupportedException();
+    public bool Remove(Entity item) => throw new NotSupportedException();
+    public void RemoveAt(int index) => throw new NotSupportedException();
+    public void Clear() => throw new NotSupportedException();
+}

@@ -103,25 +103,31 @@ namespace GameEngine.Core
             return component;
         }
 
+        private Component? Find(Type componentType)
+        {
+            if (ScriptStats.Counting) ScriptStats.Lookups++;
+            return components.Find(componentType);
+        }
+
         public bool HasComponent<T>() where T : Component
         {
-            return components.Find(typeof(T)) != null;
+            return Find(typeof(T)) != null;
         }
 
         public bool TryGetComponent<T>([NotNullWhen(true)] out T? component) where T : Component
         {
-            component = (T?)components.Find(typeof(T));
+            component = (T?)Find(typeof(T));
             return component != null;
         }
 
         public T GetComponent<T>() where T : Component
         {
-            return (T?)components.Find(typeof(T)) ?? throw new ComponentNotFoundException<T>(this);
+            return (T?)Find(typeof(T)) ?? throw new ComponentNotFoundException<T>(this);
         }
 
         public T? TryGetComponent<T>() where T : Component
         {
-            return (T?)components.Find(typeof(T));
+            return (T?)Find(typeof(T));
         }
 
         public void RemoveComponent<T>() where T : Component

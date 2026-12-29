@@ -62,7 +62,10 @@ namespace GameEngine.Core
 
             if (!scaledAnimations.TryGetValue(key, out var scaled))
             {
+                var stats = ScriptStats.Current;
+                var began = stats?.Begin() ?? default;
                 scaled = GetAnimation(name).AsScaledAnimation(scaleSize);
+                stats?.End(began, ScriptOperation.AssetDecode, name, count: 0);
                 scaledAnimations[key] = scaled;
             }
 
@@ -82,9 +85,12 @@ namespace GameEngine.Core
 
         private void LoadTexture(string name, string path)
         {
+            var stats = ScriptStats.Current;
+            var began = stats?.Begin() ?? default;
             using var stream = source.Open(path);
             var bitmap = SKBitmap.Decode(stream)
                 ?? throw new FailedToLoadTextureException($"Failed to load texture {name} from {path}");
+            stats?.End(began, ScriptOperation.AssetDecode, name);
             textures.Add(name, bitmap);
         }
 

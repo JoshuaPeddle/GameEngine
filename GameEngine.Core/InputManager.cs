@@ -21,6 +21,8 @@ namespace GameEngine.Core
         public ScalingStrategy ScalingStrategy { get; set; } = ScalingStrategy.Letterbox;
 
         private const int MaxQueuedPointerEvents = 256;
+        private static readonly string[] PointerScopes =
+            [.. Enum.GetValues<PointerEventType>().Select(type => $"Pointer {type}")];
 
         private readonly ConcurrentDictionary<GeKeys, byte> pendingPresses = [];
         private readonly ConcurrentDictionary<GeKeys, string> actionMap = [];
@@ -280,12 +282,16 @@ namespace GameEngine.Core
                     _contacts[source.ContactId] = remapped;
                 if (terminal) _contacts.Remove(source.ContactId);
                 if (!pointerActionBindings.TryGetValue(queued.Type, out var actions)) continue;
+                var stats = ScriptStats.Current;
+                stats?.Enter(PointerScopes[(int)queued.Type], ScriptScopeKind.Input);
                 for (int i = 0; i < actions.Count; i++) actions[i](remapped);
+                stats?.Exit();
             }
         }
 
         public void DoActions()
         {
+            var stats = ScriptStats.Current;
             foreach (var binding in actionBindings)
             {
                 bool isActive = actionStates.TryGetValue(binding.Key, out bool state) && state;
@@ -294,8 +300,10 @@ namespace GameEngine.Core
                         if (actionMap.TryGetValue(pending.Key, out var name) && name == binding.Key && pendingPresses.TryRemove(pending.Key, out _)) isActive = true;
                 var actions = binding.Value;
 
+                stats?.Enter(binding.Key, ScriptScopeKind.Input);
                 for (int i = 0; i < actions.Count; i++)
                     actions[i](isActive);
+                stats?.Exit();
             }
         }
 

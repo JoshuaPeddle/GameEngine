@@ -155,6 +155,7 @@ namespace GameEngine.Core
         {
             var fault = new EngineFault(operation, currentScene?.GetType().Name, systemName, exception);
             Volatile.Write(ref _fault, fault);
+            ScriptStats?.Detach();
             HostServices.SetForeground(false);
             FaultAction?.Invoke(fault);
         }
@@ -298,10 +299,23 @@ namespace GameEngine.Core
 
         private void DrainPostedWork()
         {
-            while (_postedWork.TryDequeue(out var work))
+            if (_postedWork.IsEmpty) return;
+
+            var stats = ScriptStats;
+            stats?.Attach();
+            stats?.Enter("Posted work", ScriptScopeKind.PostedWork);
+            try
             {
-                Interlocked.Decrement(ref _queuedWorkCount);
-                work(this);
+                while (_postedWork.TryDequeue(out var work))
+                {
+                    Interlocked.Decrement(ref _queuedWorkCount);
+                    work(this);
+                }
+            }
+            finally
+            {
+                stats?.ExitTo(0);
+                stats?.Detach();
             }
         }
 
@@ -417,7 +431,12 @@ namespace GameEngine.Core
             {
                 if (_stopped || _hostState != HostState.Active) return false;
                 PumpPendingWork();
-                if (_pauseUntilFirstPresent || !_isRunning || IsFaulted) return false;
+                if (_pauseUntilFirstPresent || !_isRunning || IsFaulted)
+                {
+                    ScriptStats?.DiscardFrame();
+                    return false;
+                }
+
                 Update(deltaSeconds);
                 return true;
             }
@@ -518,7 +537,11 @@ namespace GameEngine.Core
                 return;
 
             Stop();
-            lock (_frameLock) UnloadCurrentScene();
+            lock (_frameLock)
+            {
+                UnloadCurrentScene();
+                StopScriptStats();
+            }
             if (!OperatingSystem.IsBrowser()) _loopWake.Dispose();
             HostServices.Dispose();
             Systems.Dispose();
@@ -541,12 +564,16 @@ namespace GameEngine.Core
             double realSeconds = deltaSeconds;
             deltaSeconds = CameraEffects.Advance(realSeconds);
             Systems.Get<RenderSystem>().AdvanceEffects(realSeconds, CameraEffects.State);
+            var stats = ScriptStats;
+            stats?.Attach();
             var systems = Systems.Systems;
             for (int i = 0; i < systems.Count; i++)
             {
                 try
                 {
+                    stats?.EnterSystem(systems[i]);
                     systems[i].Update(EntityManager, deltaSeconds);
+                    stats?.Exit();
                 }
                 catch (Exception exception)
                 {
@@ -557,7 +584,12 @@ namespace GameEngine.Core
 
             try
             {
-                currentScene?.Update(EntityManager, Systems, deltaSeconds);
+                if (currentScene is { } scene)
+                {
+                    stats?.Enter(scene.GetType(), ScriptScopeKind.Scene);
+                    scene.Update(EntityManager, Systems, deltaSeconds);
+                    stats?.Exit();
+                }
             }
             catch (Exception exception)
             {
@@ -565,7 +597,9 @@ namespace GameEngine.Core
                 return;
             }
 
+            stats?.Enter("Entity updates", ScriptScopeKind.EngineWork);
             EntityManager.Update();
+            stats?.EndFrame(realSeconds, currentScene?.GetType().Name);
 
             // Snapshot all renderable state. The UI thread reads only from this snapshot,
             // avoiding cross-thread mutation.
