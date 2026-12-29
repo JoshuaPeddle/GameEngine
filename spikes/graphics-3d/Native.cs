@@ -1,0 +1,133 @@
+using System.Runtime.InteropServices;
+using WebGpuSharp;
+using WebGpuSharp.FFI;
+using WebGpuSharp.Marshalling;
+
+namespace Graphics3DSpike;
+
+// WebGPUSharp binds the standard API only. These are Dawn's native extensions for handing a
+// texture to another Metal client, taken from src/dawn/dawn.json.
+internal static unsafe partial class DawnNative
+{
+    public const int FeatureSharedTextureMemoryIOSurface = 0x00050000 + 36;
+    public const int FeatureSharedFenceMTLSharedEvent = 0x00050000 + 42;
+    private const uint IOSurfaceDescriptorType = 0x00050000 + 35;
+    private const uint SharedEventDescriptorType = 0x00050000 + 50;
+    private const uint SharedEventExportType = 0x00050000 + 51;
+
+    [StructLayout(LayoutKind.Sequential)] public struct Chain { public Chain* Next; public uint Type; }
+    [StructLayout(LayoutKind.Sequential)] public struct Label { public byte* Data; public nuint Length; }
+    [StructLayout(LayoutKind.Sequential)] public struct Descriptor { public Chain* Next; public Label Label; }
+    [StructLayout(LayoutKind.Sequential)] public struct IOSurfaceDescriptor { public Chain Chain; public nint Surface; public uint AllowStorage; }
+    [StructLayout(LayoutKind.Sequential)] public struct SharedEventInfo { public Chain Chain; public nint Event; }
+    [StructLayout(LayoutKind.Sequential)] public struct ExportInfo { public Chain* Next; public uint Type; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BeginAccess { public Chain* Next; public uint ConcurrentRead; public uint Initialized; public nuint FenceCount; public nint* Fences; public nuint ValueCount; public ulong* Values; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct EndAccess { public Chain* Next; public uint Initialized; public nuint FenceCount; public nint* Fences; public nuint ValueCount; public ulong* Values; }
+
+    [LibraryImport("webgpu_dawn")] private static partial nint wgpuDeviceImportSharedTextureMemory(nuint device, Descriptor* descriptor);
+    [LibraryImport("webgpu_dawn")] private static partial nint wgpuDeviceImportSharedFence(nuint device, Descriptor* descriptor);
+    [LibraryImport("webgpu_dawn")] private static partial nuint wgpuSharedTextureMemoryCreateTexture(nint memory, void* descriptor);
+    [LibraryImport("webgpu_dawn")] private static partial int wgpuSharedTextureMemoryBeginAccess(nint memory, nuint texture, BeginAccess* descriptor);
+    [LibraryImport("webgpu_dawn")] private static partial int wgpuSharedTextureMemoryEndAccess(nint memory, nuint texture, EndAccess* state);
+    [LibraryImport("webgpu_dawn")] private static partial void wgpuSharedTextureMemoryEndAccessStateFreeMembers(EndAccess state);
+    [LibraryImport("webgpu_dawn")] private static partial void wgpuSharedFenceExportInfo(nint fence, ExportInfo* info);
+    [LibraryImport("webgpu_dawn")] private static partial void wgpuSharedTextureMemoryRelease(nint memory);
+    [LibraryImport("webgpu_dawn")] private static partial void wgpuSharedFenceRelease(nint fence);
+
+    private const int Success = 1;
+    private static nuint Handle(Device device) => (nuint)WebGPUMarshal.GetHandle(device);
+    private static nuint Handle(Texture texture) => (nuint)WebGPUMarshal.GetHandle(texture);
+
+    public static nint ImportSurface(Device device, nint surface)
+    {
+        var io = new IOSurfaceDescriptor { Chain = { Type = IOSurfaceDescriptorType }, Surface = surface };
+        var descriptor = new Descriptor { Next = &io.Chain, Label = { Length = nuint.MaxValue } };
+        return wgpuDeviceImportSharedTextureMemory(Handle(device), &descriptor);
+    }
+
+    public static nint ImportEvent(Device device, nint sharedEvent)
+    {
+        var info = new SharedEventInfo { Chain = { Type = SharedEventDescriptorType }, Event = sharedEvent };
+        var descriptor = new Descriptor { Next = &info.Chain, Label = { Length = nuint.MaxValue } };
+        return wgpuDeviceImportSharedFence(Handle(device), &descriptor);
+    }
+
+    public static Texture CreateTexture(nint memory) =>
+        new TextureHandle(wgpuSharedTextureMemoryCreateTexture(memory, null)).ToSafeHandle() ?? throw new InvalidOperationException("Shared texture creation failed.");
+
+    public static void Begin(nint memory, Texture texture, nint fence, ulong value, bool initialized)
+    {
+        var descriptor = new BeginAccess { Initialized = initialized ? 1u : 0u };
+        if (fence != 0 && value > 0)
+        {
+            descriptor.FenceCount = descriptor.ValueCount = 1;
+            descriptor.Fences = &fence;
+            descriptor.Values = &value;
+        }
+        if (wgpuSharedTextureMemoryBeginAccess(memory, Handle(texture), &descriptor) != Success) throw new InvalidOperationException("BeginAccess failed.");
+    }
+
+    public static (nint Event, ulong Value) End(nint memory, Texture texture)
+    {
+        var state = new EndAccess();
+        if (wgpuSharedTextureMemoryEndAccess(memory, Handle(texture), &state) != Success) throw new InvalidOperationException("EndAccess failed.");
+        if (state.FenceCount != 1) throw new InvalidOperationException($"Expected one fence, got {state.FenceCount}.");
+        var info = new SharedEventInfo { Chain = { Type = SharedEventExportType } };
+        var export = new ExportInfo { Next = &info.Chain };
+        wgpuSharedFenceExportInfo(state.Fences[0], &export);
+        ulong value = state.Values[0];
+        wgpuSharedTextureMemoryEndAccessStateFreeMembers(state);
+        return (info.Event, value);
+    }
+
+    public static void ReleaseMemory(nint memory) => wgpuSharedTextureMemoryRelease(memory);
+    public static void ReleaseFence(nint fence) => wgpuSharedFenceRelease(fence);
+}
+
+internal static unsafe partial class Apple
+{
+    private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+    private const string IOSurface = "/System/Library/Frameworks/IOSurface.framework/IOSurface";
+    private const string Metal = "/System/Library/Frameworks/Metal.framework/Metal";
+    private const string ObjC = "/usr/lib/libobjc.dylib";
+
+    [LibraryImport(CoreFoundation)] private static partial nint CFDictionaryCreateMutable(nint allocator, nint capacity, nint keys, nint values);
+    [LibraryImport(CoreFoundation)] private static partial void CFDictionarySetValue(nint dictionary, nint key, nint value);
+    [LibraryImport(CoreFoundation)] private static partial nint CFNumberCreate(nint allocator, nint type, int* value);
+    [LibraryImport(CoreFoundation)] public static partial void CFRelease(nint value);
+    [LibraryImport(IOSurface)] private static partial nint IOSurfaceCreate(nint properties);
+    [LibraryImport(Metal)] private static partial nint MTLCreateSystemDefaultDevice();
+    [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint sel_registerName(string name);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial nint Send(nint target, nint selector);
+
+    public static nint CreateSurface(int width, int height)
+    {
+        nint foundation = NativeLibrary.Load(CoreFoundation), io = NativeLibrary.Load(IOSurface);
+        nint properties = CFDictionaryCreateMutable(0, 0, NativeLibrary.GetExport(foundation, "kCFTypeDictionaryKeyCallBacks"), NativeLibrary.GetExport(foundation, "kCFTypeDictionaryValueCallBacks"));
+        void Set(string key, int value)
+        {
+            nint number = CFNumberCreate(0, 3, &value);
+            CFDictionarySetValue(properties, *(nint*)NativeLibrary.GetExport(io, key), number);
+            CFRelease(number);
+        }
+        Set("kIOSurfaceWidth", width);
+        Set("kIOSurfaceHeight", height);
+        Set("kIOSurfaceBytesPerElement", 4);
+        Set("kIOSurfacePixelFormat", 0x42475241);
+        nint surface = IOSurfaceCreate(properties);
+        CFRelease(properties);
+        return surface != 0 ? surface : throw new InvalidOperationException("IOSurfaceCreate failed.");
+    }
+
+    public static nint CreateSharedEvent()
+    {
+        nint device = MTLCreateSystemDefaultDevice();
+        nint sharedEvent = Send(device, sel_registerName("newSharedEvent"));
+        Send(device, sel_registerName("release"));
+        return sharedEvent;
+    }
+
+    public static void Release(nint value) => Send(value, sel_registerName("release"));
+}

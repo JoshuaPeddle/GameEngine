@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
+using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
+using GameEngine.Runner.Avalonia;
+using Graphics3DSpike;
+using SkiaSharp;
+using WebGpuSharp;
+
+string mode = args.FirstOrDefault() ?? "window";
+string Option(string name, string fallback) => Array.IndexOf(args, "--" + name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
+int Number(string name, int fallback) => int.Parse(Option(name, fallback.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+
+var gpu = new Gpu();
+Console.Error.WriteLine($"{gpu.AdapterName}, surface sharing {gpu.CanShareSurfaces}, timestamps {gpu.HasTimestamps}");
+string model = Path.Combine(AppContext.BaseDirectory, "assets", "ToyCar.glb");
+if (!File.Exists(model)) { Console.Error.WriteLine("Run fetch-assets.sh first."); return 1; }
+double east = Number("east", 5000) * 1000.0;
+var origin = new Double3(east, 0, 0);
+int width = Number("width", 1920), height = Number("height", 1080);
+var renderer = new Renderer(gpu, TextureFormat.BGRA8Unorm, model, (uint)Number("msaa", 4)) { Origin = origin };
+Console.Error.WriteLine($"Loaded in {renderer.LoadMilliseconds:0} ms, {renderer.Trees} trees, world origin {east / 1000:0} km east");
+
+Camera Pick(string name, float time) => name switch
+{
+    "chase" => Drive.Chase(origin, renderer),
+    "aerial" => Drive.Aerial(origin, renderer),
+    "orbit" => Drive.Orbit(origin, renderer, time),
+    _ => Drive.Hero(origin, renderer)
+};
+
+switch (mode)
+{
+    case "shot": Shot(Option("out", "shot.png")); break;
+    case "bench": Bench(); break;
+    case "precision": Precision(Option("out", ".")); break;
+    case "record": Record(); break;
+    case "window": return Window();
+    default: Console.Error.WriteLine("Modes: window, shot, bench, precision, record"); return 2;
+}
+gpu.ThrowOnError();
+return 0;
+
+Texture Target() => gpu.Texture(width, height, TextureFormat.BGRA8Unorm, TextureUsage.RenderAttachment | TextureUsage.CopySrc);
+
+byte[] Capture(Texture target, TextureView view, Camera camera, float time)
+{
+    renderer.Render(view, width, height, camera, time);
+    return gpu.ReadTexture(target, width, height, 4);
+}
+
+void Save(byte[] pixels, string path)
+{
+    using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+    System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
+    using var file = File.Create(path);
+    bitmap.Encode(file, path.EndsWith(".jpg", StringComparison.Ordinal) ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png, 90);
+}
+
+void Shot(string path)
+{
+    var target = Target();
+    float time = Number("time", 0);
+    Drive.PlaceCars(renderer, time);
+    Save(Capture(target, target.CreateView(), Pick(Option("camera", "hero"), Number("progress", 0) / 100f), time), path);
+    Console.WriteLine($"{path}: {renderer.Triangles:N0} triangles, {renderer.DrawCalls} draws");
+}
+
+void Bench()
+{
+    int frames = Number("frames", 300);
+    foreach (string size in Option("sizes", "1920x1080,2560x1664,3840x2160").Split(','))
+    {
+        (width, height) = (int.Parse(size.Split('x')[0], CultureInfo.InvariantCulture), int.Parse(size.Split('x')[1], CultureInfo.InvariantCulture));
+        var target = Target();
+        var view = target.CreateView();
+        foreach (string name in Option("cameras", "hero,chase,aerial").Split(','))
+        {
+            var times = new List<PassTimes>();
+            var encode = new List<double>();
+            for (int i = 0; i < frames + 30; i++)
+            {
+                float time = i / 60f;
+                Drive.PlaceCars(renderer, time);
+                long began = Stopwatch.GetTimestamp();
+                renderer.Render(view, width, height, Pick(name, 0), time, measure: true);
+                double cpu = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                var pass = renderer.ReadTimes();
+                if (i < 30) continue;
+                times.Add(pass);
+                encode.Add(cpu);
+            }
+            double P(IEnumerable<double> values, double p) { var sorted = values.Order().ToArray(); return sorted[(int)((sorted.Length - 1) * p)]; }
+            Console.WriteLine($"{size} {name}: GPU median {P(times.Select(t => t.Total), .5):0.00} ms, p95 {P(times.Select(t => t.Total), .95):0.00}, p99 {P(times.Select(t => t.Total), .99):0.00} " +
+                $"(sky {P(times.Select(t => t.Sky), .5):0.00}, shadow {P(times.Select(t => t.Shadow), .5):0.00}, main {P(times.Select(t => t.Main), .5):0.00}, post {P(times.Select(t => t.Post), .5):0.00}); " +
+                $"CPU encode median {P(encode, .5):0.00} ms, p99 {P(encode, .99):0.00}; {renderer.Triangles:N0} triangles, {renderer.DrawCalls} draws");
+        }
+        target.Destroy();
+    }
+    Console.WriteLine($"Process memory {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB");
+}
+
+void Precision(string folder)
+{
+    var target = Target();
+    var view = target.CreateView();
+    byte[] At(double metres, bool naive)
+    {
+        origin = new Double3(metres, 0, 0);
+        renderer.Origin = origin;
+        renderer.NaivePrecision = naive;
+        Drive.PlaceCars(renderer, 0);
+        return Capture(target, view, Pick("hero", 0), 0);
+    }
+    byte[] reference = At(0, false);
+    foreach (double km in new[] { 10.0, 100, 1000, 5000 })
+        foreach (bool naive in new[] { false, true })
+        {
+            byte[] pixels = At(km * 1000, naive);
+            double sum = 0;
+            long changed = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                int worst = 0;
+                for (int c = 0; c < 3; c++) { int d = pixels[i + c] - reference[i + c]; sum += d * d; worst = Math.Max(worst, Math.Abs(d)); }
+                if (worst > 8) changed++;
+            }
+            Console.WriteLine($"{km:0} km {(naive ? "single-precision world" : "camera-relative")}: RMSE {Math.Sqrt(sum / (width * height * 3.0)):0.000} of 255, pixels off by more than 8: {100.0 * changed / (width * height):0.00} %");
+            if (km == 5000) Save(pixels, Path.Combine(folder, naive ? "precision-naive.jpg" : "precision-relative.jpg"));
+        }
+}
+
+void Record()
+{
+    int fps = Number("fps", 30), seconds = Number("seconds", 20);
+    var target = Target();
+    var view = target.CreateView();
+    using var output = Console.OpenStandardOutput();
+    for (int i = 0; i < fps * seconds; i++)
+    {
+        float time = (float)i / fps, progress = time / seconds;
+        Drive.PlaceCars(renderer, time);
+        output.Write(Capture(target, view, Pick(Option("camera", "orbit"), progress), time));
+    }
+}
+
+int Window()
+{
+    Spike.Options = (gpu, renderer, origin, Number("seconds", 12), Option("out", ""));
+    AppBuilder.Configure<Spike>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime([]);
+    return Spike.ExitCode;
+}
+
+internal sealed class Spike : Application
+{
+    public static (Gpu Gpu, Renderer Renderer, Double3 Origin, int Seconds, string Snapshot) Options;
+    public static int ExitCode;
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        var view = new Scene3DView(Options.Gpu, Options.Renderer, Options.Origin);
+        string Status() => view.Intervals.Count < 30 ? "" : $"{1000 / view.Intervals.TakeLast(30).Average():0} fps, {view.PixelSize.Width}x{view.PixelSize.Height}, {Options.Origin.X / 1000:0} km from the origin";
+        var game = new GameView { AudioEnabled = false, SceneFactory = () => new Hud(Status), DrawBoundary = (canvas, begin) => { if (begin) canvas.SaveLayer(); else canvas.Restore(); } };
+        var root = new Grid { Children = { view, game } };
+        desktop.MainWindow = new Avalonia.Controls.Window { Title = "GameEngine 3D spike", Width = 1280, Height = 800, Content = root };
+        game.AttachedToVisualTree += (_, _) => GameView.Current?.Post(engine => { engine.RenderOptions.DrawFps = false; engine.RenderOptions.Effects = Hud.Transparent; });
+        if (Options.Seconds > 0) DispatcherTimer.RunOnce(async () =>
+        {
+            Report(view);
+            if (Options.Snapshot.Length > 0)
+            {
+                var visual = ElementComposition.GetElementVisual(root)!;
+                var bitmap = await visual.Compositor.CreateCompositionVisualSnapshot(visual, 2);
+                bitmap.Save(Options.Snapshot, PngBitmapEncoderOptions.Default);
+            }
+            desktop.Shutdown();
+        }, TimeSpan.FromSeconds(Options.Seconds));
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void Report(Scene3DView view)
+    {
+        if (view.Failure is not null || view.Intervals.Count < 200) { ExitCode = 1; Console.WriteLine("The window did not render."); return; }
+        double[] intervals = view.Intervals.Skip(60).Order().ToArray(), cpu = view.CpuTimes.Skip(60).Order().ToArray();
+        double P(double[] values, double p) => values[(int)((values.Length - 1) * p)];
+        Console.WriteLine($"Window {view.PixelSize.Width}x{view.PixelSize.Height}: {intervals.Length} frames, interval mean {intervals.Average():0.00} ms, median {P(intervals, .5):0.00}, p95 {P(intervals, .95):0.00}, p99 {P(intervals, .99):0.00}, max {intervals[^1]:0.00}; " +
+            $"UI thread work median {P(cpu, .5):0.00} ms, p99 {P(cpu, .99):0.00}; {view.Skipped} frames skipped for want of a free image");
+    }
+}
