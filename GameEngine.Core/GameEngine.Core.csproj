@@ -29,8 +29,8 @@
     <PropertyGroup>
       <AnalyzerProject>$(MSBuildThisFileDirectory)../GameEngine.Analyzers.CodeFixes/GameEngine.Analyzers.CodeFixes.csproj</AnalyzerProject>
     </PropertyGroup>
-    <MSBuild Projects="$(AnalyzerProject)" Targets="Restore" Properties="Configuration=$(Configuration);RestoringAnalyzer=true" />
-    <MSBuild Projects="$(AnalyzerProject)" Targets="Build" Properties="Configuration=$(Configuration)">
+    <MSBuild Projects="$(AnalyzerProject)" RemoveProperties="TargetFramework;NoBuild" Targets="Restore" Properties="Configuration=$(Configuration);RestoringAnalyzer=true" />
+    <MSBuild Projects="$(AnalyzerProject)" RemoveProperties="TargetFramework;NoBuild" Targets="Build" Properties="Configuration=$(Configuration)">
       <Output TaskParameter="TargetOutputs" ItemName="AnalyzerAssembly" />
     </MSBuild>
     <ItemGroup>

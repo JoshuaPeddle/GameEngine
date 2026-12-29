@@ -9,7 +9,8 @@ can only be seen while a game runs.
 
 ## Get it
 
-- **From the package:** nothing to do. `GameEngine.Core` contains the analyzer, and the template uses it.
+- **From the package:** nothing to do in a project that references `GameEngine.Core` itself, as the
+  template's game does. A project that only gets it through another package or project has no rules.
 - **From source**, as a project reference: add this to the game's project file.
 
   ```xml
@@ -141,8 +142,10 @@ if (!analyzers.IsEmpty)
 }
 ```
 
-EDITORTIMING
-Run it after the emit succeeds and do not wait for it before showing the scene.
+Tried outside the editor on the demo project, through the same `MSBuildWorkspace`: it reported a
+planted GAME003 on each of six edits, in 260 to 360 ms beside an emit of 390 to 550 ms. Run it after
+the emit succeeds and do not hold up the scene for it. In a project that treats warnings as errors
+these arrive with error severity, which must not stop the scene from running.
 
 ## Adding a rule
 
