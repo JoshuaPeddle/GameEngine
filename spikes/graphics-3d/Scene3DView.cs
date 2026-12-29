@@ -27,6 +27,7 @@ public sealed class Scene3DView : Control
     public List<double> Intervals { get; } = [];
     public List<double> CpuTimes { get; } = [];
     public int Skipped { get; private set; }
+    public string Status { get; private set; } = "";
     public PixelSize PixelSize { get; private set; }
     public float Time => (float)_clock.Elapsed.TotalSeconds;
     public Exception? Failure { get; private set; }
@@ -77,6 +78,7 @@ public sealed class Scene3DView : Control
             long now = Stopwatch.GetTimestamp();
             if (_last != 0) Intervals.Add(Stopwatch.GetElapsedTime(_last, now).TotalMilliseconds);
             _last = now;
+            if (Intervals.Count % 30 == 29) Status = $"{1000 / Intervals.TakeLast(30).Average():0} fps, {PixelSize.Width}x{PixelSize.Height}, {_origin.X / 1000:0} km from the origin";
             var source = this.GetPresentationSource();
             if (source is not null && Bounds.Width >= 1)
             {

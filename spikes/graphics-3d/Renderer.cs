@@ -26,7 +26,7 @@ public sealed class Renderer
     private readonly Gpu _gpu;
     private readonly GpuBuffer _frameBuffer, _settings, _skySettings;
     private readonly GpuBuffer[] _cascadeBuffers = new GpuBuffer[3];
-    private readonly RenderPipeline _terrain, _water, _sky, _car, _tree, _carShadow, _treeShadow, _post;
+    private readonly RenderPipeline _terrain, _water, _sky, _car, _tree, _grass, _carShadow, _treeShadow, _post;
     private readonly BindGroup _sceneGroup;
     private readonly BindGroup[] _carShadowGroups = new BindGroup[3], _treeShadowGroups = new BindGroup[3];
     private readonly TextureView[] _shadowViews = new TextureView[3];
@@ -145,6 +145,7 @@ public sealed class Renderer
         _water = Forward(scene, sceneOnly, "waterVertex", "waterFragment", CullMode.Back);
         _sky = Forward(scene, sceneOnly, "skyVertex", "skyFragment", CullMode.None, sky: true);
         _car = Forward(scene, withMaterial, "carVertex", "carFragment", CullMode.None, CarBuffers);
+        _grass = Forward(scene, sceneOnly, "grassVertex", "grassFragment", CullMode.None);
         _tree = Forward(scene, sceneOnly, "treeVertex", "treeFragment", CullMode.None, TreeBuffers);
 
         var shadow = gpu.Shader("common", "shadow");
@@ -323,7 +324,7 @@ public sealed class Renderer
             DrawCars(pass, false);
             pass.SetPipeline(_treeShadow);
             pass.SetBindGroup(0, _treeShadowGroups[i]);
-            Count(_forest.Draw(pass, local, Vector3.Zero, CascadeEnds[i] + 60, lod: i == 2 ? 1 : 0));
+            Count(_forest.Draw(pass, local, Vector3.Zero, CascadeEnds[i] + 60, lod: i == 0 ? 0 : 1));
             pass.End();
         }
 
@@ -340,6 +341,9 @@ public sealed class Renderer
         Count(_forest.Draw(main, local, forward, 3600, lod: -1));
         main.SetPipeline(_terrain);
         DrawGrid(main, local, forward, right, up, tangent, aspect, water: false);
+        main.SetPipeline(_grass);
+        main.Draw(12, 65536);
+        Count((65536 * 4, 1));
         main.SetPipeline(_water);
         DrawGrid(main, local, forward, right, up, tangent, aspect, water: true);
         main.SetPipeline(_sky);

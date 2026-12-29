@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
+using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using GameEngine.Runner.Avalonia;
 using Graphics3DSpike;
@@ -39,6 +40,7 @@ switch (mode)
     case "bench": Bench(); break;
     case "precision": Precision(Option("out", ".")); break;
     case "record": Record(); break;
+    case "share": Share(Option("out", "share.png")); break;
     case "window": return Window();
     default: Console.Error.WriteLine("Modes: window, shot, bench, precision, record"); return 2;
 }
@@ -148,6 +150,29 @@ void Record()
     }
 }
 
+void Share(string path)
+{
+    Drive.PlaceCars(renderer, 0);
+    nint surface = Apple.CreateSurface(width, height), sharedEvent = Apple.CreateSharedEvent();
+    nint memory = DawnNative.ImportSurface(gpu.Device, surface), fence = DawnNative.ImportEvent(gpu.Device, sharedEvent);
+    var texture = DawnNative.CreateTexture(memory);
+    var view = texture.CreateView();
+    for (ulong frame = 1; frame <= 5; frame++)
+    {
+        DawnNative.Begin(memory, texture, fence, frame - 1, frame > 1);
+        renderer.Render(view, width, height, Pick("hero", 0), 0);
+        var (rendered, value) = DawnNative.End(memory, texture);
+        if (!Apple.Wait(rendered, value, 2000)) throw new TimeoutException("The renderer never signalled its fence.");
+        Console.WriteLine($"Frame {frame}: Dawn signalled value {value}");
+        Apple.Signal(sharedEvent, frame);
+    }
+    byte[] shared = Apple.ReadSurface(surface, width, height);
+    var target = Target();
+    byte[] direct = Capture(target, target.CreateView(), Pick("hero", 0), 0);
+    Console.WriteLine($"Shared surface matches a direct render: {shared.AsSpan().SequenceEqual(direct)}");
+    Save(shared, path);
+}
+
 int Window()
 {
     Spike.Options = (gpu, renderer, origin, Number("seconds", 12), Option("out", ""));
@@ -160,12 +185,13 @@ internal sealed class Spike : Application
     public static (Gpu Gpu, Renderer Renderer, Double3 Origin, int Seconds, string Snapshot) Options;
     public static int ExitCode;
 
+    public override void Initialize() => Styles.Add(new FluentTheme());
+
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
         var view = new Scene3DView(Options.Gpu, Options.Renderer, Options.Origin);
-        string Status() => view.Intervals.Count < 30 ? "" : $"{1000 / view.Intervals.TakeLast(30).Average():0} fps, {view.PixelSize.Width}x{view.PixelSize.Height}, {Options.Origin.X / 1000:0} km from the origin";
-        var game = new GameView { AudioEnabled = false, SceneFactory = () => new Hud(Status), DrawBoundary = (canvas, begin) => { if (begin) canvas.SaveLayer(); else canvas.Restore(); } };
+        var game = new GameView { AudioEnabled = false, SceneFactory = () => new Hud(() => view.Status), DrawBoundary = (canvas, begin) => { if (begin) canvas.SaveLayer(); else canvas.Restore(); } };
         var root = new Grid { Children = { view, game } };
         desktop.MainWindow = new Avalonia.Controls.Window { Title = "GameEngine 3D spike", Width = 1280, Height = 800, Content = root };
         game.AttachedToVisualTree += (_, _) => GameView.Current?.Post(engine => { engine.RenderOptions.DrawFps = false; engine.RenderOptions.Effects = Hud.Transparent; });

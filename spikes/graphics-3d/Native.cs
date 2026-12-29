@@ -129,5 +129,26 @@ internal static unsafe partial class Apple
         return sharedEvent;
     }
 
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void SendValue(nint target, nint selector, ulong value);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial byte SendWait(nint target, nint selector, ulong value, ulong milliseconds);
+    [LibraryImport(IOSurface)] private static partial int IOSurfaceLock(nint surface, uint options, nint seed);
+    [LibraryImport(IOSurface)] private static partial int IOSurfaceUnlock(nint surface, uint options, nint seed);
+    [LibraryImport(IOSurface)] private static partial byte* IOSurfaceGetBaseAddress(nint surface);
+    [LibraryImport(IOSurface)] private static partial nuint IOSurfaceGetBytesPerRow(nint surface);
+
+    public static void Signal(nint sharedEvent, ulong value) => SendValue(sharedEvent, sel_registerName("setSignaledValue:"), value);
+    public static bool Wait(nint sharedEvent, ulong value, ulong milliseconds) => SendWait(sharedEvent, sel_registerName("waitUntilSignaledValue:timeoutMS:"), value, milliseconds) != 0;
+
+    public static byte[] ReadSurface(nint surface, int width, int height)
+    {
+        IOSurfaceLock(surface, 1, 0);
+        var pixels = new byte[width * height * 4];
+        byte* rows = IOSurfaceGetBaseAddress(surface);
+        int stride = (int)IOSurfaceGetBytesPerRow(surface);
+        for (int y = 0; y < height; y++) new ReadOnlySpan<byte>(rows + y * stride, width * 4).CopyTo(pixels.AsSpan(y * width * 4));
+        IOSurfaceUnlock(surface, 1, 0);
+        return pixels;
+    }
+
     public static void Release(nint value) => Send(value, sel_registerName("release"));
 }

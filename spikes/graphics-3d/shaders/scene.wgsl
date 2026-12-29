@@ -128,12 +128,16 @@ fn ground(p: vec2f, h: f32, s: vec4f, dist: f32) -> Ground {
   let forest = vec3f(0.020, 0.036, 0.013) * (0.6 + 0.9 * v);
   let sand = vec3f(0.25, 0.21, 0.15) * (0.7 + 0.5 * v);
   let snow = vec3f(0.80, 0.83, 0.87);
+  let tiny = textureSample(detail, repeatAniso, p / 0.63);
+  let close = exp(-dist / 22.0);
+  let grit = mix(1.0, 0.45 + 1.1 * tiny.y, close);
   var c = mix(grass, forest, smoothstep(0.46, 0.56, huge.x * 0.5 + wide.x * 0.5) * smoothstep(300.0, 900.0, dist));
   let rocky = smoothstep(0.55, 0.85, steep + (wide.x - 0.5) * 0.7 + (mid.x - 0.5) * 0.4) ;
   c = mix(c, rock, max(rocky, smoothstep(600.0, 1050.0, h + (wide.x - 0.5) * 500.0)));
   c = mix(c, sand, 1.0 - smoothstep(0.6, 2.2, h + (mid.x - 0.5) * 1.6));
   c = mix(c, snow, smoothstep(1050.0, 1350.0, h + (wide.x - 0.5) * 520.0) * (1.0 - smoothstep(0.75, 1.25, steep)));
-  c *= select(1.0, 0.45, h < 0.15);
+  c *= select(1.0, 0.45, h < 0.15) * grit;
+  let grain = (tiny.zw - 0.5) * 1.1 * close;
   out.roughness = 0.95;
   var strength = 1.0 + rocky * 0.8;
   let e = p.x - roadX(p.y);
@@ -142,8 +146,8 @@ fn ground(p: vec2f, h: f32, s: vec4f, dist: f32) -> Ground {
     let half = 3.7;
     let on = 1.0 - smoothstep(half - w, half + w, abs(e));
     let shoulder = 1.0 - smoothstep(4.0, 5.6 + near.x, abs(e));
-    c = mix(c, vec3f(0.16, 0.145, 0.125) * (0.6 + 0.8 * near.x), shoulder);
-    var asphalt = vec3f(0.038, 0.038, 0.041) * (0.65 + 0.5 * near.y + 0.35 * mid.x);
+    c = mix(c, vec3f(0.16, 0.145, 0.125) * (0.6 + 0.8 * near.x) * mix(1.0, 0.35 + 1.3 * tiny.y, close), shoulder);
+    var asphalt = vec3f(0.038, 0.038, 0.041) * (0.65 + 0.5 * near.y + 0.35 * mid.x) * mix(1.0, 0.7 + 0.6 * tiny.y, close);
     let dash = step(fract(p.y / 9.0), 0.45);
     let centre = (1.0 - smoothstep(0.07, 0.07 + w, abs(e))) * dash;
     let edge = 1.0 - smoothstep(0.06, 0.06 + w, abs(abs(e) - 3.35));
@@ -153,7 +157,7 @@ fn ground(p: vec2f, h: f32, s: vec4f, dist: f32) -> Ground {
     out.roughness = mix(0.95, 0.62, on);
     gradient = mix(gradient, vec2f(0.0), on * 0.7);
   }
-  gradient += bump * strength;
+  gradient += (bump + grain) * strength;
   out.albedo = c;
   out.normal = normalize(vec3f(-gradient.x, 1.0, -gradient.y));
   return out;
@@ -212,7 +216,7 @@ fn waterWave(p: vec2f, dist: f32) -> vec3f {
   var g = vec2f(0.0);
   for (var i = 0; i < WAVES; i++) {
     let w = wave(i);
-    let fade = exp(-dist * w.z / 520.0);
+    let fade = exp(-dist * w.z / 260.0);
     let phase = dot(p, w.xy) * w.z + frame.camera.w * sqrt(9.81 * w.z);
     h += w.w * fade * sin(phase);
     g += w.xy * w.z * w.w * fade * cos(phase);
@@ -239,7 +243,7 @@ fn waterWave(p: vec2f, dist: f32) -> vec3f {
   let b = textureSample(detail, repeatAniso, p / 13.7 - vec2f(0.012, 0.017) * time).zw - 0.5;
   let c = textureSample(detail, repeatAniso, p / 310.0 + vec2f(0.0009, 0.0004) * time);
   let calm = 0.35 + 1.1 * smoothstep(0.35, 0.62, c.x);
-  let gradient = waterWave(p, dist).xy * calm + (a * 0.16 + b * 0.14) * calm * exp(-dist / 900.0);
+  let gradient = waterWave(p, dist).xy * calm + (a * 0.16 + b * 0.14) * calm * exp(-dist / 420.0);
   let n = normalize(vec3f(-gradient.x, 1.0, -gradient.y));
   let roughness = clamp(0.06 + 0.20 * (1.0 - exp(-dist / 1500.0)) * calm, 0.05, 0.3);
   let nv = max(dot(n, v), 0.02);
@@ -391,6 +395,51 @@ fn carPosition(position: vec3f, i: u32) -> vec3f {
   return vec4f(aerial(c + emissive * 6.0, rel), 1.0);
 }
 
+struct GrassOut { @builtin(position) clip: vec4f, @location(0) local: vec3f, @location(1) color: vec3f, @location(2) normal: vec3f };
+@vertex fn grassVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> GrassOut {
+  var out: GrassOut;
+  out.clip = vec4f(0.0);
+  let spacing = 0.30;
+  let cell = vec2i(floor(frame.camera.xz / spacing)) + vec2i(i32(i & 255u) - 128, i32(i >> 8u) - 128);
+  let blade = v / 3u;
+  let r1 = hash2(cell * 3 + vec2i(i32(blade) * 7919, 11));
+  let r2 = hash2(cell * 3 + vec2i(17, i32(blade) * 6133));
+  let r3 = hash2(cell * 3 + vec2i(i32(blade) * 131, 313));
+  let p = (vec2f(cell) + vec2f(r1, r2)) * spacing;
+  let away = p - frame.camera.xz;
+  let dist = length(away);
+  if (dot(away, frame.forward.xz) < -1.0 || dist > 38.0) { return out; }
+  let patchy = textureSampleLevel(detail, repeatAniso, p / 11.0, 0.0).x;
+  let road = abs(p.x - roadX(p.y));
+  if (road < 5.0 + patchy * 2.2 || patchy + r3 * 0.35 < 0.42) { return out; }
+  let h = terrainHeight(p);
+  if (h < 1.6 + patchy) { return out; }
+  let size = (0.14 + 0.30 * r3 * patchy * 1.6) * (1.0 - smoothstep(24.0, 38.0, dist)) * smoothstep(4.8, 9.0, road);
+  let angle = r1 * 40.0;
+  let across = vec2f(cos(angle), sin(angle));
+  let wind = 0.12 * sin(frame.camera.w * 2.1 + p.x * 0.5 + p.y * 0.3) + 0.25 * (r2 - 0.5);
+  let corner = v % 3u;
+  var local = vec3f(p.x, h - 0.02, p.y);
+  let width = 0.010 + 0.0009 * dist;
+  if (corner == 2u) { local += vec3f(across.y * 0.35 + wind, 1.0, -across.x * 0.35 + wind * 0.6) * size; }
+  else { let s = select(-width, width, corner == 1u); local += vec3f(across.x * s, 0.0, across.y * s); }
+  let wide = textureSampleLevel(detail, repeatAniso, p / 410.0, 0.0).x;
+  let tone = mix(vec3f(0.060, 0.092, 0.022), vec3f(0.185, 0.170, 0.058), clamp(smoothstep(0.35, 0.65, wide * 0.6 + patchy * 0.4) + (r3 - 0.5) * 0.4, 0.0, 1.0));
+  out.local = local;
+  out.color = tone * select(0.45, 1.35, corner == 2u);
+  out.normal = normalize(vec3f(across.y * 0.3, 1.0, -across.x * 0.3));
+  out.clip = toClip(local);
+  return out;
+}
+@fragment fn grassFragment(in: GrassOut) -> @location(0) vec4f {
+  let rel = in.local - frame.camera.xyz;
+  let sun = frame.sun.xyz;
+  let shadow = min(surfaceAt(in.local.xz).z, sunShadow(rel, vec3f(0.0, 1.0, 0.0), in.clip.xy));
+  let through = pow(max(dot(normalize(rel), sun), 0.0), 4.0) * 0.5;
+  let c = in.color * ((max(dot(in.normal, sun), 0.0) / PI + through) * shadow * sunlight() + irradiance(in.normal) * 0.9);
+  return vec4f(aerial(c, rel), 1.0);
+}
+
 struct TreeOut { @builtin(position) clip: vec4f, @location(0) local: vec3f, @location(1) normal: vec3f, @location(2) shade: vec2f };
 fn treePosition(position: vec4f, root: vec4f, seed: f32) -> vec3f {
   let a = seed * 6.283;
@@ -411,10 +460,10 @@ fn treePosition(position: vec4f, root: vec4f, seed: f32) -> vec3f {
   let rel = in.local - frame.camera.xyz;
   let dist = length(rel);
   let d = textureSample(detail, repeatAniso, vec2f(in.local.x + in.local.z, in.local.y) / 1.7);
-  let n = normalize(in.normal + vec3f(d.z - 0.5, d.x - 0.5, d.w - 0.5) * 1.6 * exp(-dist / 200.0));
+  let n = normalize(in.normal + vec3f(d.z - 0.5, d.x - 0.5, d.w - 0.5) * 0.8 * exp(-dist / 200.0));
   var albedo = mix(vec3f(0.028, 0.058, 0.020), vec3f(0.085, 0.105, 0.030), in.shade.y * 0.7 + d.x * 0.5);
   if (in.shade.x < 0.0) { albedo = vec3f(0.055, 0.038, 0.026); }
-  let occlusion = 0.35 + 0.65 * abs(in.shade.x);
+  let occlusion = 0.15 + 0.95 * abs(in.shade.x);
   let sun = frame.sun.xyz;
   let wrap = max((dot(n, sun) + 0.35) / 1.35, 0.0);
   let shadow = min(surfaceAt(in.local.xz).z, sunShadow(rel, vec3f(0.0), in.clip.xy));
