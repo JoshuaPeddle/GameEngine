@@ -482,6 +482,26 @@ public class SceneAuthoringTests
         Assert.That(() => Paint(engine, snapshot), Throws.Nothing);
     }
 
+    [Test]
+    public void ASceneBeingUnloadedCannotChooseWhatComesNext()
+    {
+        int unwanted = 0;
+        var leaving = new ScriptedScene { OnUnload = scene => scene.GoTo(new ScriptedScene(_ => unwanted++)) };
+        var next = new ScriptedScene();
+        var engine = Running(leaving);
+        engine.ChangeScene(next);
+        Settle(engine);
+        Settle(engine);
+        Assert.That((unwanted, next.Unloads), Is.EqualTo((0, 0)));
+
+        next.OnUnload = scene => scene.GoTo(new ScriptedScene());
+        var faults = new List<EngineFault>();
+        engine.FaultAction = faults.Add;
+        engine.Dispose();
+        Assert.That(next.Unloads, Is.EqualTo(1));
+        Assert.That(faults, Is.Empty);
+    }
+
     private sealed class OneTexture : IAssetSource
     {
         public int TextureReads { get; private set; }

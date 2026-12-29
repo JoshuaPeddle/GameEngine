@@ -35,8 +35,9 @@ namespace GameEngine.Core
             Running.LoadAssets(manifestPath);
 
         /// <summary>
-        /// Moves the game to another scene before the next frame. Does nothing once this scene has
-        /// itself been replaced, so a late callback cannot interrupt the scene that followed it.
+        /// Moves the game to another scene before the next frame. Does nothing once this scene is
+        /// being unloaded or has been replaced, so neither Unload nor a late callback can interrupt
+        /// the scene that follows it.
         /// </summary>
         protected void ChangeScene(Scene scene) => Running.ContinueWith(scene, from: this);
 

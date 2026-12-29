@@ -305,6 +305,7 @@ namespace GameEngine.Core
         private Scene? _pendingScene;
         private bool _pendingFreshAssets;
         private bool _sceneInitialized;
+        private volatile bool _leavingScene;
 
         // The engine owns what LoadAssets returns. A set the game has finished with waits here
         // until every snapshot that could draw its textures has been replaced and released.
@@ -634,7 +635,7 @@ namespace GameEngine.Core
         // granting it would throw the player out of the scene they have moved on to.
         internal void ContinueWith(Scene scene, Scene from)
         {
-            if (ReferenceEquals(Volatile.Read(ref currentScene), from))
+            if (!_leavingScene && ReferenceEquals(Volatile.Read(ref currentScene), from))
                 ContinueWith(scene);
         }
 
@@ -710,6 +711,7 @@ namespace GameEngine.Core
         // and Fault is cleared when the next scene starts.
         private void UnloadCurrentScene()
         {
+            _leavingScene = true;
             if (!_sceneInitialized || currentScene is not { } leaving)
                 return;
 
@@ -728,6 +730,7 @@ namespace GameEngine.Core
             Volatile.Write(ref _fault, null);
             UpdateHostServices();
             Volatile.Write(ref currentScene, scene);
+            _leavingScene = false;
             scene.Engine = this;
 
             // Assets are not touched here — they belong to whoever created them, and a snapshot
