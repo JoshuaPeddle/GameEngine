@@ -1,0 +1,133 @@
+# World check: is the game's world like the real place?
+
+`GameEngine.WorldCheck` finds, by itself, where a game world built from map data differs from the place it recreates. It ranks
+what it finds by how much a driver would notice and says where each error came in. It knows nothing about any one game or town.
+
+## The idea
+
+The same things are measured up to four times, by the same code:
+
+| Stage | What it is |
+|---|---|
+| source | the data the world was made from |
+| package | what the game loads |
+| capture | what the game draws, asked for from above or from a camera position |
+| evidence | independent data about the real place |
+
+Where the chain first breaks is the cause:
+
+- **processing**: the package differs from its source.
+- **drawing**: the game draws something else than its package says.
+- **data**: package and source agree, independent evidence does not.
+- **change**: they differ, but the evidence is from other years, so the place may have changed.
+- **unclear**: evidence disagrees with other evidence, or is weaker than the source.
+
+A layer that a quantity was taken from never counts as proof of realism for that quantity. The report keeps three separate tables
+for realism, drawing and processing, and lists what it could not judge.
+
+## Running it
+
+```bash
+dotnet build GameEngine.WorldCheck.Cli -c Release
+worldcheck run check.json --out runs/today --quick        # about a minute for a town
+worldcheck run check.json --out runs/today                # more captures and denser samples
+worldcheck compare runs/monday/report.json runs/today/report.json --out runs/change
+worldcheck test runs/today/report.json --limits limits.json --before runs/monday/report.json
+worldcheck prove                                          # plants known errors in invented towns and counts what is found
+```
+
+(`worldcheck` is `GameEngine.WorldCheck.Cli/bin/Release/net10.0/worldcheck`.) Every command prints JSON on the standard output. `test` ends with code 1 when a limit is broken, 2 is a wrong
+call or a missing file.
+
+`check.json`:
+
+```json
+{
+  "name": "My town",
+  "package": "package/layers.json",
+  "sources": "sources/layers.json",
+  "references": ["reference/reference.json"],
+  "area": [-3000, -3000, 3000, 3000],
+  "capture_command": ["/path/to/game", "capture"],
+  "seed": 1, "quick_tiles": 40, "full_tiles": 240
+}
+```
+
+`limits.json`. A limit fails only when the whole uncertainty range is below it, and also when nothing was measured:
+
+```json
+{ "limits": [{ "theme": "roads", "quantity": "width", "compared": "capture", "against": "package", "within_at_least": 0.95 }], "new_findings_at_most": 0 }
+```
+
+A run writes `report.html`, `report.json`, `heat.png`, `pictures/`, `questions.json` and, with `--table`, every single measurement in
+`measurements.csv`. Captures are deleted afterwards unless `--keep-captures` is given.
+
+## Layer sets
+
+Source, package and evidence all use one format: a JSON file (`"format": "world-check-layers"`, `"version": 1`) with a list of layers.
+Vectors are GeoJSON in local metres (x east, y north), rasters are raw little-endian files with row 0 in the north, optionally
+gzipped (`.gz`), or PNG. Every layer has:
+
+| Key | Meaning |
+|---|---|
+| `id`, `theme`, `type`, `file` | themes: `roads`, `road_surface`, `paint`, `buildings`, `trees`, `water`, `terrain`, `surface_height`, `canopy`, `poles`, `signs`, `airfield`, `parking`, `sidewalks`, `areas`, `places`, `image`, `intensity`, `landcover`, `photos` |
+| `date` | when the place looked like this: a day, a year or `from/to` |
+| `accuracy_m`, `height_accuracy_m` | one standard deviation |
+| `used_to_build` | `true`, `false` or the list of quantities the game took from it |
+| `origin_family` | where it really comes from; two layers of one family are not independent |
+| `coverage` | polygons in which it is complete |
+| `complete`, `complete_above_m2` | `false`, or the size from which on a missing feature means something |
+| rasters | `format`, `width`, `height`, `spacing`, `west_x`, `north_y`, `scale`, `offset`, `nodata`, `classes` |
+
+A feature may carry `date`, `estimated` (quantities set by rule), and `from` (the family it was taken from).
+
+## What a game must offer
+
+A command that takes `--requests requests.json --out DIR` and draws, without a window, a square from straight above or a view from
+a camera. For every request it writes `ID.class.png` (class number per pixel, no smoothing), `ID.height.f32` or `ID.depth.f32`,
+`ID.object.u32`, `ID.color.png` and `ID.json` with `build`, `package` and `quality`. `.f32` and `.u32` may be gzipped. A request it cannot serve gets only `ID.json`
+with an `error`. Classes: 0 none, 1 ground, 2 road, 3 paint, 4 kerb or sidewalk, 5 parking, 6 building, 7 tree, 8 water, 9 pole, 10 sign,
+11 barrier, 12 airfield, 13 other. Object id: `(class << 24) | (index in the package layer + 1)`. `hide` in a request lists classes to leave out.
+Without a capture command the checker still compares package, sources and evidence.
+
+## What it measures
+
+| Check | Quantities |
+|---|---|
+| roads | presence, sideways offset, width, smooth road bed, surface, lanes, drawn height, dark joints |
+| junctions | paved area, number of arms, lines painted across side roads |
+| buildings | presence, position, rotation, size, height, roof kind, roof rise, ridge direction, kind |
+| trees | cover, height, wires stored as trees |
+| water, terrain, poles, signs, paint | presence, size, height, position, centre line |
+| seams | things lined up along the map grid, steps in rasters; needs no evidence |
+| views | skyline against photos, after estimating and removing the photo's own pose error |
+
+Constant offsets between maps are measured first and removed when they are within the map's stated accuracy. If one move would
+bring many places right, the report says so once. If the same mistake occurs often, it is one pattern with a count.
+A map that misses many buildings which height data shows standing is not used as proof of absence.
+
+## How far to trust it
+
+`worldcheck prove` answers this for invented towns, per kind of error: how many planted errors were found, with the right cause, how far the measured
+size was off, and how often an untouched place raised an alarm. `GameEngine.WorldCheck.Tests` keeps those numbers from slipping. Real places are messier than
+invented ones, so treat the result as a best case, and look at the pictures before acting on a single place.
+
+It cannot judge colours, materials, textures, signs' wording, or anything the evidence does not show. Confidence is the chance that the error is
+larger than the tolerance, given the stated accuracy of the evidence; if that accuracy is wrong, so is the confidence.
+
+## Pictures for a reader
+
+`questions.json` holds picture files with a question and allowed answers. A person or any AI agent may write `answers.json`
+(`[{"id": "...", "answer": "...", "confidence": 0.8, "note": "...", "by": "..."}]`) and pass it with `--answers`. The answers appear in their own section and never change a score. The tool itself calls no service.
+
+## Hooking it into the MCP server
+
+The library has no user interface and keeps no global state. Three thin tools are enough:
+
+| Tool | Call | Returns |
+|---|---|---|
+| `check_world` (`config`, `quick`, `only`, `out`) | `CheckRun.Run(CheckConfig.Load(config), new RunOptions { ... })` | `RunSummary`: totals, shifts, patterns, ten worst places, gaps, file paths |
+| `world_findings` (`report`, `theme`, `cause`, `near`, `limit`) | `Report.Load(report).Findings` filtered | findings with position, sizes, evidence, reason and picture path |
+| `compare_world_checks` (`before`, `after`) | `Comparison.Of(Report.Load(before), Report.Load(after))` | fixed, new, worse, not measured again |
+
+A run takes about a minute, so the server should report progress from `RunOptions.Progress` and allow only one at a time. Serialise with `Report.JsonOptions`.
