@@ -148,7 +148,7 @@ public sealed partial class SceneLogicExtractor
             foreach (var value in made.Fields) Evaluate(value, null, Place.Value, scope, steps);
             foreach (var argument in made.Passed?.Arguments ?? []) Evaluate(argument.Expression, null, Place.Value, scope, steps);
         });
-        if (made.Above is { } above && effects.HasEffects(above)) steps.Add(new ActionStep(StepKind.Call, "Make it " + Words.A(Words.Lower(above.ContainingType.Name)) + " first", Span((SyntaxNode?)made.Passed ?? scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel)), -1, MethodNode(above, scope.Self)));
+        if (made.Above is { } above && effects.HasEffects(above)) steps.Add(new ActionStep(StepKind.Call, "Make it " + Words.A(Words.ComponentName(above.ContainingType.Name)) + " first", Span((SyntaxNode?)made.Passed ?? scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel)), -1, MethodNode(above, scope.Self)));
         if (made.Body != null) steps.AddRange(Block(made.Body, scope, constructor).Steps);
         return steps.ToBlock();
     }
@@ -272,7 +272,7 @@ public sealed partial class SceneLogicExtractor
         read(inside);
         string what = held != null ? string.Join(", ", held.Variables.Select(v => Words.Lower(v.Identifier.Text))) : text.Describe(value!, scope);
         var last = new StepList();
-        foreach (var call in calls) last.Add(new ActionStep(StepKind.Call, "Finish with " + what + (calls.Count > 1 ? $", if it is {Words.A(Words.Lower(call.Method!.ContainingType.Name))}" : ""), Span(use), -1, MethodNode(call.Method!, null)));
+        foreach (var call in calls) last.Add(new ActionStep(StepKind.Call, "Finish with " + what + (calls.Count > 1 ? $", if it is {Words.A(Words.ComponentName(call.Method!.ContainingType.Name))}" : ""), Span(use), -1, MethodNode(call.Method!, null)));
         steps.Add(new TryStep(inside.ToBlock(), [], last.ToBlock(), Span(use), sites.Get(use, Place.Before, scope)));
         gate();
     }
@@ -537,9 +537,9 @@ public sealed partial class SceneLogicExtractor
         {
             MethodKind.PropertySet => "When " + Words.Lower(method.AssociatedSymbol!.Name) + " changes",
             MethodKind.PropertyGet => "Work out " + Words.Lower(method.AssociatedSymbol!.Name),
-            MethodKind.Constructor => "Make " + Words.A(Words.Lower(method.ContainingType.Name)),
-            MethodKind.StaticConstructor => "First use of " + Words.Lower(method.ContainingType.Name),
-            MethodKind.Destructor => "When " + Words.A(Words.Lower(method.ContainingType.Name)) + " is thrown away",
+            MethodKind.Constructor => "Make " + Words.A(Words.ComponentName(method.ContainingType.Name)),
+            MethodKind.StaticConstructor => "First use of " + Words.ComponentName(method.ContainingType.Name),
+            MethodKind.Destructor => "When " + Words.A(Words.ComponentName(method.ContainingType.Name)) + " is thrown away",
             MethodKind.UserDefinedOperator => $"{Words.Title(method.ContainingType.Name)}: {Words.Lower(method.Name.Replace("op_", ""))}",
             MethodKind.Conversion => $"Turn {string.Join(", ", method.Parameters.Select(p => TypeWords(p.Type)))} into {Words.A(TypeWords(method.ReturnType))}",
             MethodKind.EventAdd or MethodKind.EventRemove => (method.MethodKind == MethodKind.EventAdd ? "Start" : "Stop") + " listening to " + Words.Lower(method.AssociatedSymbol!.Name),

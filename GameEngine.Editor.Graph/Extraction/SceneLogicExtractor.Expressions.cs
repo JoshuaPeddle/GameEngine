@@ -50,13 +50,13 @@ public sealed partial class SceneLogicExtractor
             if (call.Method == null) { steps.Add(new ActionStep(StepKind.Call, "This runs code that is not shown, chosen while the game runs: " + Words.Clip(Flat(node), 80), Span(node), site)); continue; }
             if (call.Kind == Runs.First && CodeModel.BodyOf(call.Method) == null)
             {
-                steps.Add(new ActionStep(StepKind.Call, $"The first use of {Words.Lower(call.Method.ContainingType.Name)} also runs code that is not shown here", Span(node), site));
+                steps.Add(new ActionStep(StepKind.Call, $"The first use of {Words.ComponentName(call.Method.ContainingType.Name)} also runs code that is not shown here", Span(node), site));
                 continue;
             }
             string words = call.Kind switch
             {
-                Runs.First => $"The first use of {Words.Lower(call.Method.ContainingType.Name)} also runs this",
-                Runs.Last => $"Some time after {Words.A(Words.Lower(call.Method.ContainingType.Name))} is no longer used",
+                Runs.First => $"The first use of {Words.ComponentName(call.Method.ContainingType.Name)} also runs this",
+                Runs.Last => $"Some time after {Words.A(Words.ComponentName(call.Method.ContainingType.Name))} is no longer used",
                 Runs.Operator => "Work out " + node switch
                 {
                     AssignmentExpressionSyntax a => $"{What(a.Left)} {a.OperatorToken.Text.TrimEnd('=')} {What(a.Right)}",
@@ -70,10 +70,10 @@ public sealed partial class SceneLogicExtractor
                 Runs.Finish => "Finish with it",
                 Runs.Next => (call.Method.Name == "Dispose" ? "Finish with " : "Get the next one from ") + (node is CommonForEachStatementSyntax loop ? What(loop.Expression) : "it"),
                 Runs.Text => $"Put {What(call.Written)} into words",
-                Runs.Fill => "Fill in the new " + Words.Lower(call.Method.ContainingType.Name),
+                Runs.Fill => "Fill in the new " + Words.ComponentName(call.Method.ContainingType.Name),
                 Runs.Listen => Words.Title(call.Method.Name),
                 Runs.Split => $"Take {(node is AssignmentExpressionSyntax a ? What(a.Right) : What(node))} apart",
-                _ => $"This may also run {Words.Lower(call.Method.ContainingType.Name)} {Words.Lower(call.Method.Name)}"
+                _ => $"This may also run {Words.ComponentName(call.Method.ContainingType.Name)} {Words.Lower(call.Method.Name)}"
             };
             steps.Add(new ActionStep(StepKind.Call, Words.Sentence(words + (call.Kind is Runs.Library or Runs.First or Runs.Last ? "" : OwnCode)), Span(node), site, MethodNode(call.Method, null)));
         }
@@ -88,7 +88,7 @@ public sealed partial class SceneLogicExtractor
         string aside = setters.All(effects.HasEffects) ? OwnCode : "";
         if (setters.Count == 1) { steps.Add(step with { Kind = kind, Text = step.Text + aside, Target = MethodNode(setters[0], scope.Self) }); return; }
         steps.Add(step with { Kind = kind, Text = step.Text + aside });
-        foreach (var setter in setters) steps.Add(new ActionStep(StepKind.Call, $"{Words.Sentence(Words.Lower(setter.AssociatedSymbol!.Name))} changes, if this is {Words.A(Words.Lower(setter.ContainingType.Name))}", step.Source, -1, MethodNode(setter, null)));
+        foreach (var setter in setters) steps.Add(new ActionStep(StepKind.Call, $"{Words.Sentence(Words.Lower(setter.AssociatedSymbol!.Name))} changes, if this is {Words.A(Words.ComponentName(setter.ContainingType.Name))}", step.Source, -1, MethodNode(setter, null)));
     }
 
     // Writes down everything evaluating an expression does, in order. Parts that only sometimes
@@ -225,7 +225,7 @@ public sealed partial class SceneLogicExtractor
             said.Add(created);
             var constructor = code.Symbol(created) as IMethodSymbol;
             if (constructor == null || !code.IsOwn(constructor)) { if (effects.CreatingDoesMore(created)) AsCode(whole ?? created, sites.Get(whole ?? created, whole == null ? Place.Value : place, scope), steps); }
-            else if (effects.CreatingDoesMore(created)) steps.Add(new ActionStep(StepKind.Call, "Make " + Words.A(Words.Lower(constructor.ContainingType.Name)), Span(created), sites.Get(created, Place.Value, scope), MethodNode(constructor, null)));
+            else if (effects.CreatingDoesMore(created)) steps.Add(new ActionStep(StepKind.Call, "Make " + Words.A(Words.ComponentName(constructor.ContainingType.Name)), Span(created), sites.Get(created, Place.Value, scope), MethodNode(constructor, null)));
             HandedOver(created.ArgumentList, constructor, Words.Lower(created is ObjectCreationExpressionSyntax o ? o.Type.ToString() : "it"), scope, steps);
         }
     }
@@ -503,7 +503,7 @@ public sealed partial class SceneLogicExtractor
             return value is InvocationExpressionSyntax made && Spawn(made, scope) is { } entity ? entity.Tag : Words.Clip(text.Describe(value, scope), 60);
         }
 
-        static string Name(IMethodSymbol method) => (method.ContainingType == null ? "" : Words.Lower(method.ContainingType.Name) + " ") + Words.Lower(method.Name);
+        static string Name(IMethodSymbol method) => (method.ContainingType == null ? "" : Words.ComponentName(method.ContainingType.Name) + " ") + Words.Lower(method.Name);
     }
 
     private void AddComponent(InvocationExpressionSyntax call, IMethodSymbol method, SyntaxNode node, int site, Binding scope, StepList steps)
