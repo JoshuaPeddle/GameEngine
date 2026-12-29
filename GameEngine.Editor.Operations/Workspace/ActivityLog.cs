@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using GameEngine.Editor.PlayWorker;
 
 namespace GameEngine.Editor.Operations.Workspace;
 
@@ -62,5 +63,5 @@ public sealed class ActivityLog(ProjectState state, string session)
         }
     }
 
-    private static string Shorten(string text) => text.Length <= 400 ? text : text[..400] + "...";
+    private static string Shorten(string text) => Shortened.To(text, 400);
 }

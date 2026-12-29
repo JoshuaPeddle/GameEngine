@@ -28,6 +28,9 @@ namespace GameEngine.Editor.Controls
             }
         }
 
+        private void HideAgentPicture(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+            (DataContext as LevelEditorViewModel)?.AssetEditorViewModel?.Live.HideAgentPicture();
+
         // Following someone means looking at what they are doing, not only at the right level.
         private void ShowLatestChange(LevelEditorViewModel vm)
         {

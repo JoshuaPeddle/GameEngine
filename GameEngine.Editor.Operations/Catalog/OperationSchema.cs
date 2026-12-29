@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
+using GameEngine.Editor.PlayWorker;
 
 namespace GameEngine.Editor.Operations.Catalog;
 
@@ -139,8 +140,7 @@ internal static class OperationSchema
 
     private static string Show(JsonElement value)
     {
-        var text = value.GetRawText();
-        return text.Length <= 60 ? text : text[..60] + "...";
+        return Shortened.To(value.GetRawText(), 60);
     }
 
     private static string Suggest(string written, string[] names)

@@ -9,6 +9,9 @@ internal static class Program
 {
     public static int Main(string[] args)
     {
+        if (args.Length > 1 && args[0] == Supervisor.Argument)
+            return Supervisor.Run(args[1], args[2..]);
+
         if (args.Length != 2)
         {
             Console.Error.WriteLine("usage: GameEngine.Editor.PlayWorker <game assembly> <package folders>");

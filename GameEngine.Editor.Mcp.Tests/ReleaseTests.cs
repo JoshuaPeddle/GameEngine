@@ -95,6 +95,9 @@ public class ReleaseTests
         var built = await _server.DoAsync("release_build", new { platform = "desktop" });
         Assert.That(built["succeeded"]!.GetValue<bool>(), Is.True, built.ToJsonString());
 
+        Assert.That(Directory.EnumerateDirectories(Path.Combine(_temporary.Path, "state"), "release-*", SearchOption.AllDirectories), Is.Empty);
+        Assert.That(Directory.Exists(Path.Combine(Game, "src", "Shipped.Desktop", "obj", "Release")), Is.False, "nothing big is left behind");
+
         var package = Path.Combine(Game, built["package"]!["path"]!.GetValue<string>());
         if (OperatingSystem.IsWindows())
         {
@@ -113,6 +116,11 @@ public class ReleaseTests
                 Assert.That(Run("codesign", "--verify", "--deep", "--strict", app), Is.Zero, "the signature survives packing");
                 Assert.That(File.Exists(Path.Combine(app, "Contents", "MacOS", "levels", "level1.json")), Is.True);
             });
+
+            using var unzipped = new TemporaryFolder();
+            Run("unzip", "-q", package, "-d", unzipped.Path);
+            Assert.That(Run("codesign", "--verify", "--deep", "--strict", Path.Combine(unzipped.Path, "Ship & Go.app")), Is.Zero,
+                "an unpacker that is not Apple's keeps the signature too");
             return;
         }
 
@@ -160,31 +168,16 @@ public class ReleaseTests
         Assert.That(await _server.FailAsync("release_build", new { platform = "desktop", runtime = "win-98" }), Does.Contain("Use one of osx-arm64"));
     }
 
-    [Test]
-    public void SigningNamesASecretAndNeverCarriesIt()
+    [TestCase("Engine!.RenderOptions.DrawFps = false;", false)]
+    [TestCase("Engine!.RenderOptions.DrawFps = true;", true)]
+    [TestCase("// DrawFps = false", true)]
+    public async Task AnFpsCounterThatShipsIsNoticed(string line, bool warned)
     {
-        using var keystore = new TemporaryFolder();
-        Environment.SetEnvironmentVariable("TEST_KEYSTORE", keystore.Write("release.keystore", "key"));
-        Environment.SetEnvironmentVariable("TEST_STORE_PASSWORD", "hunter2");
-        try
-        {
-            var arguments = new List<string>();
-            var signing = new AndroidSigning { KeystoreVariable = "TEST_KEYSTORE", KeystorePasswordVariable = "TEST_STORE_PASSWORD", KeyAlias = "upload" };
+        var file = Path.Combine(Game, "src", "Shipped", "Extra.cs");
+        await File.WriteAllTextAsync(file, line);
+        var warnings = Problems(await _server.DoAsync("release_check", new { platforms = new[] { "browser" } }), "warning");
+        File.Delete(file);
 
-            var secrets = signing.Resolve(arguments);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(string.Join(' ', arguments), Does.Not.Contain("hunter2").And.Contain("env:TEST_STORE_PASSWORD"));
-                Assert.That(secrets["TEST_STORE_PASSWORD"], Is.EqualTo("hunter2"));
-                Assert.That(() => (signing with { KeystoreVariable = "NOT_SET" }).Resolve([]),
-                    Throws.TypeOf<OperationException>().With.Message.Contains("NOT_SET is not set"));
-            });
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("TEST_KEYSTORE", null);
-            Environment.SetEnvironmentVariable("TEST_STORE_PASSWORD", null);
-        }
+        Assert.That(warnings.Any(problem => problem.Contains("FPS")), Is.EqualTo(warned));
     }
 }

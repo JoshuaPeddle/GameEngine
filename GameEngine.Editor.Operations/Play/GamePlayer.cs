@@ -39,9 +39,15 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         public int LastId { get; set; }
 
         public required PlayRecording Recording { get; set; }
+
+        public SourceState? Sources { get; init; }
     }
 
     public PlayRecording? Recording => _running?.Recording;
+
+    /// <summary>Files of the project that are no longer what the running game was built from.</summary>
+    public IReadOnlyList<string> ChangedSinceBuild() =>
+        _running?.Sources is { } built ? SourceState.Of(project).ChangedSince(built) : [];
 
     private string LastRecordingFile => Path.Combine(project.State.Folder, "last-play.json");
 
@@ -65,19 +71,17 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
     }
 
     public async Task<PlayResponse> StartAsync(
-        string assembly, PlayRecording recording, PlayView view, bool screenshot, TimeSpan timeout, CancellationToken cancellation)
+        string assembly, PlayRecording recording, PlayView view, bool screenshot, TimeSpan timeout, CancellationToken cancellation,
+        SourceState? sources = null)
     {
+        Check(recording);
         Check(recording.Steps, view);
-        if (recording.TickRate is < 10 or > 240)
-            throw new OperationException($"tickRate must be from 10 to 240 ticks a second, but was {recording.TickRate}.");
-        if (recording is { Scene: not null, Level: not null })
-            throw new OperationException("Give a scene or a level to play, not both.");
 
         await _turn.WaitAsync(cancellation);
         try
         {
             StopProcess();
-            _running = Launch(assembly, recording);
+            _running = Launch(assembly, recording, sources);
             return await AskAsync(new PlayRequest
             {
                 Id = 0,
@@ -142,6 +146,17 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         }
     }
 
+    /// <summary>Refuses what no build is needed to see is wrong.</summary>
+    public void Check(PlayRecording recording)
+    {
+        if (recording.TickRate is < 10 or > 240)
+            throw new OperationException($"tickRate must be from 10 to 240 ticks a second, but was {recording.TickRate}.");
+        if (recording.Width is < 16 or > 8192 || recording.Height is < 16 or > 8192)
+            throw new OperationException($"width and height must be from 16 to 8192, but were {recording.Width} and {recording.Height}.");
+        if (recording is { Scene: not null, Level: not null })
+            throw new OperationException("Give a scene or a level to play, not both.");
+    }
+
     private static void Check(PlayStep[] steps, PlayView view)
     {
         var keys = Enum.GetNames<GeKeys>();
@@ -176,15 +191,17 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
             throw new OperationException($"view.imageSize must be from 64 to 1600 pixels, but was {view.ImageSize}.");
     }
 
-    private Running Launch(string assembly, PlayRecording recording)
+    private Running Launch(string assembly, PlayRecording recording, SourceState? sources)
     {
         var worker = typeof(PlayRequest).Assembly.Location;
-        var start = ProcessRunner.Prepare(ProcessRunner.DotNet,
+        var start = ProcessRunner.PrepareUnsupervised(ProcessRunner.DotNet,
             [worker, assembly, string.Join(Path.PathSeparator, project.Builder.PackageFolders())], Path.GetDirectoryName(assembly)!);
+        foreach (var (name, value) in project.PassedEnvironment)
+            start.Environment[name] = value;
         start.Environment["DOTNET_GCHeapHardLimit"] = MemoryLimit;
 
         var process = Process.Start(start) ?? throw new OperationException("The game process could not be started.");
-        var running = new Running(process, Path.GetDirectoryName(assembly)!, [], new ConcurrentQueue<string>()) { Recording = recording };
+        var running = new Running(process, Path.GetDirectoryName(assembly)!, [], new ConcurrentQueue<string>()) { Recording = recording, Sources = sources };
 
         process.ErrorDataReceived += (_, line) => Remember(running, line.Data);
         process.BeginErrorReadLine();
@@ -215,7 +232,7 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(line))
             return;
 
-        running.Noise.Enqueue(line.Length <= 300 ? line : line[..300]);
+        running.Noise.Enqueue(Shortened.To(line, 300));
         while (running.Noise.Count > 20)
             running.Noise.TryDequeue(out _);
     }

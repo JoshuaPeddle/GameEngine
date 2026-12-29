@@ -26,6 +26,7 @@ internal sealed class LevelOperations(EditorSession session)
         var path = Locate(project, level);
         var bytes = File.ReadAllBytes(FileOperations.Existing(project, path));
         var parsed = ContentCheck.ParseLevel(Encoding.UTF8.GetString(bytes));
+        project.Journal.Seen[project.Files.ResolveForReading(path)] = ChangeJournal.RevisionOf(bytes);
 
         if (limit is < 1 or > MaxEntities || from is < 1)
             throw new OperationException($"from has to be 1 or more, and limit from 1 to {MaxEntities}.");
@@ -78,6 +79,15 @@ internal sealed class LevelOperations(EditorSession session)
         }
 
         var bytes = exists ? await File.ReadAllBytesAsync(full, cancellation) : null;
+
+        // Entity numbers mean the level as it was read, so they are only good for that one.
+        var current = bytes == null ? null : ChangeJournal.RevisionOf(bytes);
+        var expected = revision ?? (current == null ? null : project.Journal.Seen.GetValueOrDefault(full, current));
+        if (expected != current)
+            throw new OperationException(
+                $"{path} has changed since revision '{expected}' was read; it is now {(current == null ? "gone" : $"'{current}'")}. "
+                + "Read it again and reapply the change. Nothing was written.");
+
         var before = bytes != null ? ContentCheck.ParseLevel(Encoding.UTF8.GetString(bytes)) : NewLevel(project, path);
         var after = LevelEditing.Apply(before, changes);
         var json = after.ToJson();
@@ -89,7 +99,6 @@ internal sealed class LevelOperations(EditorSession session)
 
         if (dryRun != true)
         {
-            var expected = revision ?? (bytes == null ? null : ChangeJournal.RevisionOf(bytes));
             var content = Encoding.UTF8.GetBytes(json);
             await project.Journal.CommitAsync(outcome.ToLowerInvariant()[..1] + outcome[1..].TrimEnd('.'),
                 [new FileChange(path, content, expected)], cancellation);

@@ -49,9 +49,8 @@ public sealed partial class GameProject
     public string RelativeFolder => Files.Relative(Folder) is "." ? string.Empty : Files.Relative(Folder) + "/";
 
     public IReadOnlyList<string> Levels() =>
-        Directory.Exists(LevelsFolder)
-            ? [.. Directory.EnumerateFiles(LevelsFolder, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(Files.Relative)]
-            : [];
+        [.. Files.Files(LevelsFolder).Where(file => file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal).Select(Files.Relative)];
 
     // Read from source, not from a build, so it also works while the game does not compile.
     public IReadOnlyList<SceneSource> Scenes() =>
