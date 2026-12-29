@@ -222,7 +222,7 @@ it disliked, and its tests found real mistakes in its rules.
 | | First run | Second run |
 |---|---|---|
 | Result | 18 tests, a Mac package | 28 tests, Mac and Windows packages |
-| Refused calls | 2, and one timeout | 2 |
+| Calls that failed | 1 refused, 1 timed out, 1 lost by the client itself | 2 refused |
 | Time and cost | 21 minutes, $0.91 | 19 minutes, $0.99 |
 
 Much of the time went on waiting for other builds on the same machine. Where the first run got
@@ -233,10 +233,11 @@ stuck, and what changed:
   The server now remembers what a session has read.
 - It could not see that `ParticleOptions` has required members, or that `PointerEvent` is nested in
   `Pointer`. The reference shows both.
-- Neither run could have known that a shipped game shows an FPS counter, because the preview hid it.
-  It no longer does, and `release_check` warns about it.
 - The second run was slowed by two things the reference had wrong or missing: how a scaled animation
   measures its strip, and that a restarted scene waits to be drawn. Both are corrected.
+
+Playing a package by hand before these runs found one more: a shipped game shows an FPS counter, and
+the preview hid it. It no longer does, and `release_check` warns about it.
 
 What a client still cannot do, and says so: hear the sounds, run the finished package, or change
 the title and icon of the desktop window.
