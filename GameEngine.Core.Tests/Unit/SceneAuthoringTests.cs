@@ -363,6 +363,23 @@ public class SceneAuthoringTests
         Assert.That(engine.Tick(0.01), Is.True);
     }
 
+    [Test]
+    public void AReplacedSceneCannotReplaceTheLiveOne()
+    {
+        var old = new ScriptedScene();
+        var live = new ScriptedScene();
+        using var engine = Running(old);
+        engine.ChangeScene(live);
+        Settle(engine);
+
+        old.GoTo(new ScriptedScene());
+        Settle(engine);
+        Assert.That(live.Unloads, Is.Zero);
+
+        engine.Dispose();
+        Assert.That(() => old.GoTo(new ScriptedScene()), Throws.Nothing);
+    }
+
     private sealed class OneTexture : IAssetSource
     {
         public int TextureReads { get; private set; }

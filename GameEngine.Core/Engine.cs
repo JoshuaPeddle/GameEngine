@@ -579,6 +579,14 @@ namespace GameEngine.Core
         // A game moving between its own scenes keeps the assets it has already decoded.
         internal void ContinueWith(Scene scene) => QueueScene(scene, freshAssets: false);
 
+        // A timer or callback can outlive its scene. What it asks for by then is out of date, and
+        // granting it would throw the player out of the scene they have moved on to.
+        internal void ContinueWith(Scene scene, Scene from)
+        {
+            if (ReferenceEquals(Volatile.Read(ref currentScene), from))
+                ContinueWith(scene);
+        }
+
         private void QueueScene(Scene scene, bool freshAssets)
         {
             ArgumentNullException.ThrowIfNull(scene);
@@ -631,7 +639,7 @@ namespace GameEngine.Core
 
             Volatile.Write(ref _fault, null);
             UpdateHostServices();
-            currentScene = scene;
+            Volatile.Write(ref currentScene, scene);
             scene.Engine = this;
 
             // Assets are not touched here — they belong to whoever created them, and a snapshot

@@ -32,8 +32,11 @@ namespace GameEngine.Core
         protected Assets LoadAssets(string manifestPath = AssetManifest.DefaultFileName) =>
             Running.LoadAssets(manifestPath);
 
-        /// <summary>Moves the game to another scene before the next frame.</summary>
-        protected void ChangeScene(Scene scene) => Running.ContinueWith(scene);
+        /// <summary>
+        /// Moves the game to another scene before the next frame. Does nothing once this scene has
+        /// itself been replaced, so a late callback cannot interrupt the scene that followed it.
+        /// </summary>
+        protected void ChangeScene(Scene scene) => Running.ContinueWith(scene, from: this);
 
         public virtual int VirtualWidth => 1600;
         public virtual int VirtualHeight => 1600;
