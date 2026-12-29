@@ -176,9 +176,9 @@ namespace GameEngine.Core
         /// Called by the UI/render thread to get a consistent view of entity state.
         /// The returned buffer stays valid until this method is called again or the snapshot is
         /// released, at which point it is recycled — so one reader thread per engine is assumed.
-        /// With a second reader, painting through the engine's own RenderSystem stays safe but a
-        /// frame can mix two moments or miss sprites. A reader that paints any other way must be
-        /// the only one.
+        /// A second reader painting through the engine's own RenderSystem never meets a released
+        /// texture, but its buffer can be refilled while it paints. A reader that paints any other
+        /// way must be the only one.
         /// The lock is only held long enough to swap references (nanoseconds).
         public RenderSnapshot GetRenderSnapshot()
         {
