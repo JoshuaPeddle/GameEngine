@@ -195,11 +195,14 @@ Using the new members:
 - The engine owns what `LoadAssets()` returns. Scenes the game moves between share it. When a
   host calls `Engine.ChangeScene` or disposes the engine, it is released as soon as no snapshot
   can draw it. Do not dispose it, and call `LoadAssets()` in every `Initialize`: a result kept
-  in a field by a scene that is started again throws `ObjectDisposedException`.
+  in a field by a scene that is started again throws `ObjectDisposedException`. An `Animation`
+  kept that way does not throw, and stops being drawn.
 - A host that paints should call `Engine.ReleaseRenderSnapshot()` after each paint. `GameView`
   does. Without it nothing breaks, but the textures of a disposed engine wait for the garbage
   collector.
-- `ChangeScene` does nothing when called by a scene that has already been replaced.
+- `ChangeScene` does nothing when called by a scene that is being unloaded or has already been
+  replaced. **The reset callback given to `Initialize` has no such guard**, as before: called late,
+  by a timer for example, it still replaces whatever scene is running. Prefer `ChangeScene`.
 - If `Unload` throws, the fault goes to `Engine.FaultAction` and the next scene starts anyway.
   `Engine.Fault` is clear again by then, so tests should use `SceneHarness`, which fails.
 - A missing asset throws `AssetNotFoundException`, which is a `KeyNotFoundException` as before.

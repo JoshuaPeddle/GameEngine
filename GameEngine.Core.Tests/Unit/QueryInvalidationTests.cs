@@ -188,4 +188,24 @@ public class QueryInvalidationTests
         entities.Update();
         Assert.That(entities.GetEntitiesWithTag("enemy7"), Is.EqualTo(new[] { late }));
     }
+
+    [Test]
+    public void AnEntityWithoutATagLivesLikeAnyOther()
+    {
+        var entities = new EntityManager();
+        var nameless = Spawn(entities, null!, new CGravity());
+        entities.Update();
+        Assert.That(entities.GetEntitiesWithComponent<CGravity>(), Is.EqualTo(new[] { nameless }));
+        Assert.That(entities.GetEntityWithTag(null!), Is.SameAs(nameless));
+        Assert.That(() => entities.RequireEntityWithTag("nobody"), Throws.InstanceOf<EntityNotFoundException>());
+
+        nameless.Tag = "named";
+        Assert.That(entities.GetEntitiesWithTag("named"), Is.EqualTo(new[] { nameless }));
+        nameless.Tag = null!;
+        Assert.That(entities.GetEntitiesWithTag("named"), Is.Empty);
+
+        nameless.Active = false;
+        entities.Update();
+        Assert.That(entities.GetEntities(), Is.Empty);
+    }
 }
