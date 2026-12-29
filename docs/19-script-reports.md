@@ -28,12 +28,11 @@ the report so far and `Reset()` starts it again; both are safe from any thread.
 This is the text for a scene that searches everything inside a loop and compares every pair:
 
 ```
-BadScene: 240 frames of game logic, 240 over the 4.17 ms budget. Average 6.45 ms, worst 11.32 ms.
-1. 53%: BadScene.Update > CountPairs spent 3.43 ms a frame in its own code. It looked up a component 1,200,000 times a frame.
-   Fix: Look each component up once and keep it in a local before the inner loop, or read it from the tuples GetEntitiesWithComponents<T1, T2>() returns.
-2. 47%: BadScene.Update spent 3.01 ms a frame in its own code. In it, UpdateEnemies (line 136, in BadScene.Update) walked every entity 400 times a frame, visiting 800,000 entities. Those loops, with what they did for each entity, took 3.01 ms.
-   Fix: Walk the entities once, outside the loop, or ask only for the ones you need with GetEntitiesWithComponents<T1, T2>() or GetEntitiesWithTag(tag), which are cached.
-Worst frame: number 8, 0.07 s in, 11.32 ms.
+BadScene: 240 frames of game logic, 240 over the 4.17 ms budget. Average 5.94 ms, worst 12.72 ms.
+1. 51%: BadScene.Update > CountPairs spent 3.03 ms a frame in its own code. It looked up a component 1,200,000 times a frame.
+   Fix: Read components from the tuples GetEntitiesWithComponents<T1, T2>() returns, or look each one up once and keep it in a local while a loop uses it.
+2. 49%: BadScene.Update spent 2.90 ms a frame in its own code. Of that, 2.90 ms was in a loop over GetEntities() in UpdateEnemies (line 136, in BadScene.Update), counting what the loop does for each entity. It walked every entity 400 times a frame, visiting 800,000 entities. If the loop needs only some of them, GetEntitiesWithTag(tag) and GetEntitiesWithComponents<T1, T2>() return just those from a cache.
+Worst frame: number 1, 0.01 s in, 12.72 ms.
 Most in one frame: 401 entity scans, 1,200,000 component lookups, 48 KB allocated.
 ```
 
@@ -169,21 +168,21 @@ What game code asked for. Lookups and allocations by the engine's own systems ar
 
 Apple M4, .NET 10, 120 Hz step, other work running on the machine at a low level.
 
-**Off**, against the commit before it, `--scripting`, median of five alternated runs with the
+**Off**, against `master` without it, `--scripting`, median of five alternated runs with the
 lowest and highest in brackets:
 
 | Workload | Before | After |
 |---|---:|---:|
-| 3,000 component lookups | 4.62 us (4.42 to 4.66) | 4.76 us (4.72 to 4.84) |
-| Cached query, two components | 5.1 ns (5.0 to 5.1) | 5.2 ns (5.0 to 5.3) |
+| 3,000 component lookups | 4.84 us (4.56 to 5.05) | 4.96 us (4.73 to 5.08) |
+| Cached query, two components | 5.0 ns (4.8 to 5.4) | 5.0 ns (4.9 to 5.2) |
 | Cached query, tag | 5.0 ns | 5.0 ns |
 | List a tag nobody has | 5.2 ns | 5.5 ns |
-| Engine.Tick, 1,000 bodies | 87.4 us (86.7 to 89.6) | 88.4 us (87.4 to 91.8) |
-| Engine.Tick, 1,000 bodies, 8 spawn per frame | 114.9 us (112.3 to 116.2) | 115.9 us (113.3 to 117.6) |
-| Pong frame | 815 ns (807 to 819) | 817 ns (808 to 818) |
-| Side scroller frame | 14.3 us (14.1 to 14.4) | 14.4 us (14.3 to 14.4) |
-| Emberbrook frame | 103.7 us (100.9 to 104.5) | 101.9 us (100.4 to 103.9) |
-| Void Siege combat frame | 22.0 us (21.8 to 22.6) | 22.1 us (22.0 to 22.2) |
+| Engine.Tick, 1,000 bodies | 89.1 us (88.0 to 91.4) | 90.8 us (86.9 to 91.7) |
+| Engine.Tick, 1,000 bodies, 8 spawn per frame | 115.2 us (113.5 to 122.8) | 115.7 us (114.7 to 117.3) |
+| Pong frame | 825 ns (813 to 1,905) | 819 ns (809 to 827) |
+| Side scroller frame | 14.7 us (14.3 to 30.8) | 14.6 us (14.3 to 14.8) |
+| Emberbrook frame | 103.6 us (100.4 to 177.4) | 102.6 us (101.3 to 110.7) |
+| Void Siege combat frame | 22.5 us (21.8 to 37.0) | 22.8 us (22.3 to 23.2) |
 
 No frame changed by more than the spread between runs. Each lookup gains a test of one static
 flag, about 0.05 ns, which shows only in a loop of nothing but lookups.
@@ -193,12 +192,12 @@ of three runs:
 
 | Workload | Off | On | Added, as part of an 8.33 ms step |
 |---|---:|---:|---:|
-| Pong frame | 862 ns | 1,602 ns | 0.009% |
-| Side scroller frame | 15.7 us | 16.2 us | 0.006% |
-| Void Siege frame | 16.1 us | 18.3 us | 0.026% |
-| Emberbrook frame | 116.7 us | 116.8 us | 0.001% |
-| 1,000 bodies, 8 spawn per frame | 123.4 us | 125.3 us | 0.022% |
-| 100,000 component lookups | 341 us | 391 us | 0.60% |
+| Pong frame | 885 ns | 1,731 ns | 0.010% |
+| Side scroller frame | 14.0 us | 15.0 us | 0.012% |
+| Void Siege frame | 15.5 us | 17.7 us | 0.027% |
+| Emberbrook frame | 99.9 us | 101.2 us | 0.016% |
+| 1,000 bodies, 8 spawn per frame | 117.8 us | 121.8 us | 0.048% |
+| 100,000 component lookups | 304 us | 341 us | 0.44% |
 
 Once a scene has settled, measuring a frame allocates nothing except the enumerator for a walk.
 
