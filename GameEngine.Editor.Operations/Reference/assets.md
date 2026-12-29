@@ -12,7 +12,7 @@ Paths are below the assets folder and case matters. Entities draw animations, no
 In a scene:
   assets ??= new Assets(AssetManifest.DefaultFileName, AssetSource);
   new CAnimation(assets.GetAnimation("Player"))                       at its own size
-  new CAnimation(assets.GetAnimation("Player", new Vec2(48, 48)))     scaled
+  new CAnimation(assets.GetAnimation("Player", new Vec2(192, 48)))    scaled; the size is of the whole strip, so 4 frames of 48x48
   audio?.Play("Hit", SoundType.SoundEffect);
   audio?.Play("Theme", SoundType.BGM);                                 loops
 

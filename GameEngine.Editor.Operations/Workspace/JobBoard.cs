@@ -31,6 +31,10 @@ public sealed class JobBoard : IAsyncDisposable
         string Id, string Title, DateTimeOffset Started, Progress Progress, Task<OperationResult> Work,
         CancellationTokenSource Cancellation);
 
+    public (string Id, string Title)? Running =>
+        _jobs.Values.Where(job => !job.Work.IsCompleted).OrderBy(job => job.Started)
+            .Select(job => ((string, string)?)(job.Id, job.Title)).FirstOrDefault();
+
     public async Task<OperationResult> RunAsync(
         string title, string? resultFolder, int? waitSeconds,
         Func<Progress, CancellationToken, Task<OperationResult>> work, CancellationToken cancellation)
