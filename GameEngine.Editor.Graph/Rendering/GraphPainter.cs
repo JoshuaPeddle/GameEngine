@@ -36,6 +36,7 @@ public static class GraphPainter
         RowKind.Spawn => ("SPAWN", SKColor.Parse("#6FD28C")),
         RowKind.Remove => ("REMOVE", SKColor.Parse("#FF8A7A")),
         RowKind.Sound => ("SOUND", SKColor.Parse("#5FD0CF")),
+        RowKind.Say => ("SAY", SKColor.Parse("#E0C5A0")),
         RowKind.Scene => ("GO TO", SKColor.Parse("#FF9BD2")),
         RowKind.Look => ("LOOK", SKColor.Parse("#8D98AB")),
         RowKind.Call => ("DO", SKColor.Parse("#86A8E8")),
@@ -126,9 +127,15 @@ public static class GraphPainter
         {
             float low = Math.Max(wire.Start.Y, wire.End.Y) + wire.Bow;
             const float r = 14;
-            float side = Math.Sign(wire.End.X - wire.Start.X);
-            path.LineTo(wire.Start.X, low - r);
-            path.QuadTo(new SKPoint(wire.Start.X, low), new SKPoint(wire.Start.X + r * side, low));
+            float side = wire.End.X < wire.Start.X ? -1 : 1, down = wire.Start.X;
+            if (wire.LeavesSideways)
+            {
+                down += r * 2;
+                path.LineTo(down - r, wire.Start.Y);
+                path.QuadTo(new SKPoint(down, wire.Start.Y), new SKPoint(down, wire.Start.Y + r));
+            }
+            path.LineTo(down, low - r);
+            path.QuadTo(new SKPoint(down, low), new SKPoint(down + r * side, low));
             path.LineTo(wire.End.X - r * side, low);
             path.QuadTo(new SKPoint(wire.End.X, low), new SKPoint(wire.End.X, low - r));
             path.LineTo(wire.End);
@@ -158,7 +165,7 @@ public static class GraphPainter
     {
         var font = GraphMetrics.SmallFont;
         float width = wire.Label.Max(line => font.MeasureText(line)) + 12, height = wire.Label.Count * 15 + 6;
-        float top = wire.Bow > 0 ? wire.LabelAt.Y - 2 : wire.LabelAt.Y - height / 2;
+        float top = wire.Bow > 0 ? wire.LabelAt.Y : wire.LabelAt.Y - height / 2;
         var box = SKRect.Create(wire.LabelAt.X, top, width, height);
         using var fill = Fill(Background.WithAlpha(235));
         using var edge = Line(SKColor.Parse("#4A3F66"), 1);
@@ -241,6 +248,11 @@ public static class GraphPainter
         float x = left + GraphMetrics.Padding + GraphMetrics.ChipWidth, y = top;
         using var lead = Fill(SKColor.Parse("#F2C987"));
         using var ink = Fill(row.Kind == RowKind.More ? Quiet : Ink);
+        if ((row.LeadLines.Count > 0 || row.Continues) && node.Style != NodeStyle.Table)
+        {
+            using var under = Fill(SKColor.Parse("#F5B65A").WithAlpha(110));
+            canvas.DrawRect(SKRect.Create(x - 7, top + (row.Continues ? -GraphMetrics.RowGap - 2 : 2), 2, row.Height - (row.Continues ? 0 : 5)), under);
+        }
         foreach (var line in row.LeadLines) { canvas.DrawText(line, x, y + 13.5f, SKTextAlign.Left, GraphMetrics.LeadFont, lead); y += GraphMetrics.LineHeight; }
         foreach (var line in row.Lines) { canvas.DrawText(line, x, y + 13.5f, SKTextAlign.Left, GraphMetrics.TextFont, ink); y += GraphMetrics.LineHeight; }
         if (row.Target != null && row.Lines.Count > 0)

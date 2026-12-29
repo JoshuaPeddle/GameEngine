@@ -9,7 +9,7 @@ namespace GameEngine.Editor.Graph.Layout;
 internal static class StateMap
 {
     private const float ColumnGap = 270;
-    private const float RowGap = 46;
+    private const float RowGap = 52;
 
     public static GraphView Build(StateMachine machine)
     {
@@ -27,7 +27,7 @@ internal static class StateMap
         foreach (var group in used.GroupBy(s => level[s]).OrderBy(g => g.Key))
         {
             float y = top, widest = 0;
-            foreach (var state in group)
+            foreach (var state in group.OrderBy(s => moves.Count(t => t.From == s && level[t.To] <= level[s])))
             {
                 var node = new GraphNode
                 {
@@ -44,15 +44,17 @@ internal static class StateMap
             x += widest + ColumnGap;
         }
 
-        int back = 0;
+        float deep = 0;
         var outgoing = new Dictionary<string, int>();
         float floor = nodes.Values.Max(n => n.Bounds.Bottom);
         foreach (var pair in moves.GroupBy(t => (From: t.From!, t.To)))
         {
             var start = nodes[pair.Key.From].Bounds;
             var end = nodes[pair.Key.To].Bounds;
+            var label = Label(pair.ToList());
             SKPoint a, b, at;
             float bow = 0;
+            bool sideways = false;
             if (end.Left > start.Right)
             {
                 int slot = outgoing[pair.Key.From] = outgoing.GetValueOrDefault(pair.Key.From) + 1;
@@ -62,18 +64,21 @@ internal static class StateMap
             }
             else
             {
-                a = new SKPoint(start.MidX + 14, start.Bottom);
+                sideways = nodes.Values.Any(n => n.Bounds.Top > start.Bottom && n.Bounds.Left < start.MidX && n.Bounds.Right > start.MidX);
+                a = sideways ? new SKPoint(start.Right, start.MidY) : new SKPoint(start.MidX + 14, start.Bottom);
                 b = new SKPoint(end.MidX - 14, end.Bottom);
-                bow = floor - Math.Max(a.Y, b.Y) + 48 + back++ * 44;
-                at = new SKPoint(Math.Min(a.X, b.X) + 30, Math.Max(a.Y, b.Y) + bow - 6);
+                float tall = label.Count * 15 + 6;
+                bow = floor - Math.Max(a.Y, b.Y) + deep + 34 + tall / 2;
+                deep += tall + 26;
+                at = new SKPoint(Math.Min(a.X, b.X) + 30, Math.Max(a.Y, b.Y) + bow - tall / 2);
             }
             view.Wires.Add(new GraphWire
             {
-                From = nodes[pair.Key.From].Id, To = nodes[pair.Key.To].Id, Style = WireStyle.Transition, Start = a, End = b, Bow = bow,
-                Label = Label(pair.ToList()), LabelAt = at, Source = pair.First().Source, Site = pair.First().Site
+                From = nodes[pair.Key.From].Id, To = nodes[pair.Key.To].Id, Style = WireStyle.Transition, Start = a, End = b, Bow = bow, LeavesSideways = sideways,
+                Label = label, LabelAt = at, Source = pair.First().Source, Site = pair.First().Site
             });
         }
-        if (back > 0) view.Frames.Add(new GraphFrame { Title = "", Depth = -1, Bounds = new SKRect(0, floor, 1, floor + 60 + back * 44) });
+        if (deep > 0) view.Frames.Add(new GraphFrame { Title = "", Depth = -1, Bounds = new SKRect(0, floor, 1, floor + 34 + deep) });
         return view;
     }
 

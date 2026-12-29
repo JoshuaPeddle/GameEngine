@@ -78,13 +78,17 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
             var simple = scene.Events.Where(e => e.Kind == kind && Simple(e, options) != null).ToList();
             if (simple.Count < 3) continue;
             rest.RemoveAll(simple.Contains);
+            var shared = simple.Select(e => Simple(e, options)!.Condition).OfType<string>().GroupBy(c => c).Where(g => g.Count() * 2 > simple.Count).MaxBy(g => g.Count())?.Key;
             var node = new GraphNode
             {
-                Id = "table:" + kind, Style = NodeStyle.Table, Title = title, Subtitle = $"{simple.Count} that each do one thing",
+                Id = "table:" + kind, Style = NodeStyle.Table, Title = title,
+                Subtitle = shared == null ? $"{simple.Count} that each do one thing" : $"Unless a row says otherwise, only if {shared}",
                 Rows = simple.Select(e =>
                 {
-                    var step = Simple(e, options)!;
-                    return new GraphRow { Kind = Kind(step.Kind), Lead = e.Title, Text = step.Text, Source = e.Source, Site = step.Site, Target = step.Target };
+                    var (step, condition) = Simple(e, options)!;
+                    string words = shared == null ? condition == null ? "" : $", if {condition}"
+                        : condition == shared ? "" : condition == null ? " (always)" : $" (if {condition})";
+                    return new GraphRow { Kind = Kind(step.Kind), Lead = e.Title, Text = step.Text + words, Source = e.Source, Site = step.Site, Target = step.Target };
                 }).ToList()
             };
             GraphMetrics.Measure(node, 0, 0);
@@ -95,8 +99,15 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         return (tables, rest);
     }
 
-    private static ActionStep? Simple(LogicEvent item, ViewOptions options) =>
-        item.Body.Steps.Where(options.Shows).ToList() is [ActionStep only] ? only : null;
+    private sealed record OneThing(ActionStep Step, string? Condition);
+
+    private static OneThing? Simple(LogicEvent item, ViewOptions options) =>
+        item.Body.Steps.Where(options.Shows).ToList() switch
+        {
+            [ActionStep only] => new(only, null),
+            [DecisionStep { Branches: [var branch] }] when branch.Body.Steps.Where(options.Shows).ToList() is [ActionStep only] => new(only, branch.Condition),
+            _ => null
+        };
 
     private GraphView Build(string id, NodeStyle style, string title, string? note, LogicBlock body, SourceSpan source, string? method)
     {
@@ -124,19 +135,19 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         (string Id, SKPoint Exit)? previous = null;
         float right = x, bottom = y;
         var rows = new List<GraphRow>();
-        int index = 0;
+        int index = 0, firstRow = 0;
 
-        void Attach(GraphNode node)
+        void Attach(GraphNode node, float? spine = null)
         {
             first ??= node;
             if (previous is { } from)
-                view.Wires.Add(new GraphWire { From = from.Id, To = node.Id, Style = WireStyle.Next, Start = from.Exit, End = Entry(node) });
+                view.Wires.Add(new GraphWire { From = from.Id, To = node.Id, Style = WireStyle.Next, Start = from.Exit, End = spine is { } at ? new SKPoint(at, node.Bounds.Top) : Entry(node) });
         }
 
         void Flush()
         {
             if (rows.Count == 0) return;
-            var card = new GraphNode { Id = $"{path}/{index}", Style = NodeStyle.Card, Title = "", Rows = Merge(rows), Source = rows[0].Source, Site = rows[0].Site };
+            var card = new GraphNode { Id = $"{path}/{firstRow}", Style = NodeStyle.Card, Title = "", Rows = Merge(rows), Source = rows[0].Source, Site = rows[0].Site };
             rows = [];
             GraphMetrics.Measure(card, x, y);
             view.Nodes.Add(card);
@@ -152,6 +163,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
             index++;
             if (!options.Shows(step)) continue;
             string id = $"{path}/{index}";
+            if (rows.Count == 0) firstRow = index;
             switch (step)
             {
                 case ActionStep { Target: { } target } call when scene.Methods.TryGetValue(target, out var method) && IsOpen(id, depth) && !inside.Contains(target) && options.Any(method.Body):
@@ -159,17 +171,18 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
                     Flush();
                     var header = Header(id, NodeStyle.Method, call.Text, method.Owner.Length > 0 ? "in " + method.Owner : null, method.Body, call.Source, target, expanded: true);
                     GraphMetrics.Measure(header, x + FramePadding, y + FramePadding);
+                    float spine = x + GraphMetrics.SpineInset;
                     var frame = new GraphFrame { Title = method.Title, Depth = depth };
                     view.Frames.Add(frame);
                     view.Nodes.Add(header);
-                    Attach(header);
+                    Attach(header, spine);
                     inside.Push(target);
                     var body = Block(method.Body, x + FramePadding, header.Bounds.Bottom + DownGap, id, depth + 1);
                     inside.Pop();
                     if (body != null) Down(header, body.First);
                     var area = new SKRect(x, y, Math.Max(header.Bounds.Right, body?.Right ?? 0) + FramePadding, (body?.Bottom ?? header.Bounds.Bottom) + FramePadding);
                     frame.Bounds = area;
-                    previous = (header.Id, new SKPoint(x + GraphMetrics.SpineInset + FramePadding, area.Bottom));
+                    previous = (header.Id, new SKPoint(spine, area.Bottom));
                     right = Math.Max(right, area.Right);
                     bottom = area.Bottom;
                     y = bottom + DownGap;
@@ -195,7 +208,6 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
                     break;
             }
         }
-        index++;
         Flush();
         return first == null ? null : new Placed(first, right, bottom);
 
@@ -246,6 +258,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         StepKind.Spawn => RowKind.Spawn,
         StepKind.Remove => RowKind.Remove,
         StepKind.Sound => RowKind.Sound,
+        StepKind.Say => RowKind.Say,
         StepKind.Scene => RowKind.Scene,
         StepKind.Visual => RowKind.Look,
         StepKind.Call => RowKind.Call,

@@ -269,10 +269,12 @@ public sealed class SceneLogicExtractor
                 Block(current.Statement, scope), Span(current), Site(current.Statement)));
             if (current.Else?.Statement is IfStatementSyntax next) { current = next; continue; }
             if (current.Else != null)
-                branches.Add(new LogicBranch("otherwise", true, Block(current.Else.Statement, scope), Span(current.Else), Site(current.Else.Statement)));
+                branches.Add(new LogicBranch("otherwise", true, Block(current.Else.Statement, scope), Span(current.Else), Site(current.Else.Statement),
+                    branches.Count == 1 ? Conjunction(condition, scope, negated: true) : null));
             break;
         }
-        steps.Add(new DecisionStep(null, branches, Span(choice), Site(choice)));
+        bool leaves = branches.Count == 1 && branches[0].Body.Steps.LastOrDefault() is StopStep;
+        steps.Add(new DecisionStep(null, branches, Span(choice), Site(choice), leaves ? Conjunction(condition, scope, negated: true) : null));
     }
 
     private static bool IsBareExit(StatementSyntax statement) => statement switch
@@ -288,8 +290,8 @@ public sealed class SceneLogicExtractor
     {
         bool either = CodeModel.Strip(condition).IsKind(SyntaxKind.LogicalOrExpression);
         var kept = ExpressionText.Flatten(condition, either ? SyntaxKind.LogicalOrExpression : SyntaxKind.LogicalAndExpression)
-            .Where(term => !IsSafetyCheck(term) && !IsHandlerFlag(term, scope)).ToList();
-        if (kept.Count == 0) return null;
+            .Where(term => !IsSafetyCheck(term) && !IsHandlerFlag(term, scope) && text.Known(term, scope) != true).ToList();
+        if (kept.Count == 0 || text.Known(condition, scope) == true) return null;
         return either ? kept.Count == ExpressionText.Flatten(condition, SyntaxKind.LogicalOrExpression).Count() ? [condition] : [Or(kept)] : kept;
 
         static ExpressionSyntax Or(List<ExpressionSyntax> terms) => terms[0].Parent is BinaryExpressionSyntax && terms.Count > 1
@@ -381,7 +383,7 @@ public sealed class SceneLogicExtractor
             case AssignmentExpressionSyntax assignment: Assign(assignment, node, scope, steps); break;
             case PostfixUnaryExpressionSyntax or PrefixUnaryExpressionSyntax when Operand(expression) is { } operand:
                 if (IsLocal(operand)) Setup(node, steps);
-                else Add(StepKind.State, $"{text.Describe(operand, scope)} {(expression.ToString().Contains("++", StringComparison.Ordinal) ? "+1" : "-1")}", node, steps);
+                else Add(StepKind.State, $"{text.Describe(operand, scope)} {(expression.ToString().Contains("++", StringComparison.Ordinal) ? "+1" : "-1")}", node, steps, subject: text.Describe(operand, scope));
                 break;
             case InvocationExpressionSyntax call: Invoke(call, node, scope, steps); break;
             case ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax call }: Invoke(call, node, scope, steps); break;
@@ -396,8 +398,8 @@ public sealed class SceneLogicExtractor
         };
     }
 
-    private void Add(StepKind kind, string words, SyntaxNode node, List<LogicStep> steps, string? target = null) =>
-        steps.Add(new ActionStep(kind, Words.Sentence(Words.Clip(words, 96)), Span(node), Site(node), target));
+    private void Add(StepKind kind, string words, SyntaxNode node, List<LogicStep> steps, string? target = null, string? subject = null) =>
+        steps.Add(new ActionStep(kind, Words.Sentence(Words.Clip(words, 96)), Span(node), Site(node), target, subject));
 
     private bool IsLocal(ExpressionSyntax target)
     {
@@ -417,6 +419,7 @@ public sealed class SceneLogicExtractor
         { Handler(a.Right, scope, TriggerKind.Signal, "When " + Words.Lower(name), null, null, a); Setup(node, steps); return; }
 
         int before = steps.Count;
+        Calls(a.Left, node, scope, steps, separateSite: true);
         if (CodeModel.Strip(a.Right) is InvocationExpressionSyntax call && Spawn(call, scope) is { } spawned)
         {
             AddSpawn(spawned, node, code.Symbol(a.Left), steps);
@@ -442,13 +445,20 @@ public sealed class SceneLogicExtractor
         var kind = KindOf(symbol, a.Left);
         if (kind == StepKind.State && !IsGameValue(code.Type(a.Left)) && !(code.IsOwn(code.Type(a.Left)) && code.Symbol(CodeModel.Strip(value)) is not IParameterSymbol { ContainingSymbol.Name: "Initialize" }))
         { Setup(node, steps); return; }
-        Add(kind, AssignText(a, kind, subject, symbol, value, scope), node, steps);
+        if (kind == StepKind.State && IsMessage(a, value)) Add(StepKind.Say, text.Describe(value, scope), node, steps);
+        else Add(kind, AssignText(a, kind, subject, symbol, value, scope), node, steps, subject: subject);
     }
+
+    // Text with a space in it, given to a string member, is written for the player to read.
+    private bool IsMessage(AssignmentExpressionSyntax a, ExpressionSyntax value) =>
+        a.IsKind(SyntaxKind.SimpleAssignmentExpression) && code.Type(a.Left)?.SpecialType == SpecialType.System_String
+        && value.DescendantNodesAndSelf().Any(n => n is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } s && s.Token.ValueText.Contains(' ')
+            || n is InterpolatedStringTextSyntax t && t.TextToken.ValueText.Contains(' '));
 
     private string AssignText(AssignmentExpressionSyntax a, StepKind kind, string subject, ISymbol? symbol, ExpressionSyntax value, Binding scope)
     {
         if (!a.IsKind(SyntaxKind.SimpleAssignmentExpression))
-            return $"{subject} {a.OperatorToken.Text[..^1].Replace('*', '×')} {text.Describe(value, scope)}".Replace("+ -", "- ");
+            return Change(subject, a.OperatorToken.Text[..^1], text.Describe(value, scope), CodeModel.Strip(value) is LiteralExpressionSyntax, kind == StepKind.Motion && symbol?.Name == "Position");
         if (symbol?.Name == "ShouldDraw") return code.Constant(value) switch
         {
             true => "Show " + Owner(),
@@ -470,11 +480,23 @@ public sealed class SceneLogicExtractor
                     return $"Keep {subject} {(atMost ? "at most" : "at least")} {text.Describe(limit.Expression, scope)}";
             }
         }
-        if (code.Type(a.Left)?.TypeKind == TypeKind.Enum) return $"{subject} becomes {text.Describe(value, scope)}";
-        return $"{subject} = {text.Describe(value, scope)}";
+        if (code.Type(a.Left)?.TypeKind == TypeKind.Enum) return $"{subject} becomes {Given(text.Describe(value, scope))}";
+        return $"{subject} = {Given(text.Describe(value, scope))}";
+
+        string Given(string words) => words == subject ? "the one it is given" : words;
 
         string Owner() => a.Left is MemberAccessExpressionSyntax m ? text.Describe(m.Expression, scope) : subject;
     }
+
+    private static string Change(string subject, string sign, string amount, bool plain, bool moves) => sign switch
+    {
+        "+" when moves && subject.EndsWith(" position", StringComparison.Ordinal) => $"Move {subject[..^" position".Length]} by {amount}",
+        "+" or "-" when plain => $"{subject} {sign}{amount}",
+        "+" => $"Add {amount} to {subject}",
+        "-" => $"Take {amount} from {subject}",
+        "*" => $"{subject} × {amount}",
+        _ => $"{subject} {sign} {amount}"
+    };
 
     private static StepKind KindOf(ISymbol? symbol, ExpressionSyntax target)
     {
@@ -528,7 +550,8 @@ public sealed class SceneLogicExtractor
         }
         Setup(node, steps);
 
-        string Argument() => call.ArgumentList.Arguments.Count == 0 ? "an item" : Words.Clip(text.Describe(call.ArgumentList.Arguments[^1].Expression, scope), 40);
+        string Argument() => call.ArgumentList.Arguments.Count == 0 ? "an item"
+            : CodeModel.Strip(call.ArgumentList.Arguments[^1].Expression) is InvocationExpressionSyntax made && Spawn(made, scope) is { } spawnedHere ? spawnedHere.Tag : Words.Clip(text.Describe(call.ArgumentList.Arguments[^1].Expression, scope), 40);
     }
 
     private void AddComponent(InvocationExpressionSyntax call, IMethodSymbol method, SyntaxNode node, Binding scope, List<LogicStep> steps)
@@ -557,7 +580,7 @@ public sealed class SceneLogicExtractor
         var (argument, _) = code.Resolve(target, scope);
         if (argument.Expression is LambdaExpressionSyntax lambda)
         {
-            steps.AddRange(Block(lambda.Body, argument.Scope).Steps);
+            steps.AddRange(Block(lambda.Body, argument.Scope with { Names = argument.Scope.Names.SetItems(scope.Names) }).Steps);
             return;
         }
         if (code.Symbol(argument.Expression) is IMethodSymbol method && code.IsOwn(method)) { CallMethod(null, method, node, scope, steps); return; }
@@ -585,12 +608,14 @@ public sealed class SceneLogicExtractor
     {
         string name = Words.Title(method.Name);
         if (call == null) return name;
-        var shown = Binding.Match(method, call.ArgumentList)
+        var given = Binding.Match(method, call.ArgumentList)
             .Where(a => !IsPlumbing(a.Parameter.Type) && a.Parameter.Type.TypeKind != TypeKind.Delegate
                 && !(a.Expression is IdentifierNameSyntax id && id.Identifier.Text is "dt" or "deltaSeconds" or "delta"))
             .Select(a => a.Expression.IsKind(SyntaxKind.TrueLiteralExpression) ? Words.Lower(a.Parameter.Name)
                 : a.Expression.IsKind(SyntaxKind.FalseLiteralExpression) ? "" : text.Describe(a.Expression, scope))
-            .Where(t => t.Length is > 0 and <= 30).Take(3).ToList();
+            .Where(t => t.Length > 0).ToList();
+        var shown = given.Where(t => t.Length <= 30).Take(3).ToList();
+        if (shown.Count < given.Count) shown.Add("…");
         return shown.Count == 0 ? name : $"{name} ({string.Join(", ", shown)})";
     }
 
@@ -671,7 +696,7 @@ public sealed class SceneLogicExtractor
             else if (other.Type.SpecialType == SpecialType.System_String) tag ??= TagText(value, scope);
         }
         bool button = method.Name.Contains("Button", StringComparison.OrdinalIgnoreCase);
-        if (caption is null or "\"\"") caption = tag ?? Words.Lower(parameter.Name);
+        if (caption is null or "\"\"" || tag != null && (caption.Contains(" if ", StringComparison.Ordinal) || !caption.StartsWith('"'))) caption = tag == null ? Words.Lower(parameter.Name) : Words.Title(tag);
         Handler(callback, scope, button ? TriggerKind.Button : TriggerKind.Signal, Words.Clip(caption.Trim('"'), 48), null, note, call);
     }
 
@@ -694,10 +719,20 @@ public sealed class SceneLogicExtractor
         {
             var (kind, _) = code.Resolve(arguments[0].Expression, scope);
             string what = text.Describe(kind.Expression, kind.Scope).ToLowerInvariant();
-            Handler(callback, scope, TriggerKind.Pointer, "Pointer " + (what switch { "press" => "pressed", "move" => "moved", "release" => "released", _ => what }), null, null, call);
+            Handler(callback, method.Name == "MapPointerActionToComponent" ? NameComponent(callback, arguments[1].Expression, scope) : scope,
+                TriggerKind.Pointer, "Pointer " + (what switch { "press" => "pressed", "move" => "moved", "release" => "released", _ => what }), null, null, call);
         }
         else if (method.Name is "BindAction" or "MapActionToComponent")
-            Handler(callback, scope, TriggerKind.Key, "", ActionName(arguments[0].Expression, scope), null, call);
+            Handler(callback, method.Name == "MapActionToComponent" ? NameComponent(callback, arguments[1].Expression, scope) : scope,
+                TriggerKind.Key, "", ActionName(arguments[0].Expression, scope), null, call);
+    }
+
+    // `(c, held) => c.Up = held` is about the entity it was mapped to, not about "c".
+    private Binding NameComponent(ExpressionSyntax callback, ExpressionSyntax entity, Binding scope)
+    {
+        var (argument, _) = code.Resolve(callback, scope);
+        var first = (argument.Expression as ParenthesizedLambdaExpressionSyntax)?.ParameterList.Parameters.FirstOrDefault();
+        return first != null && code.Declared(first) is { } parameter ? scope.Name(parameter, text.Describe(entity, scope)) : scope;
     }
 
     private string ActionName(ExpressionSyntax value, Binding scope)
@@ -710,7 +745,7 @@ public sealed class SceneLogicExtractor
     {
         var (argument, symbol) = code.Resolve(callback, scope);
         LogicBlock body;
-        Binding inner = argument.Scope;
+        Binding inner = argument.Scope with { Names = argument.Scope.Names.SetItems(scope.Names) };
         SyntaxNode source = argument.Expression;
         bool held = false;
         if (argument.Expression is LambdaExpressionSyntax lambda)

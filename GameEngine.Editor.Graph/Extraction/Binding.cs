@@ -64,7 +64,8 @@ internal sealed class CodeModel(Compilation compilation)
     public ISymbol? Declared(SyntaxNode node) => For(node).GetDeclaredSymbol(node);
     public ITypeSymbol? Type(ExpressionSyntax node) => For(node).GetTypeInfo(node).Type;
     public ITypeSymbol? ConvertedType(ExpressionSyntax node) => For(node).GetTypeInfo(node).ConvertedType;
-    public object? Constant(ExpressionSyntax node) => For(node).GetConstantValue(node) is { HasValue: true } c ? c.Value : null;
+    public object? Constant(ExpressionSyntax node) => For(node).GetConstantValue(node) is { HasValue: true } c ? c.Value
+        : Symbol(node) is IFieldSymbol { HasConstantValue: true } field ? field.ConstantValue : null;
 
     public bool IsOwn(ISymbol? symbol) =>
         SymbolEqualityComparer.Default.Equals(symbol?.ContainingAssembly, Compilation.Assembly);

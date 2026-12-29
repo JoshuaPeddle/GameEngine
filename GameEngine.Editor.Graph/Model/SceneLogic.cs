@@ -1,6 +1,6 @@
 namespace GameEngine.Editor.Graph.Model;
 
-public enum StepKind { State, Motion, Timer, Spawn, Remove, Sound, Scene, Visual, Call, Setup }
+public enum StepKind { State, Motion, Timer, Spawn, Remove, Sound, Say, Scene, Visual, Call, Setup }
 
 public enum TriggerKind { Start, Key, Pointer, Button, Signal, Frame, Collision }
 
@@ -39,10 +39,12 @@ public sealed record ActionStep(StepKind Kind, string Text, SourceSpan Source, i
 
 public sealed record GuardStep(string Condition, SourceSpan Source, int Site) : LogicStep(Source, Site);
 
-public sealed record LogicBranch(string Condition, bool IsOtherwise, LogicBlock Body, SourceSpan Source, int Site);
+// `Meaning` spells out what an "otherwise" stands for, for places that show it on its own.
+public sealed record LogicBranch(string Condition, bool IsOtherwise, LogicBlock Body, SourceSpan Source, int Site, string? Meaning = null);
 
-public sealed record DecisionStep(string? Question, IReadOnlyList<LogicBranch> Branches, SourceSpan Source, int Site)
-    : LogicStep(Source, Site);
+// `Rest` is what must hold for the code after it to run, when its only branch leaves.
+public sealed record DecisionStep(string? Question, IReadOnlyList<LogicBranch> Branches, SourceSpan Source, int Site,
+    string? Rest = null) : LogicStep(Source, Site);
 
 public sealed record LoopStep(string Text, LogicBlock Body, bool IsCollision, SourceSpan Source, int Site)
     : LogicStep(Source, Site);

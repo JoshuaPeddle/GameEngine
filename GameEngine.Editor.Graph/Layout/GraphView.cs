@@ -5,7 +5,7 @@ namespace GameEngine.Editor.Graph.Layout;
 
 public enum NodeStyle { Event, Table, Card, Decision, Loop, Method, State, Note }
 
-public enum RowKind { Set, Move, Timer, Spawn, Remove, Sound, Scene, Look, Call, Code, OnlyIf, If, Stop, More }
+public enum RowKind { Set, Move, Timer, Spawn, Remove, Sound, Say, Scene, Look, Call, Code, OnlyIf, If, Stop, More }
 
 public enum WireStyle { Next, Branch, Call, Transition }
 
@@ -17,6 +17,9 @@ public sealed class GraphRow
     public SourceSpan? Source { get; init; }
     public int Site { get; init; } = -1;
     public string? Target { get; init; }
+
+    // Still under the condition named by an earlier row.
+    public bool Continues { get; init; }
 
     internal IReadOnlyList<string> LeadLines { get; set; } = [];
     internal IReadOnlyList<string> Lines { get; set; } = [];
@@ -55,6 +58,7 @@ public sealed class GraphWire
     public IReadOnlyList<string> Label { get; init; } = [];
     public SKPoint LabelAt { get; internal set; }
     public float Bow { get; init; }
+    public bool LeavesSideways { get; init; }
     public int Site { get; init; } = -1;
     public SourceSpan? Source { get; init; }
 

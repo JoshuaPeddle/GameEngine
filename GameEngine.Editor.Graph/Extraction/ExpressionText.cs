@@ -40,6 +40,10 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
                 return text;
             case IsPatternExpressionSyntax pattern:
                 return Describe(pattern.Expression, scope) + " " + Pattern(pattern.Pattern, scope, negated);
+            case ConditionalExpressionSyntax choice when Known(choice.Condition, scope) is { } decided:
+                return Condition(decided ? choice.WhenTrue : choice.WhenFalse, scope, negated);
+            case ConditionalExpressionSyntax choice:
+                return $"{Condition(choice.WhenTrue, scope, negated)} (if {Condition(choice.Condition, scope)}), otherwise {Condition(choice.WhenFalse, scope, negated)}";
             case IdentifierNameSyntax or MemberAccessExpressionSyntax or InvocationExpressionSyntax:
                 return Truth(e, scope, negated);
             default:
@@ -47,11 +51,34 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         }
     }
 
+    // A helper's condition is sometimes already decided by what this caller passed in.
+    public bool? Known(ExpressionSyntax e, Binding scope)
+    {
+        e = CodeModel.Strip(e);
+        switch (e)
+        {
+            case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } not: return !Known(not.Operand, scope);
+            case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.LogicalOrExpression):
+                return Known(b.Left, scope) is var x && Known(b.Right, scope) is var y && (x == true || y == true) ? true : x == false && y == false ? false : null;
+            case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.LogicalAndExpression):
+                return Known(b.Left, scope) is var first && Known(b.Right, scope) is var second && (first == false || second == false) ? false : first == true && second == true ? true : null;
+            case BinaryExpressionSyntax b when (b.IsKind(SyntaxKind.EqualsExpression) || b.IsKind(SyntaxKind.IsExpression)) && Passed(b.Left, scope) is { } value && code.Constant(b.Right) is { } wanted:
+                return value.Equals(wanted);
+            case IsPatternExpressionSyntax p when Passed(p.Expression, scope) is { } value && Alternatives(p.Pattern).All(a => a is ConstantPatternSyntax):
+                return Alternatives(p.Pattern).Any(a => value.Equals(code.Constant(((ConstantPatternSyntax)a).Expression)));
+            case IdentifierNameSyntax: return Passed(e, scope) as bool?;
+            default: return null;
+        }
+    }
+
+    private object? Passed(ExpressionSyntax e, Binding scope) =>
+        code.Symbol(e) is IParameterSymbol && code.Resolve(e, scope) is var (argument, _) && argument.Expression != e ? code.Constant(argument.Expression) : null;
+
     private string Join(BinaryExpressionSyntax binary, Binding scope, bool negated)
     {
         if (!negated && Collision(binary, scope) is { } hit) return hit;
         bool and = binary.IsKind(SyntaxKind.LogicalAndExpression);
-        var terms = Flatten(binary, binary.Kind()).ToList();
+        var terms = Flatten(binary, binary.Kind()).Where(t => Known(t, scope) == null).ToList();
         if (!and && SameSubject(terms, scope, negated) is { } merged) return merged;
         bool joinedByAnd = and != negated;
         var texts = terms.Select(term =>
@@ -85,6 +112,12 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
     private string? Comparison(BinaryExpressionSyntax b, Binding scope, bool negated)
     {
         var kind = b.Kind();
+        // `x is Stage.Won` parses as a type test, but asks the same question as `==`.
+        if (kind == SyntaxKind.IsExpression)
+        {
+            if (code.Constant(b.Right) == null) return $"{Describe(b.Left, scope)} is {(negated ? "not " : "")}a {Words.ComponentName(b.Right.ToString())}";
+            kind = SyntaxKind.EqualsExpression;
+        }
         if (negated)
             kind = kind switch
             {
@@ -137,6 +170,9 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         var symbol = code.Symbol(e);
         if (symbol is ILocalSymbol local && Initializer(local) is { } value && LooksLikeCollisionTest(value) && !negated
             && Collision(value, scope) is { } hit) return hit;
+        if (symbol is ILocalSymbol { Type.SpecialType: SpecialType.System_Boolean } named && Initializer(named) is { } meaning
+            && CodeModel.Strip(meaning) is BinaryExpressionSyntax && Condition(meaning, scope) is { Length: < 60 } because)
+            return $"{(negated ? "not " : "")}{Describe(e, scope)} ({because})";
         if (e is MemberAccessExpressionSyntax { Name.Identifier.Text: "Active" } active && CodeModel.Is(code.Type(active.Expression), "Entity"))
             return Describe(active.Expression, scope) + (negated ? " is already gone" : " is still active");
         if (e is InvocationExpressionSyntax call && symbol is IMethodSymbol method)
@@ -146,7 +182,8 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
             if (method.Name is "StartsWith" && call.ArgumentList.Arguments.Count > 0 && Receiver(call) is { } text)
                 return $"{Describe(text, scope)} {(negated ? "does not start" : "starts")} with {Describe(call.ArgumentList.Arguments[0].Expression, scope)}";
         }
-        return (negated ? "not " : "") + Describe(e, scope);
+        string claim = Describe(e, scope);
+        return negated ? Words.Not(claim) : claim.StartsWith("is ", StringComparison.Ordinal) ? claim[3..] : claim;
     }
 
     private static ExpressionSyntax? Receiver(InvocationExpressionSyntax call) => call.Expression switch
@@ -251,6 +288,11 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
             case PrefixUnaryExpressionSyntax prefix:
                 return prefix.OperatorToken.Text is "++" or "--" ? Describe(prefix.Operand, scope) : prefix.OperatorToken.Text + Describe(prefix.Operand, scope);
             case PostfixUnaryExpressionSyntax postfix: return Describe(postfix.Operand, scope);
+            case ArrayCreationExpressionSyntax { Initializer: { } listed }: return $"{listed.Expressions.Count} listed values";
+            case ImplicitArrayCreationExpressionSyntax { Initializer: var listed }: return $"{listed.Expressions.Count} listed values";
+            case CollectionExpressionSyntax listed: return $"{listed.Elements.Count} listed values";
+            case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } joined when code.Type(joined)?.SpecialType == SpecialType.System_String:
+                return Template(joined, scope);
             case BinaryExpressionSyntax binary:
                 return binary.Kind() switch
                 {
@@ -263,7 +305,7 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
                     _ => Condition(e, scope)
                 };
                 string Math(string symbol) => Operand(binary.Left) + symbol + Operand(binary.Right);
-                string Operand(ExpressionSyntax side) => side is ParenthesizedExpressionSyntax && CodeModel.Strip(side) is BinaryExpressionSyntax
+                string Operand(ExpressionSyntax side) => side is ParenthesizedExpressionSyntax && CodeModel.Strip(side) is BinaryExpressionSyntax or ConditionalExpressionSyntax
                     ? $"({Describe(side, scope)})" : Describe(side, scope);
             case ConditionalExpressionSyntax choice:
                 return $"{Describe(choice.WhenTrue, scope)} if {Condition(choice.Condition, scope)}, otherwise {Describe(choice.WhenFalse, scope)}";
@@ -283,6 +325,14 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         }
     }
 
+    // "Amount: " + quantity reads as one piece of text with a hole in it.
+    private string Template(ExpressionSyntax e, Binding scope) => "\"" + string.Concat(Flatten(e, SyntaxKind.AddExpression).Select(part => part switch
+    {
+        LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } s => s.Token.ValueText.ReplaceLineEndings(" "),
+        InterpolatedStringExpressionSyntax => Describe(part, scope).Trim('"'),
+        _ => "{" + Words.Clip(Describe(part, scope), 24) + "}"
+    })) + "\"";
+
     private string Name(ExpressionSyntax e, Binding scope)
     {
         var symbol = code.Symbol(e);
@@ -298,6 +348,13 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         if (symbol is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum }) return Words.Split(symbol.Name);
         if (symbol is INamedTypeSymbol) return Words.ComponentName(symbol.Name);
         if (symbol is ILocalSymbol local && EntityBehind(local, scope) is { } entity) return entity;
+        var type = (symbol as ILocalSymbol)?.Type ?? (symbol as IParameterSymbol)?.Type;
+        if (CodeModel.Is(type, "Component"))
+        {
+            if (symbol.Name.Equals(type!.Name, StringComparison.OrdinalIgnoreCase)) return Words.ComponentName(type.Name);
+            if (type.Name.Length > 1 && symbol.Name.Length > type.Name.Length && symbol.Name.EndsWith(type.Name[1..], StringComparison.Ordinal))
+                return Words.Lower(symbol.Name[..^(type.Name.Length - 1)]);
+        }
         return Words.Lower(symbol.Name);
     }
 
@@ -341,14 +398,25 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
         var symbol = code.Symbol(member);
         if (symbol is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum }) return Words.Split(symbol.Name);
         if (symbol is { IsStatic: true } || member.Expression is ThisExpressionSyntax or BaseExpressionSyntax) return Words.Lower(member.Name.Identifier.Text);
+        if (IsRulebook(member.Expression)) return Words.Lower(member.Name.Identifier.Text);
         string owner = Describe(member.Expression, scope);
         return member.Name.Identifier.Text switch
         {
             "Value" or "HasValue" => owner,
-            "Count" or "Length" when CodeModel.Is(symbol?.ContainingType, "Vec2") == false => "number of " + owner,
+            "Count" or "Length" when !code.IsOwn(symbol) && !CodeModel.Is(symbol?.ContainingType, "Vec2") => "number of " + owner,
             "X" or "Y" => owner + " " + member.Name.Identifier.Text,
             var name => owner + " " + Words.Lower(name)
         };
+    }
+
+    // A scene often keeps its rules in one object ("World" of type EmberbrookWorld, "board" of
+    // type TetrisBoard). Its members are the game's own state, so the holder's name adds nothing.
+    private bool IsRulebook(ExpressionSyntax e)
+    {
+        var symbol = code.Symbol(e);
+        var type = symbol switch { IFieldSymbol { IsStatic: false } f => f.Type, IPropertySymbol { IsStatic: false } p => p.Type, _ => null };
+        return type is { TypeKind: TypeKind.Class } && code.IsOwn(type) && !CodeModel.Is(type, "Component") && e is IdentifierNameSyntax
+            && type.Name.Length > symbol!.Name.Length && type.Name.EndsWith(symbol.Name.Trim('_'), StringComparison.OrdinalIgnoreCase);
     }
 
     private string Conditional(ConditionalAccessExpressionSyntax e, Binding scope)
@@ -381,8 +449,9 @@ internal sealed class ExpressionText(CodeModel code, TimerIndex timers)
                 _ => $"{Words.Lower(name)}({string.Join(", ", arguments.Select(a => Describe(a, scope)))})"
             };
         var receiver = Receiver(call);
-        string on = receiver == null || method is { IsStatic: true, IsExtensionMethod: false } ? "" : Describe(receiver, scope);
-        switch (name)
+        string on = receiver == null || method is { IsStatic: true, IsExtensionMethod: false } || IsRulebook(receiver) ? ""
+            : receiver is ParenthesizedExpressionSyntax && CodeModel.Strip(receiver) is BinaryExpressionSyntax ? $"({Describe(receiver, scope)})" : Describe(receiver, scope);
+        switch (code.IsOwn(method) && name is not ("DistanceTo" or "Distance") ? "" : name)
         {
             case "DistanceTo" or "Distance" when arguments.Count == 1: return $"distance from {on} to {First()}";
             case "Normalize": return "direction of " + on;

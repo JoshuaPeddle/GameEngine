@@ -34,6 +34,22 @@ internal static class Words
     public static string ComponentName(string typeName) =>
         Lower(typeName.Length > 1 && typeName[0] == 'C' && char.IsUpper(typeName[1]) ? typeName[1..] : typeName);
 
+    public static string Not(string claim)
+    {
+        foreach (var (found, replaced) in new[] { ("is ", "not "), ("has ", "has no "), ("can ", "cannot ") })
+            if (claim.StartsWith(found, StringComparison.Ordinal)) return replaced + claim[found.Length..];
+        foreach (var (found, replaced) in new[] { (" is ", " is not "), (" has ", " has no "), (" can ", " cannot ") })
+            if (claim.IndexOf(found, StringComparison.Ordinal) is > 0 and var at) return claim[..at] + replaced + claim[(at + found.Length)..];
+        return "not " + claim;
+    }
+
+    // Joins conditions with "and", bracketing any that hold an "or" and saying each only once.
+    public static string All(IEnumerable<string> conditions)
+    {
+        var parts = conditions.SelectMany(c => c.Contains(" or ", StringComparison.Ordinal) || c.Contains('(') ? [c] : c.Split(" and ")).Distinct().ToList();
+        return string.Join(" and ", parts.Select(p => parts.Count > 1 && p.Contains(" or ", StringComparison.Ordinal) && !p.StartsWith('(') ? $"({p})" : p));
+    }
+
     public static string List(IReadOnlyList<string> items, string last = "or") => items.Count switch
     {
         0 => "",

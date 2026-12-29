@@ -64,7 +64,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                         break;
                     case PostfixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p when Held(p.Operand) is { } target: Values(target).Add(null); break;
                     case PrefixUnaryExpressionSyntax { OperatorToken.Text: "++" or "--" } p when Held(p.Operand) is { } target: Values(target).Add(null); break;
-                    case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.EqualsExpression) || b.IsKind(SyntaxKind.NotEqualsExpression) || b.IsKind(SyntaxKind.LessThanExpression) || b.IsKind(SyntaxKind.GreaterThanOrEqualExpression):
+                    case BinaryExpressionSyntax b when b.IsKind(SyntaxKind.EqualsExpression) || b.IsKind(SyntaxKind.IsExpression) || b.IsKind(SyntaxKind.NotEqualsExpression) || b.IsKind(SyntaxKind.LessThanExpression) || b.IsKind(SyntaxKind.GreaterThanOrEqualExpression):
                         if (Held(b.Left) is { } left && code.Constant(b.Right) != null) compared.Add(left);
                         break;
                     case IsPatternExpressionSyntax p when Held(p.Expression) is { } matched: compared.Add(matched); break;
@@ -270,7 +270,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     {
         e = CodeModel.Strip(e);
         if (e is PrefixUnaryExpressionSyntax not) e = CodeModel.Strip(not.Operand);
-        return code.Symbol(e) is { } symbol && scope.Names.ContainsKey(symbol)
+        return text.Known(e, scope) != null || code.Symbol(e) is { } symbol && scope.Names.ContainsKey(symbol)
             || e is BinaryExpressionSyntax b && ExpressionText.IsNull(b.Right)
             || e is MemberAccessExpressionSyntax { Name.Identifier.Text: "Active" };
     }
@@ -304,6 +304,8 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     private int Assign(ExpressionSyntax value, SyntaxNode node, int states, Binding scope)
     {
         value = CodeModel.Strip(value);
+        if (value is ConditionalExpressionSyntax decided && text.Known(decided.Condition, scope) is { } known)
+            return Assign(known ? decided.WhenTrue : decided.WhenFalse, node, states, scope);
         if (value is ConditionalExpressionSyntax choice)
         {
             int mark = passed.Count;
@@ -328,7 +330,9 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     private string? Label()
     {
         var last = passed.Distinct().TakeLast(2).ToList();
-        return last.Count == 0 ? null : string.Join(" and ", last);
+        if (last.Count == 0) return null;
+        string both = Words.All(last);
+        return both.Length <= 90 ? both : last[^1];
     }
 
     private void Record(int from, int to, bool anywhere, string? condition, SyntaxNode node)
@@ -364,6 +368,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     private (int Yes, int No) Split(ExpressionSyntax condition, int states, Binding scope)
     {
         condition = CodeModel.Strip(condition);
+        if (text.Known(condition, scope) is { } known) return known ? (states, 0) : (0, states);
         switch (condition)
         {
             case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } not:
@@ -382,7 +387,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                 return (yes | second, neither);
             }
             case BinaryExpressionSyntax test when IsVariable(test.Left) && code.Constant(code.Resolve(test.Right, scope).Argument.Expression) is { } value:
-                return Partition(states, state => Holds(test.Kind(), state, value));
+                return Partition(states, state => Holds(test.IsKind(SyntaxKind.IsExpression) ? SyntaxKind.EqualsExpression : test.Kind(), state, value));
             case IsPatternExpressionSyntax pattern when IsVariable(pattern.Expression) && Constants(pattern.Pattern) is { } any:
                 return Partition(states, any.Contains);
             default: return (states, states);
