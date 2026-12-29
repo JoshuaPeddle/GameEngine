@@ -15,7 +15,7 @@ public sealed class BuildingCheck : IWorldCheck
         var known = package.Features.Where(f => f.Polygon is not null && c.Area.Contains(f.Centre)).ToArray();
         var partial = Partial(c, package, known, maps, surfaces);
         var results = known.AsParallel().AsOrdered().SelectMany(f => Measure(c, package, f, maps, surfaces, partial)).ToList();
-        results.AddRange(Missing(c, package, maps, surfaces));
+        results.AddRange(Missing(c, package, maps, surfaces, partial));
         results.AddRange(Invented(c, package));
         return results;
     }
@@ -42,7 +42,7 @@ public sealed class BuildingCheck : IWorldCheck
     private static Subject SubjectOf(CheckContext c, Feature f, string kind, string id, double height) => c.Place(new Subject
     {
         Theme = "buildings", Kind = kind, Id = id, Name = f.Text("name"), Position = f.Centre, Extent = Math.Sqrt(Math.Sqrt(f.Polygon!.Area) * Math.Max(2, height))
-    });
+    }, tall: height > 12);
 
     private static IEnumerable<Measurement> Measure(CheckContext c, Layer package, Feature f, Layer[] maps, Layer[] surfaces, HashSet<Layer> partial)
     {
@@ -70,7 +70,7 @@ public sealed class BuildingCheck : IWorldCheck
             var shift = c.Shift(layer);
             if (!layer.Covers(f.Centre + shift)) continue;
             var (kindOfMatch, twins) = Match(package, f, layer, shift);
-            if (twins.Length > 0 || layer.Complete(shape.Area) && !partial.Contains(layer)) presence.Add(Tag(c.Read(layer, "presence", twins.Length > 0 ? 1 : 0, 0.2), layer));
+            if (!partial.Contains(layer) && (twins.Length > 0 || layer.Complete(shape.Area))) presence.Add(Tag(c.Read(layer, "presence", twins.Length > 0 ? 1 : 0, 0.2), layer));
             if (twins.Length == 0) continue;
             if (Group(twins[0].Text("kind")) is { Length: > 0 } other) kind.Add(Tag(c.Read(layer, "class", 0, 0.1, text: other, feature: twins[0]), layer));
             if (kindOfMatch == Pairing.Several) continue;
@@ -200,12 +200,12 @@ public sealed class BuildingCheck : IWorldCheck
         _ => "other"
     };
 
-    private static List<Measurement> Missing(CheckContext c, Layer package, Layer[] maps, Layer[] surfaces)
+    private static List<Measurement> Missing(CheckContext c, Layer package, Layer[] maps, Layer[] surfaces, HashSet<Layer> partial)
     {
         var results = new List<(Polygon Shape, Measurement M)>();
         void Report(Layer layer, Polygon shape, double height, Reading reading, Feature f)
         {
-            if (results.FirstOrDefault(r => (r.Shape.Centroid - shape.Centroid).Length < 6) is { M: not null } same) { same.M.Add(reading); return; }
+            if (results.FirstOrDefault(r => r.M.Of(Stage.Package)!.X == 0 && (r.Shape.Centroid - shape.Centroid).Length < 6) is { M: not null } same) { same.M.Add(reading); return; }
             var kind = shape.Area < 32 ? "shed" : shape.Area < 330 ? "house or garage" : "large building";
             var subject = SubjectOf(c, f, kind, $"{layer.Id}:{f.Index}", height);
             results.Add((shape, new Measurement { Subject = subject, Quantity = "presence", Unit = "", Tolerance = 0.5 }.Add(c.FromPackage("buildings", 0)).Add(reading)));
@@ -215,6 +215,13 @@ public sealed class BuildingCheck : IWorldCheck
             var shift = c.Shift(layer);
             var lost = layer.Features.Where(f => f.Polygon is { Area: > 10 } && c.Area.Contains(f.Centre - shift)).AsParallel().AsOrdered().Select(f => (F: f, Shape: f.Polygon!.Transform(p => p - shift)))
                 .Where(o => !package.Index.Query(o.Shape.Bounds.Grow(3)).Any(i => package.Features[i].Polygon is { } p && (Mask.Overlap(p, o.Shape) > 0.1 * Math.Min(p.Area, o.Shape.Area) || (p.Centroid - o.Shape.Centroid).Length < 6))).ToArray();
+            // A map with gaps is judged from its own side: how many of its buildings does the game have?
+            if (partial.Contains(layer))
+            {
+                var missing = lost.Select(l => l.F).ToHashSet();
+                results.AddRange(layer.Features.Where(f => f.Polygon is { Area: > 10 } && c.Area.Contains(f.Centre - shift) && !missing.Contains(f)).Select(f => (f.Polygon!, new Measurement { Subject = SubjectOf(c, f, "building", $"{layer.Id}:{f.Index}", 4), Quantity = "presence", Unit = "", Tolerance = 0.5 }
+                    .Add(c.FromPackage("buildings", 1)).Add(c.Read(layer, "presence", 1, 0.2, feature: f)))));
+            }
             foreach (var (f, shape) in lost)
             {
                 if (OnRoad(c, shape.Centroid)) continue;
@@ -230,9 +237,20 @@ public sealed class BuildingCheck : IWorldCheck
                 }
             }
         }
+        // The source maps that do not have it either show that nothing was lost on the way into the package.
+        foreach (var (shape, m) in results.Where(r => r.M.Of(Stage.Package)!.X == 0).ToArray()) Absent(shape, m);
+        void Absent(Polygon shape, Measurement m)
+        {
+            foreach (var layer in maps.Where(l => c.IsSource(l) && l.Built("presence") && l.Complete(shape.Area) && l.Covers(shape.Centroid) && m.Readings.All(r => r.Layer != l.Id)))
+                if (!layer.Index.Query(shape.Bounds).Any(i => layer.Features[i].Polygon is { } p && Mask.Overlap(p.Transform(q => q - c.Shift(layer)), shape) > 0.1 * shape.Area)) m.Add(c.Read(layer, "presence", 0, 0.2));
+        }
         foreach (var layer in surfaces)
             foreach (var (shape, height, i) in Standing(c, layer, package).Select((s, i) => (s.Shape, s.Height, i)))
+                {
+                int before = results.Count;
                 Report(layer, shape, height, c.Read(layer, "presence", 1, 0.3), new Feature { Index = i, Polygon = shape });
+                if (results.Count > before) Absent(shape, results[^1].M);
+            }
         return [.. results.Select(r => r.M)];
     }
 

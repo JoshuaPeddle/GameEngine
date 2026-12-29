@@ -36,19 +36,19 @@ public sealed class TreeCheck : IWorldCheck
             var subject = c.Place(new Subject { Theme = "trees", Kind = "trees", Id = $"trees:{key.Item1},{key.Item2}", Position = centre, Extent = 9 });
             var cover = new Measurement { Subject = subject, Quantity = "cover", Unit = "%", Tolerance = 25, VisiblePerUnit = 0.12 };
             var height = new Measurement { Subject = subject, Quantity = "height", Tolerance = 4 };
-            void Add(Func<double, double, string, Reading> read, Func<P2, double> tree)
+            void Add(Func<double, double, string, Reading> read, Func<P2, double> tree, Func<P2, double>? top = null)
             {
                 var z = points.Select(tree).Where(double.IsFinite).ToArray();
                 if (z.Length < points.Count * 0.8) return;
                 double share = 100.0 * z.Count(v => v > Least) / z.Length;
                 cover.Add(read(share, 6, "cover"));
-                if (share > 15) height.Add(read(Statistics.Quantile(z.Where(v => v > Least), 0.8), 1.5, "height"));
+                if (share > 25) height.Add(read(Statistics.Quantile(points.Where(p => tree(p) > Least).Select(top ?? tree), 0.8), 1.5, "height"));
             }
             Add((x, s, _) => c.FromPackage("trees", x, s), InPackage);
             foreach (var l in others.Where(l => l.Covers(centre))) Add((x, s, q) => c.Read(l, q, x, s), l.Raster!.Nearest);
             foreach (var l in surfaces.Where(l => l.Covers(centre)))
                 if (c.Others("terrain").FirstOrDefault(t => t.Raster?.Spacing <= 2 && t.Covers(centre)) is { } ground)
-                    Add((x, s, q) => c.Read(l, q, x, s), p => Lowest(l.Raster!, p) - ground.Raster!.Sample(p));
+                    Add((x, s, q) => c.Read(l, q, x, s), p => Lowest(l.Raster!, p) - ground.Raster!.Sample(p), p => l.Raster!.Sample(p) - ground.Raster!.Sample(p));
             if (c.Tops.FirstOrDefault(t => !t.TreesHidden && t.Bounds.Contains(centre + new P2(Cell / 2, Cell / 2)) && t.Bounds.Contains(centre - new P2(Cell / 2, Cell / 2))) is { } frame)
                 Add((x, s, _) => new Reading(Stage.Capture, "capture", x, s), p => frame.ClassAt(p) == Classes.Tree ? !frame.HasHeights ? 6 : frame.HeightAt(p) - c.Ground(p) : 0);
             return new[] { cover, height }.Where(m => m.Of(Stage.Package) is not null && m.Readings.Count > 1).ToArray();

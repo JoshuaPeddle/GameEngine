@@ -26,18 +26,19 @@ public static class Roofs
         if (points.Count < 12) return null;
 
         double halfV = rect.Width / 2, halfU = rect.Length / 2;
-        (string Shape, double Ridge, Func<(double U, double V, double Edge, double Z), double[]> Row)[] shapes =
-        [
-            ("flat", 0, _ => [1]),
-            ("shed", 0, p => [1, p.V, p.U]),
-            ("gable", 0, p => [1, Math.Abs(p.V), p.V]),
-            ("gable", 90, p => [1, Math.Abs(p.U), p.U]),
-            ("hip", 0, p => [1, Math.Min(halfV - Math.Abs(p.V), halfU - Math.Abs(p.U))]),
-            ("hip", 0, p => [1, p.Edge])
-        ];
-        var fits = shapes.Select(s => (s.Shape, s.Ridge, Result: Robust(points, s.Row))).ToArray();
+        // Ridges are often not in the middle, because an outline includes a porch or a lower wing on one side.
+        var shapes = new List<(string Shape, double Ridge, double Off, Func<(double U, double V, double Edge, double Z), double[]> Row)>
+        {
+            ("flat", 0, 0, _ => [1]), ("shed", 0, 0, p => [1, p.V, p.U]), ("hip", 0, 0, p => [1, Math.Min(halfV - Math.Abs(p.V), halfU - Math.Abs(p.U))]), ("hip", 0, 0, p => [1, p.Edge])
+        };
+        foreach (double off in new[] { 0, -0.15, 0.15, -0.3, 0.3, -0.45, 0.45 })
+        {
+            shapes.Add(("gable", 0, off, p => [1, Math.Abs(p.V - off * halfV), p.V]));
+            shapes.Add(("gable", 90, off, p => [1, Math.Abs(p.U - off * halfU), p.U]));
+        }
+        var fits = shapes.Select(s => (s.Shape, s.Ridge, s.Off, Result: Robust(points, s.Row))).ToArray();
         double flat = Math.Max(fits[0].Result.Error, 0.02);
-        var best = fits.Skip(1).Where(f => f.Result.K is { } k && Plausible(f.Shape, k)).OrderBy(f => f.Result.Error * (f.Shape == "shed" ? 1.08 : f.Shape == "hip" ? 1.03 : 1)).FirstOrDefault();
+        var best = fits.Skip(1).Where(f => f.Result.K is { } k && Plausible(f.Shape, k)).OrderBy(f => f.Result.Error * (f.Shape == "shed" ? 1.1 : f.Shape == "hip" ? 1.03 : 1 + 0.08 * Math.Abs(f.Off))).FirstOrDefault();
         double ridge = rect.Axis.Bearing;
         var heights = points.Select(p => p.Z).ToArray();
         double noise = fits.Min(f => Math.Max(f.Result.Error, 0.02));
@@ -47,15 +48,16 @@ public static class Roofs
         var c = best.Result.K!;
         double rise = best.Shape switch
         {
-            "gable" => -c[1] * (best.Ridge == 0 ? halfV : halfU),
+            "gable" => -c[1] * (best.Ridge == 0 ? halfV : halfU) * (1 + Math.Abs(best.Off)),
             "shed" => Math.Abs(c[1]) * rect.Width + Math.Abs(c[2]) * rect.Length,
             _ => c[1] * Math.Min(halfV, points.Max(p => p.Edge) + 0.3)
         };
-        rise = Math.Min(rise, 1.2 * (Statistics.Quantile(heights, 0.97) - Statistics.Quantile(heights, 0.03)));
+        // The points stop short of the walls, so the full rise is larger than what they show, but not by more than that strip explains.
+        rise = Math.Min(rise, 1.25 * (Statistics.Quantile(heights, 0.98) - Statistics.Quantile(heights, 0.02)) * halfV / Math.Max(1, halfV - inset));
         double sigma = best.Result.Error * 3 / Math.Sqrt(points.Count) + 0.05;
         if (best.Result.Error > 0.12 + 0.12 * rect.Width / 8 + 0.1 * rise || rise > 0.62 * rect.Width) return new RoofShape("unclear", Statistics.Quantile(heights, 0.9), 0, ridge % 180, Math.Max(0.3, best.Result.Error), gain, points.Count, best.Result.Error);
         if (gain < 0.45 || rise < 0.25) return new RoofShape(gain > 0.3 && rise > 0.25 ? "unclear" : "flat", Statistics.Median(heights), Math.Max(0, gain < 0.3 ? 0 : rise), ridge % 180, Math.Max(0.05, noise), gain, points.Count, best.Result.Error);
-        double top = best.Shape is "gable" ? c[0] : best.Shape == "hip" ? c[0] + c[1] * Math.Min(halfV, points.Max(p => p.Edge) + 0.3) : Statistics.Quantile(heights, 0.98);
+        double top = best.Shape is "gable" ? c[0] + c[2] * best.Off * (best.Ridge == 0 ? halfV : halfU) : best.Shape == "hip" ? c[0] + c[1] * Math.Min(halfV, points.Max(p => p.Edge) + 0.3) : Statistics.Quantile(heights, 0.98);
         return new RoofShape(best.Shape, top, rise, (ridge + best.Ridge) % 180, sigma, gain, points.Count, best.Result.Error);
     }
 

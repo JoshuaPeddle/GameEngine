@@ -11,8 +11,10 @@ public static class Judge
         var found = new List<Finding>();
         var package = m.Of(Stage.Package);
         var capture = m.Of(Stage.Capture);
-        var source = package is null ? null : m.Readings.Where(r => r.Stage == Stage.Source).OrderBy(r => m.Confidence(package, r)).FirstOrDefault();
-        var independent = m.Readings.Where(r => r is { Stage: Stage.Evidence, Independent: true }).ToArray();
+        // Several sources may disagree with each other. The package is only wrong about its source if it follows none of them.
+        var source = package is null ? null : m.Readings.Where(r => r.Stage == Stage.Source).OrderBy(r => r.Direct).ThenBy(r => m.Confidence(package, r)).FirstOrDefault();
+        // A height picture among the sources still saw the real place, so it can show that the map beside it is wrong.
+        var independent = m.Readings.Where(r => r is { Stage: Stage.Evidence, Independent: true } || r is { Stage: Stage.Source, Direct: true } && source is { Direct: false }).ToArray();
         var dependent = m.Readings.Where(r => r is { Stage: Stage.Evidence, Independent: false }).ToArray();
 
         if (package is not null && capture is not null && m.Confidence(capture, package) is var drawn and > Sure)
@@ -45,14 +47,14 @@ public static class Judge
         bool dataAlreadyBlamed = processed > Sure && origin is not null && m.Confidence(origin, best) < 0.5;
         if (dataAlreadyBlamed) return found;
         var (cause, why) = Blame(m, package, origin, best, against.Length, supporting.Length);
-        if (sure > 0.45) found.Add(Make(m, package, best, cause, why, sure, true));
+        if (sure > 0.45) found.Add(Make(m, package, best, cause, why, sure, best.Independent));
         return found;
     }
 
     private static (Cause, string) Blame(Measurement m, Reading package, Reading? origin, Reading best, int against, int supporting)
     {
         double dataYear = Math.Max(origin?.YearTo ?? double.NaN, package.YearTo), evidenceYear = best.YearTo;
-        if (origin is not null && origin.Accuracy < 0.7 * best.Accuracy && m.Confidence(package, origin) < 0.5) return (Cause.Unclear, $"{best.Layer} disagrees, but {origin.Layer} is the more exact measurement and agrees with the game.");
+        if (m.Quantity is "position" or "offset" or "size" or "rotation" && origin is not null && origin.Accuracy < 0.7 * best.Accuracy && m.Confidence(package, origin) < 0.5) return (Cause.Unclear, $"{best.Layer} disagrees, but {origin.Layer} is the more exact measurement and agrees with the game.");
         if (supporting > 0) return (Cause.Unclear, $"{best.Layer} disagrees with the package, but other independent evidence supports it.");
         bool mayChange = m.Quantity is "presence" or "size" or "width" or "surface" or "height";
         if (mayChange && double.IsFinite(dataYear) && double.IsFinite(evidenceYear))

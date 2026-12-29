@@ -32,8 +32,7 @@ public sealed record BuildingModel(int Index, Polygon Footprint, double Base, do
 
 public sealed record Camera(P2 At, double Z, double Heading, double Pitch, double Roll, double Hfov, int Width, int Height)
 {
-    private readonly double _focal = Width / 2.0 / Math.Tan(Hfov * Math.PI / 360);
-    public double Focal => _focal;
+    public double Focal => Width / 2.0 / Math.Tan(Hfov * Math.PI / 360);
 
     private ((double X, double Y, double Z) Right, (double X, double Y, double Z) Up, (double X, double Y, double Z) Forward) Axes()
     {
@@ -45,21 +44,32 @@ public sealed record Camera(P2 At, double Z, double Heading, double Pitch, doubl
         return ((right.X * c - up.X * s, right.Y * c - up.Y * s, right.Z * c - up.Z * s), (up.X * c + right.X * s, up.Y * c + right.Y * s, up.Z * c + right.Z * s), f);
     }
 
-    private ((double X, double Y, double Z) Right, (double X, double Y, double Z) Up, (double X, double Y, double Z) Forward)? _axes;
-    private ((double X, double Y, double Z) Right, (double X, double Y, double Z) Up, (double X, double Y, double Z) Forward) A => _axes ??= Axes();
+    // Copies made with other angles carry the cache along, so it remembers what it was made for.
+    // One reference, because many threads draw with the same camera.
+    private Tuple<double, double, double, ((double X, double Y, double Z) Right, (double X, double Y, double Z) Up, (double X, double Y, double Z) Forward)>? _cache;
+
+    private ((double X, double Y, double Z) Right, (double X, double Y, double Z) Up, (double X, double Y, double Z) Forward) A
+    {
+        get
+        {
+            if (_cache is not { } k || k.Item1 != Heading || k.Item2 != Pitch || k.Item3 != Roll) _cache = k = Tuple.Create(Heading, Pitch, Roll, Axes());
+            return k.Item4;
+        }
+    }
 
     public (double Col, double Row, double Depth) Project(P2 p, double z)
     {
         double x = p.X - At.X, y = p.Y - At.Y, h = z - Z;
         double depth = x * A.Forward.X + y * A.Forward.Y + h * A.Forward.Z;
         double right = x * A.Right.X + y * A.Right.Y + h * A.Right.Z, up = x * A.Up.X + y * A.Up.Y + h * A.Up.Z;
-        return (Width / 2.0 + _focal * right / depth, Height / 2.0 - _focal * up / depth, depth);
+        double focal = Focal;
+        return (Width / 2.0 + focal * right / depth, Height / 2.0 - focal * up / depth, depth);
     }
 
     // Direction per metre along the optical axis.
     public (double X, double Y, double Z) Ray(double col, double row)
     {
-        double a = (col - Width / 2.0) / _focal, b = (Height / 2.0 - row) / _focal;
+        double focal = Focal, a = (col - Width / 2.0) / focal, b = (Height / 2.0 - row) / focal;
         return (A.Forward.X + a * A.Right.X + b * A.Up.X, A.Forward.Y + a * A.Right.Y + b * A.Up.Y, A.Forward.Z + a * A.Right.Z + b * A.Up.Z);
     }
 }

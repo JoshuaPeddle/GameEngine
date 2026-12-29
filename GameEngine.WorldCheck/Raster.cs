@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using SkiaSharp;
@@ -65,11 +66,15 @@ public sealed unsafe class Raster : IDisposable
             var raster = new Raster(bitmap.Width, bitmap.Height, info.Spacing, info.WestX, info.NorthY, grey ? SampleFormat.U8 : SampleFormat.Rgb8, info.Scale, info.Offset, info.Nodata, info.Classes);
             return raster.With(bytes);
         }
-        return new Raster(path, info, info.Format switch
+        var format = info.Format switch
         {
             "u8" => SampleFormat.U8, "u16" => SampleFormat.U16, "i16" => SampleFormat.I16, "f32" => SampleFormat.F32, "rgb8" => SampleFormat.Rgb8,
             _ => throw new InvalidDataException($"Layer \"{info.Id}\": format \"{info.Format}\" is not one of u8, u16, i16, f32, rgb8, png.")
-        });
+        };
+        if (!path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) return new Raster(path, info, format);
+        var unpacked = new byte[(long)info.Width * info.Height * Size(format)];
+        using (var zip = new GZipStream(File.OpenRead(path), CompressionMode.Decompress)) zip.ReadExactly(unpacked);
+        return new Raster(info.Width, info.Height, info.Spacing, info.WestX, info.NorthY, format, info.Scale, info.Offset, info.Nodata, info.Classes).With(unpacked);
     }
 
     private Raster(Raster like, byte[] bytes) : this(bytes, like.Width, like.Height, like.Spacing, like.West, like.North, like._format, like._scale, like._offset, like._nodata) => _map = like._map;

@@ -1,0 +1,51 @@
+using GameEngine.WorldCheck.Synthetic;
+
+namespace GameEngine.WorldCheck.Tests;
+
+public class ProofTests
+{
+    private static readonly Lazy<ProofReport> Result = new(() => Proof.Run(seed: 7, towns: 1));
+
+    [TestCase("road mapped 3 m off", 0.8)]
+    [TestCase("road stored 3 m too wide", 0.6)]
+    [TestCase("road drawn 1.4 m too narrow", 0.8)]
+    [TestCase("building missing from the source map", 0.6)]
+    [TestCase("building lost in processing", 0.8)]
+    [TestCase("building not drawn", 0.8)]
+    [TestCase("building moved by 3 m", 0.8)]
+    [TestCase("building drawn 2.5 m off", 0.8)]
+    [TestCase("building drawn 2 m too high", 0.8)]
+    [TestCase("height 2.5 m wrong", 0.8)]
+    [TestCase("sloped roof stored flat", 0.7)]
+    [TestCase("ridge turned by 90 degrees", 0.8)]
+    [TestCase("wire stored as a row of trees", 0.3)]
+    [TestCase("house 4 m too high, seen in a street photo", 0.5)]
+    public void PlantedErrorsAreFoundWithTheRightCause(string error, double least)
+    {
+        var line = Result.Value.Lines.Single(l => l.Error == error);
+        Assert.Multiple(() =>
+        {
+            Assert.That(line.Rate, Is.GreaterThanOrEqualTo(least), "found");
+            Assert.That(line.RightCause, Is.GreaterThanOrEqualTo((int)(0.8 * line.Found)), "right cause");
+        });
+    }
+
+    [TestCase("road mapped 3 m off", 0.5)]
+    [TestCase("road stored 3 m too wide", 1.0)]
+    [TestCase("road drawn 1.4 m too narrow", 0.3)]
+    [TestCase("building drawn 2 m too high", 0.3)]
+    [TestCase("height 2.5 m wrong", 0.6)]
+    public void MeasuredSizesAreCloseToThePlantedOnes(string error, double within) =>
+        Assert.That(Result.Value.Lines.Single(l => l.Error == error).SizeError, Is.LessThanOrEqualTo(within));
+
+    [Test]
+    public void UntouchedPlacesRarelyRaiseAnAlarm()
+    {
+        var noisy = Result.Value.FalseAlarms.Where(f => f.Measured >= 30 && f.PerThousand > 30).Select(f => $"{f.Quantity}: {f.Alarms} of {f.Measured}, for example {f.Example}");
+        Assert.That(noisy, Is.Empty);
+    }
+
+    [Test]
+    public void AHouseNewerThanAnOldMapIsNotBlamedOnTheGame() =>
+        Assert.That(Result.Value.FalseAlarms.Single(f => f.Quantity == "house newer than an old map").Alarms, Is.Zero);
+}

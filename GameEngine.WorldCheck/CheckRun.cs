@@ -14,6 +14,7 @@ public sealed class RunOptions
     public string? Before { get; init; }
     public string? Answers { get; init; }
     public bool Table { get; init; }
+    public bool KeepCaptures { get; init; }
     public Action<string>? Progress { get; init; }
 }
 
@@ -77,6 +78,8 @@ public static class CheckRun
         File.WriteAllBytes(At("questions.json"), JsonSerializer.SerializeToUtf8Bytes(questions, Json.Options));
         var judgements = options.Answers is { } a ? JsonSerializer.Deserialize<Judgement[]>(File.ReadAllBytes(a), Json.Options) ?? [] : [];
         HtmlReport.Save(report, worst, examples, At("report.html"), options.Before is { } before ? Comparison.Of(Report.Load(before), report) : null, judgements);
+        // A full run writes gigabytes. The pictures in the report already hold what a reader needs.
+        if (options.Captures is null && captures is not null && !options.KeepCaptures) Directory.Delete(captures, true);
         return new RunSummary
         {
             Report = Path.GetFullPath(At("report.json")), Page = Path.GetFullPath(At("report.html")), Measurements = report.Measurements, Findings = report.FindingCount, Totals = report.Totals, Shifts = [.. report.Shifts.Select(s => s.What)],

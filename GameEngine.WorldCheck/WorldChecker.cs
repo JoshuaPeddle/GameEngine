@@ -35,7 +35,7 @@ public sealed class CheckConfig
 public static class WorldChecker
 {
     public static IReadOnlyList<IWorldCheck> Checks { get; } =
-        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WireCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6), new SeamCheck(), new SurfaceCheck()];
+        [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WireCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6), new SeamCheck(), new SurfaceCheck(), new StreetCheck()];
 
     public static void Capture(string[] command, string requests, string output)
     {
@@ -53,9 +53,22 @@ public static class WorldChecker
         var loaded = requests.Requests.Where(r => r.Kind == "top").AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(r => { var notes = new List<string>(); return (Frame: CaptureFrame.Load(folder, r, notes), Notes: notes); }).ToArray();
         c.Tops = [.. loaded.Select(l => l.Frame).OfType<CaptureFrame>()];
         c.Notes.AddRange(loaded.SelectMany(l => l.Notes));
+        c.Views = requests.Requests.Where(r => r.Kind == "view").Select(r => (r.Id, View: LoadView(folder, r, c))).Where(v => v.View is not null).ToDictionary(v => v.Id, v => v.View!);
         if (requests.Requests.Select(r => Path.Combine(folder, r.Id + ".json")).FirstOrDefault(File.Exists) is not { } first) return;
         using var d = JsonDocument.Parse(File.ReadAllBytes(first));
         c.Build = string.Join(", ", new[] { "build", "package", "quality" }.Where(k => d.RootElement.TryGetProperty(k, out _)).Select(k => $"{k} {d.RootElement.GetProperty(k)}"));
+    }
+
+    private static ViewFrame? LoadView(string folder, CaptureRequest r, CheckContext c)
+    {
+        var flat = CaptureFrame.Load(folder, r, c.Notes);
+        if (flat is null || r.Position is not { Length: 3 } p) return null;
+        double Number(object o) => double.Parse(o.ToString()!, System.Globalization.CultureInfo.InvariantCulture);
+        var at = new P2(Number(p[0]), Number(p[1]));
+        string high = p[2].ToString()!;
+        double z = high.StartsWith("ground", StringComparison.Ordinal) ? c.Ground(at) + (high.Contains('+') ? Number(high[(high.IndexOf('+') + 1)..]) : 0) : Number(high);
+        var depth = CaptureFrame.Numbers<float>(Path.Combine(folder, r.Id + ".depth.f32"), flat.Width * flat.Height, c.Notes);
+        return depth is null ? null : new ViewFrame(new Camera(at, z, r.Heading ?? 0, r.Pitch ?? 0, r.Roll ?? 0, r.Hfov ?? 60, flat.Width, flat.Height), flat.Class, depth);
     }
 
     public static Report Run(CheckContext c, string name, Action<IReadOnlyList<Measurement>>? inspect = null)

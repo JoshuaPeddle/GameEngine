@@ -2,7 +2,7 @@ using System.Text.Json;
 using GameEngine.WorldCheck;
 
 const string Help = """
-    worldcheck run CONFIG --out DIR [--quick] [--captures DIR] [--no-capture] [--only roads,buildings] [--seed N] [--top N] [--before REPORT] [--answers FILE] [--table]
+    worldcheck run CONFIG --out DIR [--quick] [--captures DIR] [--no-capture] [--only roads,buildings] [--seed N] [--top N] [--before REPORT] [--answers FILE] [--table] [--keep-captures]
         Checks a game world and writes report.json, report.html and pictures.
     worldcheck plan CONFIG --out FILE [--quick] [--seed N]
         Writes the capture requests of a run, for games that are captured by hand or on another machine.
@@ -10,7 +10,7 @@ const string Help = """
         Compares two report.json files.
     worldcheck test REPORT --limits FILE [--before REPORT]
         Ends with code 1 if a limit is broken.
-    worldcheck prove [--out DIR] [--seed N]
+    worldcheck prove [--out DIR] [--seed N] [--towns N]
         Plants known errors in invented worlds and reports how well the checker finds them.
     Every command prints JSON on the standard output and progress on the standard error.
     """;
@@ -30,7 +30,7 @@ try
             Print(CheckRun.Run(CheckConfig.Load(Positional(1)), new RunOptions
             {
                 Output = Need("out"), Quick = Flag("quick"), Captures = Option("captures"), Capture = !Flag("no-capture"), Only = Option("only")?.Split(',') ?? [], Seed = Whole("seed"), Top = Whole("top") ?? 30,
-                Before = Option("before"), Answers = Option("answers"), Table = Flag("table"), Progress = Console.Error.WriteLine
+                Before = Option("before"), Answers = Option("answers"), Table = Flag("table"), KeepCaptures = Flag("keep-captures"), Progress = Console.Error.WriteLine
             }));
             return 0;
         case "plan":
@@ -56,6 +56,17 @@ try
             var failures = Thresholds.Load(Need("limits")).Failures(report, Option("before") is { } before ? Comparison.Of(Report.Load(before), report) : null);
             Print(new { passed = failures.Count == 0, failures });
             return failures.Count == 0 ? 0 : 1;
+        }
+        case "prove":
+        {
+            var proof = GameEngine.WorldCheck.Synthetic.Proof.Run(Whole("seed") ?? 1, Whole("towns") ?? 4);
+            if (Option("out") is { } folder)
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "proof.json"), JsonSerializer.Serialize(proof, Report.JsonOptions));
+            }
+            Print(proof);
+            return 0;
         }
         default:
             Console.Error.WriteLine(Help);

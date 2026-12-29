@@ -106,6 +106,7 @@ public sealed class CheckContext
     public Box Area { get; }
     public IReadOnlyList<Layer> Terrain { get; }
     public IReadOnlyList<CaptureFrame> Tops { get; set; } = [];
+    public IReadOnlyDictionary<string, ViewFrame> Views { get; set; } = new Dictionary<string, ViewFrame>();
     public Dictionary<string, P2> Registration { get; } = [];
     public List<string> Notes { get; } = [];
     public string Build { get; set; } = "";
@@ -145,7 +146,7 @@ public sealed class CheckContext
         return hit?.Text("kind", "open") ?? "open";
     }
 
-    public Subject Place(Subject s, bool onRoad = false)
+    public Subject Place(Subject s, bool onRoad = false, bool tall = false)
     {
         var near = Net.Nearest(s.Position, 300, r => r.Driven);
         if (near is { } hit)
@@ -153,7 +154,7 @@ public sealed class CheckContext
             s.RoadDistance = onRoad ? 0 : Math.Max(0, hit.Distance - hit.Road.Width / 2);
             s.Traffic = RoadNet.Traffic(hit.Road.Class);
             if (s.Street.Length == 0) s.Street = hit.Road.Name.Length > 0 ? hit.Road.Name : Net.Nearest(s.Position, 300, r => r.Name.Length > 0) is { } named ? "near " + named.Road.Name : hit.Road.Class + " road";
-            if (!onRoad) s.Traffic *= Math.Pow(0.35, Math.Min(3, Blocking(s.Position, hit.Point)));
+            if (!onRoad && !tall) s.Traffic *= Math.Pow(0.35, Math.Min(3, Blocking(s.Position, hit.Point)));
         }
         if (s.Name.Length > 0 && s.Theme == "buildings" || _places.Any(p => (p.At - s.Position).Length < 40)) s.Prominence = 1.6;
         if (s.Stratum.Length == 0) s.Stratum = Zone(s.Position);

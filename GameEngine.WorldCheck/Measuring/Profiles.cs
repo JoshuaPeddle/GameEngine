@@ -130,7 +130,16 @@ public static class Profiles
         double Tilted(int i) => profile[i] - at.K[1] * O(i);
         for (int i = Math.Max(0, at.L - 1); i <= at.L + 6; i++) if (Tilted(i) < Tilted(l0)) l0 = i;
         for (int i = Math.Min(n - 1, at.R + 1); i >= at.R - 6; i--) if (Tilted(i) < Tilted(r0)) r0 = i;
-        return O(r0) - O(l0) < 4.5 ? null : (new Edges(-O(l0) + Step / 2, O(r0) + Step / 2, 0.5, lines.Length), true);
+// Averaging over a square metre moves the lowest point inwards but leaves the steepest rise, the kerb itself, in place.
+        double Kerb(int gutter, int way)
+        {
+            int at = gutter;
+            for (int i = gutter; Math.Abs(i - gutter) <= 5 && i + way >= 0 && i + way < n; i += way) if (profile[i + way] - profile[i] > profile[at + way] - profile[at]) at = i;
+            return Math.Abs(O(at) + way * Step / 2);
+        }
+        if (l0 < 1 || r0 > n - 2) return null;
+        double kl = Kerb(l0, -1), kr = Kerb(r0, 1);
+        return kl + kr < 4.5 ? null : (new Edges(kl, kr, 0.5, lines.Length), true);
     }
 
     // Least squares for level, tilt and crown over one stretch of the profile.

@@ -33,6 +33,7 @@ public static class SamplePlanner
                     Id = $"t{i:0000}{(bare ? "" : "v")}", Center = [Math.Round(at.X, 2), Math.Round(at.Y, 2)], SizeM = Tile, Pixels = pixels, Stratum = stratum, Weight = Math.Round(weight, 3),
                     Hide = bare ? [Classes.Tree, Classes.Other] : [Classes.Other]
                 });
+        requests.AddRange(Checks.StreetCheck.Requests(c));
         return new RequestFile { Requests = [.. requests] };
     }
 }
