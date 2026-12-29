@@ -136,11 +136,13 @@ public static class ScriptStatsBenchmark
                 if (entities.GetEntityWithTag("plyaer") != null) alive++;
         }
 
+#pragma warning disable GAME007 // The mistake this scene is here to make.
         private void ShowScore(EntityManager entities)
         {
             for (int i = 0; i < 100; i++)
                 alive = entities.GetEntities().Count(entity => entity.Active);
         }
+#pragma warning restore GAME007
     }
 
     private sealed class NoSaves : IEmberbrookSaveStore
