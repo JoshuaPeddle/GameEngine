@@ -159,29 +159,31 @@ lowest and highest in brackets:
 
 | Workload | Before | After |
 |---|---:|---:|
-| 3,000 component lookups | 4.72 us (4.57 to 4.84) | 4.82 us (4.80 to 4.89) |
-| Cached query, two components | 5.0 ns (4.8 to 5.0) | 5.0 ns (5.0 to 5.1) |
-| Cached query, tag | 5.2 ns | 5.2 ns |
-| Engine.Tick, 1,000 bodies | 88.9 us (87.9 to 89.4) | 88.2 us (87.2 to 89.3) |
-| Engine.Tick, 1,000 bodies, 8 spawn per frame | 115.1 us (113.9 to 115.4) | 115.2 us (113.4 to 117.4) |
-| Pong frame | 815 ns (812 to 823) | 809 ns (802 to 812) |
-| Side scroller frame | 14.3 us (14.3 to 14.7) | 14.2 us (14.1 to 14.5) |
-| Emberbrook frame | 100.7 us (99.8 to 104.5) | 101.1 us (98.6 to 103.9) |
-| Void Siege combat frame | 22.3 us (21.8 to 22.8) | 22.8 us (22.7 to 25.4) |
+| 3,000 component lookups | 4.62 us (4.42 to 4.66) | 4.76 us (4.72 to 4.84) |
+| Cached query, two components | 5.1 ns (5.0 to 5.1) | 5.2 ns (5.0 to 5.3) |
+| Cached query, tag | 5.0 ns | 5.0 ns |
+| List a tag nobody has | 5.2 ns | 5.5 ns |
+| Engine.Tick, 1,000 bodies | 87.4 us (86.7 to 89.6) | 88.4 us (87.4 to 91.8) |
+| Engine.Tick, 1,000 bodies, 8 spawn per frame | 114.9 us (112.3 to 116.2) | 115.9 us (113.3 to 117.6) |
+| Pong frame | 815 ns (807 to 819) | 817 ns (808 to 818) |
+| Side scroller frame | 14.3 us (14.1 to 14.4) | 14.4 us (14.3 to 14.4) |
+| Emberbrook frame | 103.7 us (100.9 to 104.5) | 101.9 us (100.4 to 103.9) |
+| Void Siege combat frame | 22.0 us (21.8 to 22.6) | 22.1 us (22.0 to 22.2) |
 
-Every row is within the spread between runs. A lookup gains one test of a static flag, about
-0.03 ns.
+No frame changed by more than the spread between runs. Each lookup gains a test of one static
+flag, about 0.05 ns, which shows only in a loop of nothing but lookups.
 
 **On**, `--script-stats`, the same scene with and without stats taking turns in one process, middle
 of three runs:
 
 | Workload | Off | On | Added, as part of an 8.33 ms step |
 |---|---:|---:|---:|
-| Pong frame | 789 ns | 1,461 ns | 0.008% |
-| Side scroller frame | 14.5 us | 14.9 us | 0.004% |
-| Void Siege frame | 15.6 us | 17.6 us | 0.025% |
-| Emberbrook frame | 100.2 us | 101.5 us | 0.015% |
-| 100,000 component lookups | 316 us | 354 us | 0.45% |
+| Pong frame | 862 ns | 1,602 ns | 0.009% |
+| Side scroller frame | 15.7 us | 16.2 us | 0.006% |
+| Void Siege frame | 16.1 us | 18.3 us | 0.026% |
+| Emberbrook frame | 116.7 us | 116.8 us | 0.001% |
+| 1,000 bodies, 8 spawn per frame | 123.4 us | 125.3 us | 0.022% |
+| 100,000 component lookups | 341 us | 391 us | 0.60% |
 
 Once a scene has settled, measuring a frame allocates nothing except the enumerator for a walk.
 
