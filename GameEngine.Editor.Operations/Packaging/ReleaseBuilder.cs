@@ -86,7 +86,8 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 
         return runtime.StartsWith("win", StringComparison.Ordinal)
             ? Done(outcome, Zip(work, name + ".zip", name), "none: Windows warns before the first start", $"Unpack it and run {program}.exe.")
-            : Done(outcome, await TarAsync(work, name + ".tar.gz", cancellation, name), "not needed on Linux", $"Unpack it and run ./{program}.");
+            : Done(outcome, await TarAsync(work, name + ".tar.gz", cancellation, name), "not needed on Linux",
+                $"Unpack it and run ./{program}.{(runtime == "linux-arm64" ? " For sound, players on ARM Linux need SDL2: sudo apt install libsdl2-2.0-0" : string.Empty)}");
     }
 
     private async Task<ReleaseOutcome> BrowserAsync(string work, JobBoard.Progress progress, CancellationToken cancellation)

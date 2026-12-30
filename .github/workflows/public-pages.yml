@@ -1,0 +1,84 @@
+name: Public pages
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  current:
+    name: Pages are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The tool reference comes from the server itself. Once the server is in this branch, a
+      # change to its tools that is not in site/tools.json fails here.
+      - name: Compare the tool reference with the server
+        run: |
+          server=$(jq -r .serverProject site/product.json)
+          if [ ! -d "$server" ]; then
+            echo "$server is not in this branch yet."
+            exit 0
+          fi
+          dotnet build "$server" -c Release -o "$RUNNER_TEMP/server"
+          dotnet run site/build.cs -- tools dotnet "$RUNNER_TEMP/server/$server.dll" --projects "$RUNNER_TEMP/games"
+          if ! git diff --exit-code -- site/tools.json; then
+            echo "::error::The server's tools changed. Commit site/tools.json, then run: dotnet run site/build.cs -- write"
+            exit 1
+          fi
+
+      - name: Check files, links and claims
+        run: dotnet run site/build.cs -- check
+
+      # Links to files of this repository are checked above, everywhere. These two ask other sites, and
+      # one of those being down is no fault of master, so they only judge pull requests.
+      - name: Try every link in the README and llms.txt
+        if: github.event_name == 'pull_request'
+        run: dotnet run site/build.cs -- links README.md llms.txt
+
+      # The registry tells clients how to start the packed tool. So pack it, install it from its
+      # folder alone, and start it with those arguments and no others.
+      - name: Start the packed tool as its registry record says
+        run: |
+          project=$(git grep -l "packaging/tool/Tool.props" -- '*.csproj' | head -1 || true)
+          if [ -z "$project" ]; then
+            echo "::notice::No project packs the tool yet, so its launch command is not tested. The pages do not show it."
+            exit 0
+          fi
+          dotnet run site/build.cs -- records 0.0.0-trial
+          dotnet pack "$project" -c Release -o "$RUNNER_TEMP/feed"
+          id=$(jq -r .packageId site/product.json)
+          dotnet tool install "$id" --version 0.0.0-trial --source "$RUNNER_TEMP/feed" --tool-path "$RUNNER_TEMP/tools"
+          dotnet run site/build.cs -- start "$RUNNER_TEMP/tools/$(jq -r .command site/product.json)"
+
+      - name: Compare server.json with the registry's schema
+        if: github.event_name == 'pull_request'
+        run: |
+          dotnet run site/build.cs -- records 0.0.0-trial
+          pipx run check-jsonschema --schemafile "$(jq -r '."$schema"' artifacts/packaging/tool/server.json)" artifacts/packaging/tool/server.json
+
+  # Fails when the pages tell people to install a version that nuget.org does not have from the
+  # project's own account. Says so, and passes, while there is only a working title.
+  ready:
+    name: Ready for the public
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run site/build.cs -- ready

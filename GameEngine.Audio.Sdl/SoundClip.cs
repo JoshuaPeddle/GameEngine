@@ -116,7 +116,7 @@ namespace GameEngine.Audio.Sdl
                 {
                     int channel = Math.Min(side, channels - 1);
                     float value = samples[before * channels + channel] * (1 - share) + samples[after * channels + channel] * share;
-                    converted[frame * Channels + side] = (short)(Math.Clamp(value, -1, 1) * short.MaxValue);
+                    converted[frame * Channels + side] = (short)Math.Clamp(MathF.Round(value * -(float)short.MinValue), short.MinValue, short.MaxValue);
                 }
             }
 

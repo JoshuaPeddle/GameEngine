@@ -99,7 +99,7 @@ Things that surprise people:
 - The background is white and text is black unless something else is drawn. For a coloured background, give a large entity a low Layer, or set Engine!.RenderOptions.Effects in Initialize (see 'effects').
 - An FPS counter is drawn until the scene turns it off: Engine!.RenderOptions.DrawFps = false.
 - CMovement(speed, maxSpeed): speed is an acceleration, maxSpeed is the speed. With a speed of 0, keys and swipes do nothing. Velocity only moves an entity that has a CMovement, so a body that just flies takes new CMovement(0, itsTopSpeed). Without a CInput it keeps its velocity.
-- A sprite is drawn at the size of its picture. CTransform.Scale resizes it, about its middle, without changing the box. A 1x1 picture with Scale = new Vec2(VirtualWidth, VirtualHeight) at the middle of the screen fills it with one colour.
+- A sprite is drawn at the size of its picture. CTransform.Scale is a factor and not a size: a 64x64 picture with Scale = new Vec2(4, 4) is drawn at 256x256. It grows about its middle, and the box stays as it is. So a full-screen picture of 320x180 on a screen of 1280x720 takes 4, and only a picture of 1x1 pixel takes the size of the screen.
 - Text needs a CTransform; it is centred on the position horizontally, and the position is its baseline.
 - New entities appear in queries from the next tick, and destroyed ones leave them at the end of this one. Queries only ever return active entities.
 - Draw order is CTransform.Layer, then order of creation.

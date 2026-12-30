@@ -132,7 +132,7 @@
         },
         "position": {
           "$ref": "#/$defs/vector",
-          "description": "Position in virtual pixels."
+          "description": "Top left of the bounding box in virtual pixels, or the middle of the sprite without a box."
         },
         "velocity": {
           "$ref": "#/$defs/vector",

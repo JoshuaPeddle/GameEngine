@@ -193,6 +193,9 @@ namespace GameEngine.Editor.Controls
             var both = shown && Bounds.Width >= RoomForBoth;
             Graph.IsVisible = shown;
             _splitter.IsVisible = both;
+            // Its Stop button is out of sight with it.
+            if (!shown)
+                Graph.StopPlaying();
             _code.IsVisible = both || !shown;
             var (code, line, graph) = (_grid.ColumnDefinitions[0], _grid.ColumnDefinitions[1], _grid.ColumnDefinitions[2]);
             // The splitter's own widths are kept while both stay on screen.
@@ -245,6 +248,7 @@ namespace GameEngine.Editor.Controls
         private void Start(string project)
         {
             _reading?.Cancel();
+            Graph.StopPlaying();
             _projectFile = project;
             _opened.Clear();
             _texts.Clear();

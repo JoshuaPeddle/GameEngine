@@ -36,8 +36,9 @@ public static partial class GameNotices
         if (target.Value.ValueKind == JsonValueKind.Undefined)
             target = targets.MaxBy(each => each.Name.Length);
 
+        var dotnet = Runtime(root, runtime).ToArray();
         var packages = target.Value.EnumerateObject().Where(Ships).Select(library => library.Name)
-            .Concat(Runtime(root, runtime)).Distinct().Order(StringComparer.OrdinalIgnoreCase);
+            .Concat(dotnet).Distinct().Order(StringComparer.OrdinalIgnoreCase);
 
         var text = new StringBuilder("This game contains the software below. Each part belongs to its authors and is used under the terms that follow it.\n");
         var unknown = new List<string>();
@@ -55,8 +56,22 @@ public static partial class GameNotices
             }
         }
 
+        // For browsers and phones .NET comes with the SDK and not from NuGet, whose record is then
+        // silent about it. Its terms lie beside the SDK.
+        if (dotnet.Length == 0)
+        {
+            text.Append($"\n{new string('=', 78)}\n.NET {Environment.Version}\n{new string('=', 78)}\n\n");
+            var terms = new[] { "LICENSE.txt", "ThirdPartyNotices.txt" }.Select(file => Path.Combine(DotNetFolder, file)).Where(File.Exists).Select(File.ReadAllText).ToArray();
+            if (terms.Length == 0)
+                unknown.Add(".NET");
+            text.Append(terms.Length > 0 ? string.Join("\n\n", terms).Replace("\r\n", "\n").Trim() : "Its terms are at https://github.com/dotnet/runtime").Append('\n');
+        }
+
         return new Notices(text.ToString(), unknown);
     }
+
+    // This program runs on shared/Microsoft.NETCore.App/<version> of the same installation.
+    private static string DotNetFolder => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", ".."));
 
     private static bool Ships(JsonProperty library) =>
         library.Value.TryGetProperty("type", out var type) && type.GetString() == "package"

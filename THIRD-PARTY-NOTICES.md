@@ -51,6 +51,7 @@ No native binary is kept in this repository. Desktop games get SDL2's own librar
 | coverlet.collector | MIT |
 | NLayer, NVorbis | MIT |
 | Microsoft.Build.\*, Microsoft.CodeAnalysis.\*, Microsoft.Extensions.\*, Microsoft.NET.\* | MIT |
+| ModelContextProtocol.Core (used by the MCP server and command line only) | Apache-2.0, [licence text](licenses/ModelContextProtocol.txt) |
 | NUnit, NUnit.Analyzers, NUnit3TestAdapter | MIT |
 | ppy.SDL2-CS | zlib, by its source (SDL2#, Copyright (c) 2013-2024 Ethan Lee); the package itself declares none. It brings SDL2, also zlib |
 | ReactiveUI.Avalonia, System.Reactive | MIT |

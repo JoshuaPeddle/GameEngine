@@ -22,6 +22,9 @@ namespace GameEngine.Runner.Avalonia
         public static Action? FirstFramePresented;
         public static Func<Core.Vec2>? InputViewportSize;
 
+        /// <summary>What the desktop window is called. Its icon is icon.png beside the program, if there is one.</summary>
+        public static string? WindowTitle;
+
         public override void Initialize()
         {
             AvaloniaXamlLoader.Load(this);

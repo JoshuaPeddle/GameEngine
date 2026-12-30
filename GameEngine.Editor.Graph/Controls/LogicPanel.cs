@@ -432,6 +432,9 @@ public sealed class LogicPanel : UserControl
         if (changes.Removed.Count > 0) told.Add("Gone: " + string.Join(", ", changes.Removed.Take(4)) + (changes.Removed.Count > 4 ? $" and {changes.Removed.Count - 4} more" : "") + ".");
         status.Text = told.Count > 0 ? string.Join(" ", told) : logic.StepCount == 0 ? "No steps yet." : $"{Count(logic.Events.Count, "trigger")} and {Count(logic.Methods.Count, "behaviour")}, read from {Count(files, "source file")}."
             + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
+        if (ending == null) return;
+        status.Text = ending + "\n" + status.Text;
+        ending = null;
     }
 
     private void Mark(GraphChanges marks) => Canvas.State = Canvas.State with { Changes = marks.Any ? marks : null, ChangeStrength = 1, SelectedRow = null };
@@ -558,7 +561,9 @@ public sealed class LogicPanel : UserControl
     public async Task StartPlayingAsync(bool selfDriven = true)
     {
         if (shown is not { } from || scene is not { } read) return;
+        if (!play.IsEnabled) { status.Text = NoPlayNote; return; }
         starting?.Cancel();
+        ending = null;
         var cancel = starting = new CancellationTokenSource();
         try
         {
@@ -595,6 +600,7 @@ public sealed class LogicPanel : UserControl
         starting?.Cancel();
         starting = null;
         clock.Stop();
+        if (IsPlaying && scene != null) Tell(scene.Logic, LogicChanges.None);
         Preview.Dispose();
         Stopped = Preview.Ended;
         play.Content = "Play and trace";
@@ -616,11 +622,23 @@ public sealed class LogicPanel : UserControl
             await Preview.StepAsync(seconds);
             if (Preview is not { Heat: { } heat, Game: { } game }) return;
             Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = game.CurrentStages() };
-            if (game.Problem is { } problem) { status.Text = problem; clock.Stop(); }
+            if (game.Problem is { } problem) EndWith(problem);
             else if (!game.IsOnTracedScene) status.Text = "The game has moved to another scene. Counts here stay as they were.";
         }
-        catch (Exception problem) { clock.Stop(); status.Text = "The game stopped: " + problem.Message; }
+        catch (Exception problem) { EndWith("The game stopped: " + problem.Message); }
     }
+
+    // It has ended by itself, so there is nothing left to stop. What happened stays readable, also
+    // when an edit was waiting for the game to end and is shown now.
+    private void EndWith(string problem)
+    {
+        bool editWaits = unread != null;
+        StopPlaying();
+        status.Text = problem;
+        ending = editWaits ? problem : null;
+    }
+
+    private string? ending;
 
     // The side column takes room from the graph, so it waits until there is something in it.
     private void RevealSide()
