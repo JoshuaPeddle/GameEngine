@@ -14,4 +14,8 @@
   <ItemGroup>
     <ProjectReference Include="..\GameTemplate\GameTemplate.csproj" />
   </ItemGroup>
+  <!-- The window's icon, once the game has one. -->
+  <ItemGroup>
+    <None Include="icon.png" Condition="Exists('icon.png')" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

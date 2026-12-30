@@ -12,6 +12,7 @@ internal sealed class Program
     public static int Main(string[] args)
     {
         AudioBackends.Factory = SdlAudioBackend.Create;
+        App.WindowTitle = "GameTemplate";
         App.StartupScene = () => new MainScene();
         return BuildAvaloniaApp().StartGame(args);
     }

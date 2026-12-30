@@ -31,8 +31,12 @@ public static class BuildMemory
                 continue;
 
             var same = kept.Sources == Sources(project, what);
-            var changes = project.Journal.Since(kept.LastWorked ?? DateTimeOffset.MinValue).TakeLast(MostChanges).ToArray();
-            var since = changes.Length == 0 ? string.Empty : $" since {(changes.Length == 1 ? "this change" : "these changes")}: {string.Join("; ", changes)}";
+            // The first change after it last worked is the likeliest to blame, so the later ones are
+            // what is left out when there are many.
+            var all = project.Journal.Since(kept.LastWorked ?? DateTimeOffset.MinValue);
+            var changes = all.Take(MostChanges).ToArray();
+            var since = changes.Length == 0 ? string.Empty
+                : $" since {(all.Count == 1 ? "this change" : "these changes, the first one first")}: {string.Join("; ", changes)}{(all.Count > changes.Length ? $"; and {all.Count - changes.Length} more" : string.Empty)}";
 
             if (!kept.Works && same)
                 return new BuildStanding($"The {what} did not compile when last built{since}.", changes, kept.Errors);

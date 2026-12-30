@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using GameEngine.Core.Systems;
 using static SDL2.SDL;
 
@@ -77,7 +78,10 @@ namespace GameEngine.Audio.Sdl
             }
             catch (DllNotFoundException exception)
             {
-                return $"The SDL2 native library is not present: {exception.Message}";
+                // SDL2 comes with the package for every desktop but this one.
+                return OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                    ? "SDL2 is not installed. On ARM Linux it comes from the system: sudo apt install libsdl2-2.0-0"
+                    : $"The SDL2 native library is not present: {exception.Message}";
             }
             catch (Exception exception)
             {
@@ -118,7 +122,7 @@ namespace GameEngine.Audio.Sdl
         public void StopAll() => _mixer.StopAll();
 
         // Decoded once per file, away from the game's thread: a song takes long enough to drop frames.
-        private Task<SoundClip?> Load(string path) => _clips.GetOrAdd(path, wanted => Task.Run(() =>
+        private Task<SoundClip?> Load(string path) => _clips.GetOrAdd(path, wanted => !Exists(wanted) ? Task.FromResult<SoundClip?>(null) : Task.Run(() =>
         {
             try
             {
@@ -130,6 +134,16 @@ namespace GameEngine.Audio.Sdl
                 return null;
             }
         }));
+
+        // Said at once, so that a caller learns that nothing will be heard.
+        private bool Exists(string path)
+        {
+            if (File.Exists(Path.Combine(_assetRoot, path)))
+                return true;
+
+            _problem = $"{path} cannot be played: there is no such file in {_assetRoot}.";
+            return false;
+        }
 
         public void Dispose()
         {

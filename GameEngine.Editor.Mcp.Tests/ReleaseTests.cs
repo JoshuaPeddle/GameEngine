@@ -70,6 +70,8 @@ public class ReleaseTests
         using var android = SKBitmap.Decode(Path.Combine(Game, "src", "Shipped.Android", "Icon.png"));
         var plist = File.ReadAllText(Path.Combine(Game, "src", "Shipped.iOS", "Info.plist"));
         var page = File.ReadAllText(Path.Combine(Game, "src", "Shipped.Browser", "wwwroot", "index.html"));
+        var window = File.Exists(Path.Combine(Game, "src", "Shipped.Desktop", "icon.png"));
+        var program = File.ReadAllText(Path.Combine(Game, "src", "Shipped.Desktop", "Program.cs"));
         await _server.DoAsync("undo", new { });
 
         Assert.Multiple(() =>
@@ -78,6 +80,8 @@ public class ReleaseTests
             Assert.That(android.Width, Is.EqualTo(512));
             Assert.That(plist, Does.Contain("AppIcon.appiconset").And.Contain("<string>3.0</string>"), "both changes to one file survive");
             Assert.That(page, Does.Contain("rel=\"icon\""));
+            Assert.That(window, Is.True);
+            Assert.That(program, Does.Contain("App.WindowTitle = \"Ship & Go\";"));
         });
     }
 
@@ -214,5 +218,40 @@ public class ReleaseTests
         File.Delete(file);
 
         Assert.That(warnings.Any(problem => problem.Contains("FPS")), Is.EqualTo(warned));
+    }
+}
+
+public class GameNoticesTests
+{
+    private const string Record = """
+        {
+          "targets": { "net10.0": {
+            "Known/1.0.0": { "type": "package", "runtime": { "lib/net10.0/Known.dll": {} } },
+            "OnlyForBuilding/1.0.0": { "type": "package", "runtime": { "lib/net10.0/_._": {} } },
+            "Mystery/2.0.0": { "type": "package", "runtime": { "lib/net10.0/Mystery.dll": {} } },
+            "MyGame/1.0.0": { "type": "project" } } },
+          "packageFolders": { "FOLDER": {} },
+          "project": { "frameworks": { "net10.0": {} } }
+        }
+        """;
+
+    [Test]
+    public void WhatShipsIsListedWithItsTermsAndNetWhereNuGetDoesNotKnowOfIt()
+    {
+        using var temporary = new TemporaryFolder();
+        temporary.Write("packages/known/1.0.0/known.nuspec", "<package><metadata><authors>A. Person</authors><license type=\"expression\">MIT</license></metadata></package>");
+        temporary.Write("packages/mystery/2.0.0/mystery.nuspec", "<package><metadata><projectUrl>https://example.com/mystery</projectUrl></metadata></package>");
+        var record = temporary.Write("project.assets.json", Record.Replace("FOLDER", Path.Combine(temporary.Path, "packages").Replace("\\", "/")));
+
+        var notices = GameNotices.Collect(record, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(notices.Text, Does.Contain("Known 1.0.0").And.Contain("Copyright (c) A. Person\n\nPermission is hereby granted"));
+            Assert.That(notices.Text, Does.Contain("https://example.com/mystery"));
+            Assert.That(notices.Text, Does.Not.Contain("OnlyForBuilding").And.Not.Contain("MyGame"));
+            Assert.That(notices.Text, Does.Contain("\n.NET 10.").And.Contain(".NET Foundation"));
+            Assert.That(notices.Unknown, Is.EqualTo(new[] { "Mystery" }), "someone has to look its terms up");
+        });
     }
 }
