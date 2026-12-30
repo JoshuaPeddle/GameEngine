@@ -60,7 +60,7 @@ public sealed class ConfinedFolder
         if (IsSecret(segments[^1]))
             throw new OperationException(
                 $"'{path}' is not allowed: signing keys and credentials are never read or written here. "
-                + "Refer to them by environment variable name instead.");
+                + "The user keeps them elsewhere and names a signing file when starting the server.");
 
         if (writing && segments[..^1].Intersect(BuildFolders, StringComparer.OrdinalIgnoreCase).Any())
             throw new OperationException($"'{path}' is not allowed: bin and obj are build output, which the next build replaces.");
@@ -69,7 +69,8 @@ public sealed class ConfinedFolder
     public static bool IsSecret(string fileName) =>
         SecretExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase)
         || fileName.Equals(".env", StringComparison.OrdinalIgnoreCase)
-        || fileName.StartsWith(".env.", StringComparison.OrdinalIgnoreCase);
+        || fileName.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)
+        || fileName.Equals("keystore.properties", StringComparison.OrdinalIgnoreCase);
 
     public IEnumerable<string> Files(string? below = null)
     {

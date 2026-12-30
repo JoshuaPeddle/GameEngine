@@ -67,7 +67,7 @@ public class BuildingTests
     [Test]
     public async Task ALongJobAnswersWithAnIdAndGivesItsResultLater()
     {
-        await using var jobs = new JobBoard(Secrets.None);
+        await using var jobs = new JobBoard(SigningFiles.None);
         var finish = new TaskCompletionSource();
 
         var first = await jobs.RunAsync("Baking", null, 0, async (progress, _) =>
@@ -86,7 +86,7 @@ public class BuildingTests
     [Test]
     public async Task ACancelledJobStopsItsWork()
     {
-        await using var jobs = new JobBoard(Secrets.None);
+        await using var jobs = new JobBoard(SigningFiles.None);
         var (working, stopped) = (new TaskCompletionSource(), new TaskCompletionSource());
 
         var started = await jobs.RunAsync("Baking", null, 0, async (_, cancellation) =>
@@ -115,11 +115,11 @@ public class BuildingTests
     public async Task AResultOutlivesTheSessionThatMadeIt()
     {
         using var temporary = new TemporaryFolder();
-        await using (var jobs = new JobBoard(Secrets.None))
+        await using (var jobs = new JobBoard(SigningFiles.None))
             await jobs.RunAsync("Baking", temporary.Path, 10, (_, _) => Task.FromResult(OperationResult.Of("Baked.")), default);
 
         var id = Path.GetFileNameWithoutExtension(Directory.EnumerateFiles(temporary.Path).Single());
-        await using var later = new JobBoard(Secrets.None);
+        await using var later = new JobBoard(SigningFiles.None);
         var found = await later.WaitAsync(id, temporary.Path, 0, default);
 
         Assert.That(found.ToJson(), Does.Contain("Baked."));

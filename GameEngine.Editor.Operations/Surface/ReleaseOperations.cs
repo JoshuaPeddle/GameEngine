@@ -29,7 +29,7 @@ internal sealed class ReleaseOperations(EditorSession session)
         GamePlatform platform,
         [Description("Desktop only: osx-arm64, osx-x64, win-x64, win-arm64, linux-x64 or linux-arm64. Defaults to this machine's.")] string? runtime = null,
         [Description("Android only: make an .aab for Google Play instead of an .apk.")] bool? appBundle = null,
-        [Description("Android only: sign with your own key, after the build, which never sees it. Without it, a debug key that stores refuse is used.")] AndroidSigning? androidSigning = null,
+        [Description("Android only: name of the user's signing file, without its extension, to sign with their own key. The user sets it up with --signing-file when starting the server. Without it, a debug key that stores refuse is used.")] string? androidSigning = null,
         [Description("iOS only: make a signed .ipa for devices.")] IosSigning? iosSigning = null,
         [Description("Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait.")] int? waitSeconds = null,
         CancellationToken cancellation = default)
@@ -54,7 +54,7 @@ internal sealed class ReleaseOperations(EditorSession session)
         var order = new ReleaseOrder(platform, runtime, appBundle ?? false, androidSigning, iosSigning);
         return await session.Jobs.RunAsync($"Building {platform}", project.State.Jobs, waitSeconds, async (progress, stop) =>
         {
-            var outcome = await new ReleaseBuilder(project, session.Secrets).BuildAsync(order, progress, stop);
+            var outcome = await new ReleaseBuilder(project, session.Signing).BuildAsync(order, progress, stop);
             return outcome.Package is { } package
                 ? OperationResult.Of($"Built {package.Path}, {package.Bytes / 1024.0 / 1024:0.0} MB.", new { succeeded = true, package, outcome.Seconds })
                 : OperationResult.Of($"The {platform} build failed.", new
@@ -69,7 +69,7 @@ internal sealed class ReleaseOperations(EditorSession session)
     }
 
     private static void Check(
-        OpenProject project, GamePlatform platform, string? runtime, bool? appBundle, AndroidSigning? androidSigning, IosSigning? iosSigning)
+        OpenProject project, GamePlatform platform, string? runtime, bool? appBundle, string? androidSigning, IosSigning? iosSigning)
     {
         if (!project.Game.Heads.ContainsKey(platform))
             throw new OperationException($"This project has no {platform} version. It has: {string.Join(", ", project.Game.Heads.Keys.Order())}.");

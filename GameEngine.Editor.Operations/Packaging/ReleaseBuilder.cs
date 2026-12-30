@@ -13,13 +13,16 @@ public sealed record ReleasePackage(string Path, long Bytes, string Sha256, stri
 
 public sealed record ReleaseOutcome(ReleasePackage? Package, IReadOnlyList<BuildDiagnostic> Diagnostics, double Seconds, string Log);
 
-public sealed record ReleaseOrder(GamePlatform Platform, string? Runtime, bool AppBundle, AndroidSigning? Android, IosSigning? Ios);
+public sealed record ReleaseOrder(GamePlatform Platform, string? Runtime, bool AppBundle, string? AndroidKey, IosSigning? Ios);
 
-public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
+public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 {
     public static readonly string[] DesktopRuntimes = ["osx-arm64", "osx-x64", "win-x64", "win-arm64", "linux-x64", "linux-arm64"];
 
     private const string OutputFolder = "artifacts";
+
+    // The day Google Play compares with: https://developer.android.com/studio/publish/app-signing
+    private static readonly DateTime GooglePlayNeedsKeysUntil = new(2033, 10, 22, 0, 0, 0, DateTimeKind.Utc);
 
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(40);
     private static readonly TimeSpan LockPatience = TimeSpan.FromMinutes(10);
@@ -32,7 +35,9 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         var temporary = Path.Combine(project.SessionFolder, "release-" + Guid.NewGuid().ToString("n")[..6]);
         var work = Path.Combine(temporary, "out");
         Directory.CreateDirectory(temporary);
-        var alreadyThere = BuildFolders().Where(Directory.Exists).ToHashSet();
+        DeleteLeftovers();
+        var ours = BuildFolders().Where(folder => !Directory.Exists(folder)).ToArray();
+        await File.WriteAllLinesAsync(LeftoversFile, ours, cancellation);
         try
         {
             return order.Platform switch
@@ -47,9 +52,36 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         {
             Directory.Delete(temporary, recursive: true);
 
-            // Hundreds of megabytes per platform that nothing needs once there is a package.
-            foreach (var folder in BuildFolders().Where(folder => !alreadyThere.Contains(folder) && Directory.Exists(folder)))
-                Directory.Delete(folder, recursive: true);
+            DeleteLeftovers();
+        }
+    }
+
+    // Hundreds of megabytes per platform that nothing needs once there is a package. What this
+    // builder is about to make is written down first, so that whoever comes after a build that
+    // was killed knows what may go and what was the user's own.
+    private string LeftoversFile => Path.Combine(project.State.Folder, "release-folders.txt");
+
+    private void DeleteLeftovers()
+    {
+        if (!File.Exists(LeftoversFile))
+            return;
+
+        var may = BuildFolders().ToHashSet();
+        foreach (var folder in File.ReadAllLines(LeftoversFile).Where(folder => may.Contains(folder) && Directory.Exists(folder)))
+            Directory.Delete(folder, recursive: true);
+        File.Delete(LeftoversFile);
+    }
+
+    /// <summary>Clears up after a release build that was killed. Leaves one that is running alone.</summary>
+    public async Task DeleteAbandonedAsync()
+    {
+        try
+        {
+            using var held = await project.State.LockAsync("build", TimeSpan.Zero, default);
+            DeleteLeftovers();
+        }
+        catch (Exception problem) when (problem is OperationException or IOException or UnauthorizedAccessException)
+        {
         }
     }
 
@@ -108,7 +140,7 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         var signer = new PackageSigner(JavaKit.Find()!.Value.Folder, Doctor.AndroidSdkFolder(), temporary);
 
         progress.Latest = "Looking at the key.";
-        var wanted = order.Android == null ? null : await signer.FindKeyAsync(order.Android, secrets, cancellation);
+        var wanted = order.AndroidKey == null ? null : await signer.FindKeyAsync(signing.Open(order.AndroidKey), cancellation);
 
         var outcome = await RunAsync(
         [
@@ -124,15 +156,21 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         var package = Path.Combine(temporary, "package" + extension);
         File.Move(built, package);
         progress.Latest = "Signing it.";
+        var alias = string.Empty;
         if (wanted != null)
-            await signer.SignAsync(package, order.Android!, secrets, wanted, cancellation);
+        {
+            var key = signing.Open(order.AndroidKey!);
+            alias = key.Alias;
+            await signer.SignAsync(package, key, wanted, cancellation);
+        }
 
         // What is said about the signature is what the finished file says, never what was asked for.
         var signature = await signer.ReadAsync(package, cancellation) switch
         {
             null => "unsigned: phones and Google Play refuse it",
             { IsDebugKey: true } => "debug key: installs on a phone for testing; Google Play refuses it",
-            { } by when by == wanted => $"release key '{order.Android!.KeyAlias}' of {by.Owner}, certificate SHA-256 {by.Sha256}",
+            { } by when by.Sha256 == wanted?.Signs.Sha256 => $"release key '{alias}' of {wanted.Signs.Owner}, valid until {wanted.Expires:yyyy-MM-dd}, certificate SHA-256 {by.Sha256}"
+                + (wanted.Expires > GooglePlayNeedsKeysUntil ? string.Empty : ". GOOGLE PLAY REFUSES THIS KEY: it has to be valid until after 22 October 2033"),
             { } by => $"the key of {by.Owner}, which was not asked for here; certificate SHA-256 {by.Sha256}"
         };
 
