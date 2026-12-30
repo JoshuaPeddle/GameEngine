@@ -168,7 +168,7 @@
     <Setter Property="MinWidth" Value="0"/>
     <Setter Property="MinHeight" Value="0"/>
   </Style>
-  <Style Selector="GridSplitter:pointerover, GridSplitter:focus">
+  <Style Selector="GridSplitter:pointerover, GridSplitter:focus-visible">
     <Setter Property="Background" Value="{DynamicResource FocusBrush}"/>
   </Style>
 

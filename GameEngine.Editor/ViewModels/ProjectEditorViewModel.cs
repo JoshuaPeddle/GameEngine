@@ -262,6 +262,7 @@ namespace GameEngine.Editor.ViewModels
             ProjectFolderPath = filePath;
             await _parentViewModel.ReloadAssetsAsync(projectFolder);
             _parentViewModel.Live.Open(filePath);
+            _parentViewModel.Code.ShowStart();
         }
 
         public async Task SaveProject()

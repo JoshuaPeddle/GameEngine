@@ -121,6 +121,13 @@ namespace GameEngine.Editor.ViewModels
             return true;
         }
 
+        /// <summary>Opens the code a game starts with, so that there is something to read from the first moment.</summary>
+        public void ShowStart()
+        {
+            if (Document == null)
+                SelectedFile = Files.FirstOrDefault(file => System.IO.Path.GetFileName(file.Path) == "MainScene.cs") ?? Files.FirstOrDefault();
+        }
+
         public bool IsOpen(string path) => _open.ContainsKey(ConfinedFolder.RealPath(path));
 
         public void CheckDisk()

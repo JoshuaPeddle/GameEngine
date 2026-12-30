@@ -106,7 +106,7 @@
         <Border DockPanel.Dock="Top" Classes="PaneHead" Background="{DynamicResource PaneBrush}">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
-              <TextBlock Classes="Small Quiet" Text="{Binding FramesPerSecond, StringFormat='{}{0} frames a second'}" VerticalAlignment="Center" IsVisible="{Binding IsShowingGame}"/>
+              <CheckBox IsChecked="{Binding ShowsFrameRate, Mode=TwoWay}" Content="{Binding FrameRateText}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="Show how often the picture is drawn in a second"/>
               <CheckBox Content="Boxes" IsChecked="{Binding ShowsBoxes, Mode=TwoWay}" IsVisible="{Binding !IsShowingNothing}" ToolTip.Tip="Draw an outline around everything that can be touched"/>
               <CheckBox Content="Simulate" IsChecked="{Binding IsSimulating, Mode=TwoWay}" IsVisible="{Binding IsShowingLevel}" ToolTip.Tip="Let everything in the level move and collide. It goes back to its place afterwards."/>
               <Button Content="Edit code" Classes="Plain" Command="{Binding SceneCatalog.EditSceneCommand}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="Open the code of the scene that is running"/>
@@ -170,6 +170,7 @@
                               IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNull}}"/>
             <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     KeyboardNavigation.TabNavigation="Continue"
                      AutomationProperties.Name="Components of the selected entity">
               <ListBox.Styles>
                 <!-- A form to fill in: the selected one gets an outline, so that its text keeps its colours. -->

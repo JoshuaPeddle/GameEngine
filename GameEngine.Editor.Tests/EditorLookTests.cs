@@ -236,6 +236,20 @@ public class EditorLookTests
     }
 
     [AvaloniaTest]
+    public void TheTabKeyGoesFromFieldToFieldOfAComponent()
+    {
+        Show(Sizes[0], withGame: true);
+        Editor.SelectedTab = (int)EditorTab.Level;
+        Editor.LevelEditor.Level.SelectedLevelEntity = Editor.LevelEditor.Level.LevelEntities[0];
+        Settle();
+        _window.GetVisualDescendants().OfType<TextBox>().Single(field => AutomationProperties.GetName(field) == "Position X").Focus();
+
+        _window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Tab, Avalonia.Input.RawInputModifiers.None);
+
+        Assert.That(_window.FocusManager?.GetFocusedElement() is Control now ? AutomationProperties.GetName(now) : null, Is.EqualTo("Position Y"));
+    }
+
+    [AvaloniaTest]
     public void ProblemsAreMarkedWhereTheyAreAndMoveWithTheCode()
     {
         Show(Sizes[0], withGame: true);

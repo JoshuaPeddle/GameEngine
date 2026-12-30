@@ -161,6 +161,7 @@ public class DecisionTests
             Assert.That((Level.LevelFilePath, Level.LevelEntities.Count, Level.HasUnsavedChanges), Is.EqualTo(((string?)null, 0, false)));
             Assert.That(Level.SelectedLevelFile, Is.EqualTo(LevelFile("Skip", "level1")));
             Assert.That(_editor.Code.Files.Select(file => file.Name), Does.Contain("src/Skip/SkipScene.cs").And.Not.Contain("src/Hop/HopScene.cs"));
+            Assert.That(_editor.Code.SelectedFile?.Name, Is.EqualTo("src/Skip/SkipScene.cs"), "there is something to read at once");
         });
     }
 

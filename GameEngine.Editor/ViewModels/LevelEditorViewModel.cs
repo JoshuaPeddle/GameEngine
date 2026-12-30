@@ -6,6 +6,7 @@ using GameEngine.Core;
 using GameEngine.Core.Components;
 using GameEngine.Core.Utils;
 using GameEngine.Editor.Magic;
+using GameEngine.Editor.Services;
 using ReactiveUI;
 using Unit = ReactiveUI.Primitives.RxVoid;
 
@@ -395,8 +396,28 @@ namespace GameEngine.Editor.ViewModels
         public int FramesPerSecond
         {
             get => _framesPerSecond;
-            set => this.RaiseAndSetIfChanged(ref _framesPerSecond, value);
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _framesPerSecond, value);
+                if (ShowsFrameRate)
+                    this.RaisePropertyChanged(nameof(FrameRateText));
+            }
         }
+
+        private const string FrameRateSetting = "level.frameRate";
+        private bool _showsFrameRate = EditorSettings.Current.Get(FrameRateSetting) == 1;
+        public bool ShowsFrameRate
+        {
+            get => _showsFrameRate;
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _showsFrameRate, value);
+                this.RaisePropertyChanged(nameof(FrameRateText));
+                EditorSettings.Current.Set(FrameRateSetting, value ? 1 : 0);
+            }
+        }
+
+        public string FrameRateText => ShowsFrameRate ? $"Frame rate: {FramesPerSecond}" : "Frame rate";
 
         private bool _boxesInLevel = true;
         private bool _boxesInGame;
