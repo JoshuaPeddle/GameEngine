@@ -56,6 +56,41 @@ public class LevelDocumentViewModelTests
     }
 
     [Test]
+    public void RemoveEntity_IsOfferedOnlyWhileAnEntityIsSelected()
+    {
+        var editor = NewLevelEditor();
+        System.Windows.Input.ICommand remove = editor.RemoveEntityCommand;
+        Assert.That(remove.CanExecute(null), Is.False);
+
+        Run(editor.AddEntityCommand.Execute());
+        Assert.That(remove.CanExecute(null), Is.True);
+
+        editor.SelectedLevelEntity = null;
+        Assert.That(remove.CanExecute(null), Is.False);
+    }
+
+    [Test]
+    public async Task Save_IsOfferedOnlyWhileTheCodeHasChanges()
+    {
+        string file = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"{Guid.NewGuid():n}.cs");
+        await File.WriteAllTextAsync(file, "class A;");
+        try
+        {
+            var editor = new CodeEditorViewModel(file);
+            await editor.InitializeAsync();
+            System.Windows.Input.ICommand save = editor.SaveCommand;
+            Assert.That(save.CanExecute(null), Is.False);
+
+            editor.SourceCode = "class B;";
+            Assert.That(save.CanExecute(null), Is.True);
+
+            editor.MarkSaved();
+            Assert.That(save.CanExecute(null), Is.False);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Test]
     public void RemoveEntity_ClearsTheSelectionWhenTheLastOneGoes()
     {
         var editor = NewLevelEditor();
