@@ -2,7 +2,7 @@ name: GitHub Pages
 
 on:
   push:
-    branches: [master, reliability-plan]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,21 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - uses: actions/configure-pages@v6
+      # While the product has only a working title, the demo is published as it always was. The new
+      # site takes its place once site/product.json says that the name is confirmed.
+      - name: Choose between the demo and the new site
+        id: what
+        run: |
+          confirmed=$(jq .nameConfirmed site/product.json)
+          echo "site=$confirmed" >> "$GITHUB_OUTPUT"
+          if [ "$confirmed" != true ]; then
+            echo "::notice::The name is not confirmed, so only the demo is published, as before."
+          fi
+      - name: Check the public claims
+        if: steps.what.outputs.site == 'true'
+        run: |
+          dotnet run site/build.cs -- ready
+          dotnet run site/build.cs -- check
       - name: Install WebAssembly workload
         run: dotnet workload install wasm-tools
       - name: Publish browser client
@@ -36,10 +51,25 @@ jobs:
           test -f artifacts/browser/wwwroot/index.html
           test -f artifacts/browser/wwwroot/main.js
           test -f artifacts/browser/wwwroot/_framework/dotnet.js
-          touch artifacts/browser/wwwroot/.nojekyll
+      - name: Publish the demo alone
+        if: steps.what.outputs.site != 'true'
+        run: |
+          mkdir -p artifacts/site
+          cp -R artifacts/browser/wwwroot/. artifacts/site/
+          touch artifacts/site/.nojekyll
+      # The pages are plain files at the root; the game is in play/.
+      - name: Build the pages
+        if: steps.what.outputs.site == 'true'
+        run: |
+          dotnet run site/build.cs -- build artifacts/site
+          mkdir -p artifacts/site/play
+          cp -R artifacts/browser/wwwroot/. artifacts/site/play/
+          test -f artifacts/site/index.html
+          test -f artifacts/site/llms.txt
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: artifacts/browser/wwwroot
+          path: artifacts/site
+          include-hidden-files: true
   deploy:
     needs: build
     runs-on: ubuntu-latest

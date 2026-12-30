@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{pageTitle}}</title>
+<meta name="description" content="{{pageDescription}}">
+<link rel="canonical" href="{{canonical}}">
+{{alternate}}
+<link rel="describedby" type="text/markdown" href="{{root}}llms.txt">
+<link rel="icon" type="image/svg+xml" href="{{root}}assets/icon.svg">
+<link rel="stylesheet" href="{{root}}style.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{name}}">
+<meta property="og:title" content="{{pageTitle}}">
+<meta property="og:description" content="{{pageDescription}}">
+<meta property="og:url" content="{{canonical}}">
+<meta property="og:image" content="{{site}}assets/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Describe a 2D game. Your AI agent makes it. Beside the words, a moth catches pollen at night.">
+<meta name="twitter:card" content="summary_large_image">
+{{structuredData}}
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+<a class="brand" href="{{root}}"><img src="{{root}}assets/icon.svg" alt="" width="32" height="32">{{name}}</a>
+<nav aria-label="Site">
+<a href="{{root}}agents/">Agent guide</a>
+<a href="{{root}}tools/">Tools</a>
+<a href="{{root}}csharp/">C#</a>
+<a href="{{root}}demos/">Demos</a>
+<a href="{{repo}}">Source</a>
+</nav>
+</header>
+<main id="main">
+{{content}}
+</main>
+<footer>
+<p>{{name}} is free and MIT licensed. No account, no tracking on this site.</p>
+<p><a href="{{root}}llms.txt">llms.txt</a> <a href="{{root}}compare/">Compared with other engines</a> <a href="{{repo}}/issues">Report a problem</a></p>
+</footer>
+</body>
+</html>

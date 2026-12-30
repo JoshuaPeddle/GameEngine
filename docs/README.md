@@ -1,13 +1,34 @@
-# GameEngine — Engineering Docs
+# Documentation
 
-Working documentation for the GameEngine project: a full code review, a tracked
-findings register, a phased action plan, and the reproduction harness that backs
-the behavioural claims.
+New here? Start with the [README](../README.md).
 
-## Contents
+## Guides
+
+| Document | What it is for |
+|---|---|
+| [Agent guide](agent-guide.md) | Set up an AI agent, make a first game, recover from mistakes |
+| [Agent tools](agent-tools.md) | Every MCP tool with its arguments, generated from the server |
+| [Write a game in C#](write-in-csharp.md) | Start by hand, without an agent |
+| [Engine reference](engine-reference.md) | Components, input, assets, level files, embedding, testing |
+| [Scripting](16-scripting.md) | Writing games in C#: patterns, quiet failures, costs |
+| [Compiler warnings](20-analyzer.md) | `GAME001` to `GAME007`, and how to turn one off |
+| [Script reports](19-script-reports.md) | Finding out what a slow frame spent its time on |
+| [Visual effects](12-render-effects.md) | Shaders, colour, bloom, camera response |
+| [Frame pacing](14-frame-pacing.md) | Saving battery when nothing moves |
+| [UI kit](13-ui-kit.md) | Buttons, panels and themes |
+| [Phones](09-mobile-platforms.md) and [sound](11-platform-audio.md) | What each platform needs |
+| [Sample games](sample-games.md) | How to play and run them |
+| [Moth Light](moth-light.md) | One request, two assistants, and what they made. The [record](moth-light-record.md) has the numbers. |
+| [Compared with other engines](compared-with-other-engines.md) | When to choose another one |
+
+## For the maintainers
+
+The rest is the working record of the project: reviews, a findings register, plans and measurements.
+They describe the engine at the time they were written.
 
 | Document | What it's for |
 |---|---|
+| [`release-checklist.md`](release-checklist.md) | The steps only the owner can do to publish the tool, in order. |
 | [`01-review.md`](01-review.md) | Full narrative review, organised by subsystem. Read this first. |
 | [`02-findings.md`](02-findings.md) | Every finding with a stable ID (`GE-01`…`GE-104`), severity, location, and status. The tracking surface. |
 | [`03-action-plan.md`](03-action-plan.md) | Phased, checkboxed work plan. This is what we execute against. |
