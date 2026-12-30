@@ -36,4 +36,5 @@
   <ItemGroup>
     <Using Include="NUnit.Framework" />
   </ItemGroup>
+  <Import Project="../GameEngine.Analyzers/FromSource.targets" />
 </Project>

@@ -15,7 +15,6 @@ public sealed class SceneVoidBastion : Scene
     private Assets assets = null!;
     private EntityManager entities = null!;
     private AudioSystem? audio;
-    private Entity inputCarrier = null!;
     private Entity range = null!;
     private Entity resultPanel = null!;
     private CText resultTitle = null!;
@@ -120,8 +119,6 @@ public sealed class SceneVoidBastion : Scene
         resultTitle = Label("bastionResultTitle", "", new Vec2(210, 370), 30, "#75FFF1", 210);
         resultStats = Label("bastionResultStats", "", new Vec2(210, 412), 20, "#E3F5FF", 210);
         resultKeys = Label("bastionResultKeys", "R / REBUILD       Q / RETURN TO MENU", new Vec2(210, 456), 17, "#A6BBCF", 210);
-        inputCarrier = entities.CreateEntity("bastionInput");
-        inputCarrier.AddComponent<CInput>();
         Bind(inputManager, GeKeys.Left, () => Select(SelectedPad - 1));
         Bind(inputManager, GeKeys.Right, () => Select(SelectedPad + 1));
         Bind(inputManager, GeKeys.Up, () => Select(SelectedPad - 3));
@@ -152,7 +149,7 @@ public sealed class SceneVoidBastion : Scene
     {
         string name = "Bastion" + key;
         input.AddAction(key, name);
-        input.ActionMapper.MapActionToComponent<CInput>(name, inputCarrier, (_, active) => { if (active) action(); }, oneShot: true);
+        input.OnPressed(name, action);
     }
 
     private void Select(int index) => SelectedPad = (index + turrets.Length) % turrets.Length;

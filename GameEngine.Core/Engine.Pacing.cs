@@ -67,6 +67,7 @@ public partial class Engine
             PumpPendingWork();
             if (!_isRunning || _pauseUntilFirstPresent || IsFaulted)
             {
+                ScriptStats?.DiscardFrame();
                 _suspendedPresentation = true;
                 return false;
             }
