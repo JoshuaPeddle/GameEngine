@@ -12,8 +12,9 @@ packages for the games it makes, and the play worker. It needs the .NET 10 SDK a
 It is not on nuget.org yet, so it is installed from a checkout:
 
 ```bash
+dotnet run site/build.cs -- records 0.2.0-trial
 dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.2.0-trial -o ~/.gameengine/feed
-dotnet tool install --global GameEngine.Tool --version 0.2.0-trial --source ~/.gameengine/feed
+dotnet tool install --global gameengine --version 0.2.0-trial --source ~/.gameengine/feed
 ```
 
 Then let it say what your client needs, or do it:
@@ -36,7 +37,7 @@ gameengine prepare                            # fetches what new games need, to 
 Without installing anything, once:
 
 ```bash
-dotnet tool exec GameEngine.Tool@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
+dotnet tool exec gameengine@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
 ```
 
 **Updates.** `dotnet tool update` changes the program and no game. A game keeps the engine it was made

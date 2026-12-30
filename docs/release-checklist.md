@@ -38,19 +38,14 @@ GitHub [redirects](https://docs.github.com/en/repositories/creating-and-managing
 
 ## 4. nuget.org
 
-**Wait for the packaging change.** Do nothing here until the pull request that packs the tool and rewrites [`nuget.yml`](../.github/workflows/nuget.yml) is merged. The workflow of today pushes five library packages for any tag that starts with `v` and never packs the tool. **Do not give it a key or a trusted publishing policy.** The new one has to:
-
-- make the records with `dotnet run site/build.cs -- records <version>`, and pack only the tool with them,
-- install that package from its folder and from nowhere else, and start it with `dotnet run site/build.cs -- start <installed command>`, which uses exactly the arguments in `server.json`,
-- publish only after both have worked, and only when you start it on purpose.
-
-Then:
+The workflow [`nuget.yml`](../.github/workflows/nuget.yml), called "Release the tool", packs the tool for six platforms, installs it from those packages alone, makes a game with it and starts it as its registry record says. It publishes only when you start it by hand on `master` and tick the box. No tag or push does it, and a version that ends in `-trial` is never published. The engine's libraries are not published on their own.
 
 1. **Create an account** at [nuget.org](https://www.nuget.org/users/account/LogOn). Needs a Microsoft account with two-factor sign-in, and a public user name. Put that name in `nugetOwner` in `site/product.json`.
-2. **Set up [trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)**, so that no key is stored anywhere. Needs: repository owner `JoshuaPeddle`, the repository's name, and the workflow file `nuget.yml`.
-3. **Try the package before it is public**, on a computer that has never seen this repository. Follow the [agent guide](agent-guide.md), but install from the folder with the package, with `--source` and not `--add-source`, which would also ask nuget.org. Try Windows too, or keep the note that says nobody has.
-4. **Publish.** A version on nuget.org can be hidden, never replaced or deleted.
-5. **Ask for the prefix:** [write to account@nuget.org](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) with your nuget.org display name and the prefixes you want. Reservation is not certain. Their criteria ask that the prefix clearly identifies you.
+2. **Set up [trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)** there, so that no key is stored anywhere. Needs: repository owner `JoshuaPeddle`, the repository's name, workflow file `nuget.yml`, environment `nuget`.
+3. **Prepare the repository.** In Settings, Environments, make one called `nuget`. You can make yourself a required reviewer, so that nothing is published without your click. In Settings, Secrets and variables, Actions, add a variable `NUGET_USER` with your nuget.org user name.
+4. **Try it first.** Start the workflow with the version and without the box. Download the packages it made, and follow the [agent guide](agent-guide.md) on a computer that has never seen this repository, installing from that folder with `--source`. Do not use `--add-source`, which would also ask nuget.org. Try Windows too, or keep the note that says nobody has.
+5. **Publish:** start it again with the box ticked. A version on nuget.org can be hidden, never replaced or deleted.
+6. **Ask for the prefix:** [write to account@nuget.org](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) with your nuget.org display name and the prefixes you want. Reservation is not certain. Their criteria ask that the prefix clearly identifies you.
 
 > Hello, I am the owner of the nuget.org account (display name). Please reserve the ID prefix (name) for it. It is the name of my open source game engine, at (repository address). The first package is (package address). Thank you.
 

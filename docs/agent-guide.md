@@ -20,30 +20,41 @@ You do not need a display, a graphics card, an account or an API key.
 
 ## 1. Install
 
-The tool is **not on nuget.org yet**, so there is no install command to give you. Until there is, build it from source. This takes a few minutes and puts everything in one folder:
+The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
 
 ```bash
 git clone https://github.com/JoshuaPeddle/GameEngine.git
 cd GameEngine
-dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
 ```
-
-A note about verifying workloads at the end is harmless. The last line of output names the folder. Check it:
 
 ```bash
-dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --help
+dotnet run site/build.cs -- records 0.1.0-trial
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.gameengine/feed
+dotnet tool install --global gameengine --version 0.1.0-trial --source ~/.gameengine/feed
 ```
 
-It prints the options and exits. If it prints an error instead, see [mistakes and recovery](#mistakes-and-recovery).
+To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
+
+`gameengine --help` should now answer. If the shell cannot find it, see [the command is not found](agent-guide.md#the-command-is-not-found).
+
+Then look at what your computer can do:
+
+```bash
+gameengine doctor
+```
+
+It says how to fix what is missing. A gap for Android or iOS does not matter for a desktop game. `gameengine prepare` fetches everything new games need, for work without a network later.
 
 ## 2. Connect your client
+
+`gameengine setup --projects ~/Games` prints the entry for Claude Code, Codex and any other client, with your own full paths. `gameengine setup claude --write --projects ~/Games` adds it, and so does `codex` in place of `claude`. `--remove` in place of `--write` takes it out again. The rest of this part does the same by hand.
 
 The server speaks MCP on its standard input and output. The client starts it. There is no port and nothing to keep running.
 
 ### Claude Code
 
 ```bash
-claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
 claude mcp list
 ```
 
@@ -54,54 +65,187 @@ Claude Code asks before each new tool. To allow all of this server's tools for o
 ### Codex
 
 ```bash
-codex mcp add gameengine -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+codex mcp add gameengine -- gameengine mcp --projects ~/Games
 ```
 
 `codex mcp list` shows it as enabled, which does not prove that it starts. Then add one line by hand, `startup_timeout_sec = 30`, because the default of 10 seconds can be too short. The entry in `~/.codex/config.toml` then looks like this, with your own full paths:
 
 ```toml
 [mcp_servers.gameengine]
-command = "dotnet"
-args = ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
+command = "/Users/you/.dotnet/tools/gameengine"
+args = ["mcp", "--projects", "/Users/you/Games"]
 startup_timeout_sec = 30
 ```
 
 Codex ends a tool call after 60 seconds unless `tool_timeout_sec` says otherwise. The server answers within about 45 seconds and hands longer work to `job_wait`, so the default is enough as long as you do not ask for a longer `waitSeconds`.
 
-### Any other stdio MCP client
+### Any other client
 
-Most clients take a JSON entry like this one. The file it goes in, and the name of the outer key, depend on the client:
+See [your own or your company's assistant](#your-own-or-your-companys-assistant).
+
+### No MCP client
+
+Every tool is also a command that takes JSON and prints JSON. This makes a game, reads the engine's overview, checks the game, plays one second of it and runs its tests:
+
+```bash
+gameengine project_create '{ "name": "MyGame" }' --projects ~/Games
+gameengine engine_reference '{ "topics": ["overview"] }' --projects ~/Games
+gameengine game_build --projects ~/Games --project MyGame
+gameengine play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }' --projects ~/Games --project MyGame --images ~/Games
+gameengine tests_run --projects ~/Games --project MyGame
+```
+
+- **A game ends with its command**, so `play_step` finds no running game. Give `play_start` all the steps, or continue where the last one stopped by adding `"recording": "last"`.
+- **Screenshots are files.** The answer names each one under `images`. Without `--images` they go to the temporary folder.
+- **To see the commands**, use `gameengine operations`, and `gameengine operations play_start` for the arguments of one.
+- A command that was refused prints an `error` that says what to do.
+
+## Your own or your company's assistant
+
+Any assistant works that can start a program on your computer and speak MCP with it over standard input and output. It needs one entry in its settings. This prints the entry with your own paths:
+
+```bash
+gameengine setup json --projects ~/Games
+```
+
+On a Mac. On Linux the paths begin with `/home/you` in place of `/Users/you`:
 
 ```json
 {
   "mcpServers": {
     "gameengine": {
-      "command": "dotnet",
-      "args": ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
+      "command": "/Users/you/.dotnet/tools/gameengine",
+      "args": ["mcp", "--projects", "/Users/you/Games"]
     }
   }
 }
 ```
 
-Use full paths. Clients start the server without a shell, so `~` is not expanded for the program itself. In VS Code the outer key is `servers`, in `.vscode/mcp.json`.
+On Windows, where nobody has tried it yet:
 
-### No MCP client
-
-Every tool is also a command that takes JSON and prints JSON. Run these in the folder you cloned. The first one also compiles, so it takes about a minute. This makes a game, reads the engine's overview, checks the game, plays one second of it and runs its tests:
-
-```bash
-play() { dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games "$@"; }
-play --engine-packages ~/.gameengine/mcp/engine-packages project_create '{ "name": "MyGame" }'
-play engine_reference '{ "topics": ["overview"] }'
-play --project MyGame game_build
-play --project MyGame --images ~/Games play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }'
-play --project MyGame tests_run
+```json
+{
+  "mcpServers": {
+    "gameengine": {
+      "command": "C:\\Users\\you\\.dotnet\\tools\\gameengine.exe",
+      "args": ["mcp", "--projects", "C:\\Users\\you\\Games"]
+    }
+  }
+}
 ```
 
-- **A game ends with its command**, so `play_step` finds no running game. Give `play_start` all the steps, or continue where the last one stopped by adding `"recording": "last"`.
-- **Screenshots are files.** The answer names each one under `images`. Without `--images` they go to the temporary folder.
-- **To see the commands**, use `play operations`, and `play operations play_start` for the arguments of one.
-- A command that was refused prints an `error` that says what to do.
+### Where does the entry go?
+
+In the file where the assistant keeps its MCP servers. Ask the assistant itself: "In which file do you keep your MCP servers, and what does an entry look like?" Or search its help for "MCP". If you know the file, this adds the entry, and then starts the server from what the file says:
+
+```bash
+gameengine setup json --write <file> --projects ~/Games
+gameengine doctor --config <file>
+```
+
+Comments, other servers and everything else outside this entry stay as they are. If you run `--write` again later, look whether what you added to the entry by hand is still in it. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
+
+### The file looks different
+
+- **Another outer key.** Most files say `mcpServers`. Some say `servers`. Use the one that is already there, and put only the inner part, from `"gameengine"` on, into it. `setup json --write` finds `servers` by itself when the file already keeps such entries there. For any other word, add `--key <word>`.
+- **Other names inside.** Some want `"type": "stdio"` in the entry as well, or the command and its arguments in one list. Copy the shape of an entry that works.
+- **No file, only a form.** Enter the command and each argument by itself: `mcp`, `--projects`, and the folder.
+
+### It does not start
+
+`gameengine doctor --config <file>` starts the server exactly as the file says, and names what is wrong. Most often it is the path.
+
+Use complete paths. The assistant starts the program without a shell, so `~`, `$HOME` and `%USERPROFILE%` mean nothing there. `which gameengine` on a Mac or on Linux, and `where gameengine` on Windows, print the path. In JSON every backslash is written twice. If `gameengine doctor` works in a terminal and the assistant still fails, it probably cannot find `dotnet`: give the entry an `env` with a `PATH` that holds the folder `which dotnet` names, if your assistant allows that.
+
+### How long may a call take?
+
+Allow at least 60 seconds. A call answers within about 45 seconds. Longer work goes on as a job, and the assistant asks for its result with `job_wait`. Only a call with a larger `waitSeconds` takes longer, up to 300 seconds; 330 covers that. The setting has a different name in every assistant, such as `timeout`, `timeoutSeconds` or `tool_timeout_sec`, and some count in milliseconds. Leave it out if you do not know its name. If you know it, let the tool write it: `setup json --write <file> --timeout-key <name>` adds 330, or 330000 when the name ends in `ms`. If your assistant counts in milliseconds under another name, correct the number yourself.
+
+### Each tool has to be allowed by name
+
+Then the entry alone is not enough: the assistant starts the server and refuses every tool. Look at another entry in the file, or at its comments, for the field that holds the names, and add it to this entry by hand after `--write`.
+
+These are all 29. `gameengine setup names` prints them too, one to a line and in one line with commas. Some assistants put the server's name in front, such as `gameengine__doctor`. If the other entries in the file do not, leave it out. If they do, `setup names --prefix gameengine__` prints them that way.
+
+```json
+[
+  "project_create", "project_open", "project_inspect", "project_configure", "engine_reference",
+  "doctor", "files_find", "files_read", "files_write", "files_edit",
+  "files_delete", "files_move", "level_read", "level_edit", "assets_list",
+  "asset_add", "game_build", "play_start", "play_step", "play_save",
+  "play_stop", "tests_run", "job_wait", "job_cancel", "release_check",
+  "release_build", "history", "undo", "redo"
+]
+```
+
+These only read, so they are the ones to allow without a question:
+
+```json
+[
+  "project_inspect", "engine_reference", "doctor", "files_find", "files_read",
+  "level_read", "assets_list", "job_wait", "release_check", "history"
+]
+```
+
+### It allows only a few tools
+
+Then try these 18. They are a suggestion, chosen from what assistants used in ten games. We have not tested whether they are enough by themselves. Keep `job_wait` in any set: without it, the result of a long build cannot be collected.
+
+```json
+[
+  "doctor", "project_create", "project_open", "engine_reference", "files_find",
+  "files_read", "files_write", "files_edit", "files_delete", "level_edit",
+  "asset_add", "game_build", "play_start", "play_step", "tests_run",
+  "job_wait", "release_build", "undo"
+]
+```
+
+### It cannot see pictures
+
+The game's state comes as text with every answer, and pictures are described in words too. So an assistant can make a game without seeing it, and cannot judge how it looks. Look at the game yourself. `"screenshot": false` in `play_start` and `play_step` leaves pictures out.
+
+### Its answers may only be short
+
+One answer has at most 60,000 characters, and usually far fewer. If that is too many for your assistant, it can ask for less: `lines` in `files_read`, `limit` in `level_read`, `view` in `play_start` and `play_step`, and one topic at a time in `engine_reference`. `view` also takes `imageSize`, for smaller pictures.
+
+### It runs on another computer
+
+The tools have to be installed where the games are made. An assistant that can start `ssh` can start them there. The entry is the same, with `ssh` as the command. The address here is made up:
+
+```json
+{
+  "mcpServers": {
+    "gameengine": {
+      "command": "ssh",
+      "args": ["-T", "you@games.example.com", "/home/you/.dotnet/tools/gameengine", "mcp", "--projects", "/home/you/Games"]
+    }
+  }
+}
+```
+
+Signing in has to work with a key and without a question, and the other computer must not print a greeting. Nobody has tried this yet. Whoever can use that entry can run code on the other computer.
+
+### It has no MCP at all
+
+If it can run commands, it can do everything from [the command line](#no-mcp-client). If it can only talk, it cannot make a game with these tools.
+
+### Check that it works
+
+First without the assistant. This reads the entry from the file, starts the server as it says, lists the tools and makes one harmless call:
+
+```bash
+gameengine doctor --config <file>
+```
+
+Four lines that begin with `ok` are right: `entry`, `start`, `tools` and `call`. A line that begins with `missing` says what to change. **This does not check your assistant's own rules**, such as a list of allowed tools or a time limit that is too short.
+
+Then with the assistant. Restart it, or start a new session, whichever makes it read its settings again. First ask "Which gameengine tools do you have?" It should name 29, or as many as you allowed. Then ask:
+
+> Use the gameengine tools. Run doctor. Then look up the topic "overview" with engine_reference and tell me in two sentences what a scene does. Do not make anything yet.
+
+**A good answer** says how many checks found a gap and names it, for example a missing part for iOS, and says that creating, playing and testing work. Then it says that a scene builds its entities in `Initialize` and reacts in `Update`. Nothing in your games folder has changed.
+
+**If it says that it has no such tools,** it did not read the entry, or does not allow the tools: start it again, and check the file it reads and its list of allowed tools. **If it answers in general words about games,** it did not call the tools: ask which tools it has. **If it reports an error,** look it up under [mistakes and recovery](#mistakes-and-recovery).
 
 ## 3. Make a game
 
@@ -150,7 +294,7 @@ Within that:
 
 ### The command is not found
 
-The client could not find `dotnet`. Desktop apps often have a shorter `PATH` than your shell. Run `which dotnet` and give the client that full path.
+`dotnet tool install --global` puts commands in `~/.dotnet/tools`, or `%USERPROFILE%\.dotnet\tools` on Windows. A shell that was already open, and most desktop apps, do not look there. Open a new shell, and give the client the full path, such as `/Users/you/.dotnet/tools/gameengine`. The server itself needs to find `dotnet`: `gameengine doctor` says so when it cannot.
 
 ### The client says the server failed to start or timed out
 
@@ -161,7 +305,6 @@ Run the same command in a terminal with `--help` in place of the options. If tha
 | `--projects is needed: the folder that holds your games.` | Add `--projects` and a folder. |
 | `... is too broad to be the projects folder.` | Choose a folder that holds only games, not your home folder or a disk. |
 | `You must install or update .NET to run this application.` | Install the .NET 10 SDK. |
-| `The application to execute does not exist` | The path to the program is wrong, or has a `~` that nothing expanded. Use the full path. |
 
 In Codex, raise `startup_timeout_sec`. In Claude Code, start it with `MCP_TIMEOUT=60000 claude`.
 
@@ -205,10 +348,13 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 `history` lists what was done, and `undo` takes back one change at a time.
 
+## Update it
+
+`dotnet tool update` changes the tool and none of your games: each one keeps the engine it was made with. `project_open` says when the two differ, and `project_configure` with `updateEngine` moves the game. `undo` takes that back.
+
 ## Remove it
 
-1. Run `claude mcp remove gameengine --scope user` or `codex mcp remove gameengine`.
-2. Delete `~/.gameengine` and the folder you cloned.
-3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux.
-
-Your games stay in the games folder. They do not need the tools to build: each one carries its own copy of the engine.
+1. Run `gameengine setup claude --remove`, or `codex` in place of `claude`. For any other assistant, `gameengine setup json --remove <file>`.
+2. Run `dotnet tool uninstall --global gameengine`.
+3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. Delete `~/.gameengine` and the folder you cloned.
+Your games stay in the games folder. They do not need the tool to build: each one carries its own copy of the engine.

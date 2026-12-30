@@ -65,6 +65,13 @@ jobs:
           read -r id command < <(dotnet msbuild GameEngine.Editor.Mcp -getProperty:PackageId -getProperty:ToolCommandName | jq -r '.Properties | "\(.PackageId) \(.ToolCommandName)"')
           tools/try-tool.sh try "$id" "$command" 0.1.0-local.before "$VERSION"
 
+      # What server.json tells a client to run has to be what the tool answers to.
+      - name: Start it as its registry record says
+        run: |
+          read -r id command < <(dotnet msbuild GameEngine.Editor.Mcp -getProperty:PackageId -getProperty:ToolCommandName | jq -r '.Properties | "\(.PackageId) \(.ToolCommandName)"')
+          dotnet tool install "$id" --version "$VERSION" --source "$PWD/packages" --tool-path "$RUNNER_TEMP/tool"
+          dotnet run site/build.cs -- start "$RUNNER_TEMP/tool/$command"
+
       - uses: actions/upload-artifact@v7
         with:
           name: packages
