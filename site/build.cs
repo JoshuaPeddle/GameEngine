@@ -1,0 +1,604 @@
+#:package Markdig@0.41.3
+#:property ManagePackageVersionsCentrally=false
+#:property PublishAot=false
+#:property JsonSerializerIsReflectionEnabledByDefault=true
+
+// Everything the public reads comes from site/product.json, site/pages and site/parts.
+//
+//   dotnet run site/build.cs -- write                 write README.md, docs/agent-*.md and packaging/
+//   dotnet run site/build.cs -- build [folder]        write the web site (artifacts/site)
+//   dotnet run site/build.cs -- check                 are the written files current, links alive, claims allowed?
+//   dotnet run site/build.cs -- ready                 is the name chosen, and is a published version really there?
+//   dotnet run site/build.cs -- tools <server ...>    ask the MCP server for its tools and save them
+//   dotnet run site/build.cs -- links                 try every outside link
+
+using System.Diagnostics;
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Markdig;
+using Markdig.Extensions.AutoIdentifiers;
+
+var siteFolder = Path.GetDirectoryName(SourcePath())!;
+var root = Path.GetDirectoryName(siteFolder)!;
+var pretty = new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+var product = JsonNode.Parse(File.ReadAllText(Path.Combine(siteFolder, "product.json")))!;
+
+string Setting(string key) => product[key]!.GetValue<string>();
+string[] Settings(string key) => [.. product[key]!.AsArray().Select(item => item!.GetValue<string>())];
+
+var published = product["published"]?.GetValue<string>();
+var site = Setting("site");
+var repository = Setting("repository");
+var repositoryName = repository[(repository.LastIndexOf('/') + 1)..];
+var command = Setting("command");
+var registryName = $"io.github.{Setting("owner")}/{command}";
+var merged = Directory.Exists(Path.Combine(root, Setting("serverProject")));
+
+const string MothPrompt =
+    "\"Moth Light\" is a one-screen arcade game for phones held upright. You are a small glowing moth at night. "
+    + "Bits of pollen drift down and you catch them for points; bats swoop across and cost you one of three lives. "
+    + "It slowly gets faster. Drag to steer, arrow keys work too. When the lives are gone it shows the score and a tap starts again. "
+    + "It should look and feel like night time, with its own little pictures, a few sound effects and a proper app icon.";
+const string MothAlt = "Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.";
+
+string[] pageNames = ["index", "agents", "tools", "csharp", "demos", "moth-light", "compare"];
+
+return args.FirstOrDefault() switch
+{
+    "write" => Write(),
+    "build" => Build(args.ElementAtOrDefault(1) ?? Path.Combine(root, "artifacts", "site")),
+    "check" => Check(),
+    "ready" => await Ready(),
+    "tools" => Tools(args[1..]),
+    "links" => await Links(),
+    _ => Fail("Say one of: write, build, check, ready, tools, links.")
+};
+
+// ---- Text ----
+
+string Fill(string text, bool html = false, bool forPackage = false)
+{
+    var isPublished = forPackage || published != null;
+    text = Regex.Replace(text, @"\{\{> ([\w-]+)\}\}\n?", match => File.ReadAllText(Path.Combine(siteFolder, "parts", match.Groups[1].Value + ".md")));
+
+    foreach (var (name, on) in new[] { ("published", isPublished), ("merged", merged), ("html", html) })
+    {
+        text = Regex.Replace(text, $@"\{{\{{#{name}\}}\}}\n?(.*?)\{{\{{/{name}\}}\}}\n?", on ? "$1" : "", RegexOptions.Singleline);
+        text = Regex.Replace(text, $@"\{{\{{\^{name}\}}\}}\n?(.*?)\{{\{{/{name}\}}\}}\n?", on ? "" : "$1", RegexOptions.Singleline);
+    }
+
+    var program = $".{command}/mcp/{Setting("serverProject")}.dll";
+    string[] arguments = isPublished ? Settings("toolArguments") : [$"/Users/you/{program}"];
+    var values = new Dictionary<string, string>
+    {
+        ["name"] = Setting("name"),
+        ["id"] = Setting("packageId"),
+        ["command"] = command,
+        ["site"] = site,
+        ["repo"] = repository,
+        ["repoName"] = repositoryName,
+        ["owner"] = Setting("owner"),
+        ["raw"] = $"https://raw.githubusercontent.com/{Setting("owner")}/{repositoryName}/master/",
+        ["registryName"] = registryName,
+        ["pullRequest"] = product["serverPullRequest"]!.ToString(),
+        ["serverProject"] = Setting("serverProject"),
+        ["tagline"] = Setting("tagline"),
+        ["description"] = Setting("description"),
+        ["checked"] = "2026-12-29",
+        ["launch"] = isPublished ? string.Join(' ', [command, .. Settings("toolArguments")]) : $"dotnet ~/{program}",
+        ["launchCommand"] = isPublished ? command : "dotnet",
+        ["launchArgs"] = string.Join(", ", arguments.Select(argument => $"\"{argument}\"")),
+        ["mothPrompt"] = MothPrompt,
+        ["media"] = html
+            ? $"<video controls muted playsinline preload=\"none\" width=\"816\" height=\"720\" poster=\"{site}assets/moth-light.jpg\" aria-label=\"Fourteen seconds of both games, without sound. {MothAlt}\">"
+              + $"<source src=\"{site}assets/moth-light.mp4\" type=\"video/mp4\"><a href=\"{site}assets/moth-light.mp4\"><img src=\"{site}assets/moth-light.jpg\" alt=\"{MothAlt}\"></a></video>"
+            : $"![{MothAlt}]({site}assets/moth-light.jpg)\n\n[Watch both for fourteen seconds]({site}assets/moth-light.mp4)"
+    };
+    text = Regex.Replace(text, @"\{\{(\w+)\}\}", match => values.TryGetValue(match.Groups[1].Value, out var value)
+        ? value
+        : throw new InvalidOperationException($"Nothing is called {match.Value}."));
+    return Regex.Replace(text, @"\n{3,}", "\n\n").Trim() + "\n";
+}
+
+(string Title, string Description, string Body) Page(string name, bool html)
+{
+    var text = name == "tools" ? ToolPage() : File.ReadAllText(Path.Combine(siteFolder, "pages", name + ".md"));
+    var match = Regex.Match(text, @"^---\ntitle: (.+?)\ndescription: (.+?)\n---\n", RegexOptions.Singleline);
+    return (Fill(match.Groups[1].Value.Trim('"')).Trim(), Fill(match.Groups[2].Value.Trim('"')).Trim(), Fill(text[match.Length..], html));
+}
+
+// ---- The tool reference, from the server's own answer ----
+
+string ToolPage()
+{
+    var saved = JsonNode.Parse(File.ReadAllText(Path.Combine(siteFolder, "tools.json")))!;
+    var tools = saved["tools"]!.AsArray();
+    var page = new StringBuilder($"""
+        ---
+        title: Every tool
+        description: The {tools.Count} MCP tools of NAME with their arguments and effects, generated from the server itself.
+        ---
+        # Every tool
+
+        This page is generated from the list the MCP server gives its clients, so names, arguments and descriptions are the server's own words. There are {tools.Count} tools. If your client shows something different, your client is right about the version you have.
+
+        New here? Start with the [agent guide]({site}agents.md).
+
+        """.Replace("NAME", "{{name}}"));
+    page.Append("\n| Tool | What it does | Effect |\n|---|---|---|\n");
+    foreach (var tool in tools)
+        page.Append($"| [`{tool!["name"]}`](#{tool["name"]}) | {tool["title"]} | {Effect(tool)} |\n");
+
+    page.Append("\n**Effect** repeats what the server declares: *reads* leaves everything as it is, *changes* does something, such as add a file or move a game forward, and *can replace or delete* is marked destructive. Changes to a project's files can be undone. *Uses the network* mostly means that the .NET SDK may download packages, or that it runs the game's own code.\n");
+
+    foreach (var tool in tools)
+    {
+        page.Append($"\n## {tool!["name"]}\n\n{tool["title"]}. *{Effect(tool)}.*\n\n{Plain(tool["description"])}\n");
+        var arguments = tool["inputSchema"]!["properties"] as JsonObject;
+        if (arguments is { Count: > 0 })
+        {
+            page.Append("\nArguments:\n\n");
+            Arguments(page, tool["inputSchema"]!, "");
+        }
+        else
+            page.Append("\nNo arguments.\n");
+    }
+
+    return page.ToString();
+}
+
+static string Effect(JsonNode tool)
+{
+    var hints = tool["annotations"]!;
+    bool Is(string name) => hints[name]?.GetValue<bool>() == true;
+    var effect = Is("readOnlyHint") ? "reads" : Is("destructiveHint") ? "can replace or delete" : "changes";
+    return Is("openWorldHint") ? effect + ", uses the network" : effect;
+}
+
+static void Arguments(StringBuilder page, JsonNode schema, string indent)
+{
+    var required = schema["required"]?.AsArray().Select(name => name!.GetValue<string>()).ToHashSet() ?? [];
+    foreach (var (name, value) in schema["properties"]!.AsObject())
+    {
+        var items = value!["items"];
+        var type = value["enum"] is JsonArray choices
+            ? "one of " + string.Join(", ", choices.Select(choice => $"`{choice}`"))
+            : value["type"]?.ToString() == "array" ? $"list of {items?["type"] ?? "value"}s" : value["type"]?.ToString() ?? "any value";
+        page.Append($"{indent}- `{name}` ({type}{(required.Contains(name) ? ", required" : "")})");
+        page.Append(value["description"] is { } description ? $": {Plain(description)}\n" : "\n");
+
+        var nested = value["properties"] is JsonObject { Count: > 0 } ? value : items?["properties"] is JsonObject { Count: > 0 } ? items : null;
+        if (nested != null)
+            Arguments(page, nested, indent + "  ");
+    }
+}
+
+// Angle brackets and pipes in the server's words are text here, not markup.
+static string Plain(JsonNode? text) => Regex.Replace(text!.ToString().Replace("<", "\\<").Replace("*", "\\*"), @"\s*\n\s*", " ");
+
+int Tools(string[] server)
+{
+    if (server.Length == 0)
+        return Fail("Give the command that starts the server, for example: tools dotnet server.dll --projects /tmp/games");
+
+    var start = new ProcessStartInfo(server[0]) { RedirectStandardInput = true, RedirectStandardOutput = true };
+    foreach (var argument in server[1..])
+        start.ArgumentList.Add(argument);
+    using var process = Process.Start(start)!;
+
+    void Send(object message)
+    {
+        process.StandardInput.WriteLine(JsonSerializer.Serialize(message));
+        process.StandardInput.Flush();
+    }
+
+    JsonNode Ask(int id, string method, object parameters)
+    {
+        Send(new { jsonrpc = "2.0", id, method, @params = parameters });
+        while (process.StandardOutput.ReadLine() is { } line)
+            if (JsonNode.Parse(line) is { } answer && answer["id"]?.ToString() == id.ToString())
+                return answer["result"] ?? throw new InvalidOperationException(line);
+        throw new InvalidOperationException("The server ended without answering.");
+    }
+
+    var hello = Ask(1, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "site", version = "1" } });
+    Send(new { jsonrpc = "2.0", method = "notifications/initialized" });
+    var tools = Ask(2, "tools/list", new { })["tools"]!.AsArray();
+    process.StandardInput.Close();
+    if (!process.WaitForExit(10_000))
+        process.Kill(entireProcessTree: true);
+
+    var saved = new JsonObject { ["instructions"] = hello["instructions"]?.DeepClone(), ["tools"] = tools.DeepClone() };
+    File.WriteAllText(Path.Combine(siteFolder, "tools.json"), saved.ToJsonString(pretty) + "\n");
+    Console.WriteLine($"{tools.Count} tools saved.");
+    return 0;
+}
+
+// ---- Files kept in the repository ----
+
+Dictionary<string, string> Written()
+{
+    string Generated(string from) => $"<!-- Generated from site/{from}. Change that file, then run: dotnet run site/build.cs -- write -->\n\n";
+    string Body(string page, bool forPackage = false) => Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", page + ".md")), forPackage: forPackage);
+
+    return new Dictionary<string, string>
+    {
+        ["README.md"] = Generated("pages/readme.md") + Body("readme"),
+        ["docs/agent-guide.md"] = Generated("pages/agents.md") + Page("agents", false).Body,
+        ["docs/agent-tools.md"] = Generated("tools.json") + Page("tools", false).Body,
+        ["packaging/tool/README.md"] = Body("package-tool", forPackage: true),
+        ["packaging/library/README.md"] = Body("package-library", forPackage: true),
+        ["packaging/tool/server.json"] = ServerRecord().ToJsonString(pretty) + "\n",
+        ["packaging/tool/Tool.props"] = ToolProperties()
+    };
+}
+
+JsonObject ServerRecord()
+{
+    var arguments = new JsonArray();
+    foreach (var argument in Settings("toolArguments"))
+        arguments.Add(new JsonObject { ["type"] = "positional", ["value"] = argument });
+    arguments.Add(new JsonObject
+    {
+        ["type"] = "named",
+        ["name"] = "--projects",
+        ["description"] = "The folder that holds your games. Made if it does not exist. Not your home folder or a whole disk.",
+        ["format"] = "filepath",
+        ["isRequired"] = true,
+        ["placeholder"] = "/Users/you/Games"
+    });
+
+    return new JsonObject
+    {
+        ["$schema"] = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+        ["name"] = registryName,
+        ["title"] = Setting("name"),
+        ["description"] = Setting("shortDescription"),
+        ["version"] = Setting("nextVersion"),
+        ["websiteUrl"] = site,
+        ["repository"] = new JsonObject { ["url"] = repository, ["source"] = "github" },
+        ["icons"] = new JsonArray(new JsonObject { ["src"] = site + "assets/icon.png", ["mimeType"] = "image/png", ["sizes"] = new JsonArray("128x128") }),
+        ["packages"] = new JsonArray(new JsonObject
+        {
+            ["registryType"] = "nuget",
+            ["registryBaseUrl"] = "https://api.nuget.org/v3/index.json",
+            ["identifier"] = Setting("packageId"),
+            ["version"] = Setting("nextVersion"),
+            ["runtimeHint"] = "dnx",
+            ["runtimeArguments"] = new JsonArray(new JsonObject { ["type"] = "positional", ["value"] = "--yes" }),
+            ["transport"] = new JsonObject { ["type"] = "stdio" },
+            ["packageArguments"] = arguments
+        })
+    };
+}
+
+string ToolProperties() => $"""
+    <Project>
+      <!-- Generated from site/product.json. Import this in the project that is packed as the .NET tool. -->
+      <PropertyGroup>
+        <IsPackable>true</IsPackable>
+        <PackAsTool>true</PackAsTool>
+        <PackageType>McpServer</PackageType>
+        <PackageId>{Setting("packageId")}</PackageId>
+        <ToolCommandName>{command}</ToolCommandName>
+        <VersionPrefix>{Setting("nextVersion")}</VersionPrefix>
+        <Title>{Setting("name")}</Title>
+        <Description>{WebUtility.HtmlEncode(Setting("description"))}</Description>
+        <PackageTags>{string.Join(';', Settings("packageTags"))}</PackageTags>
+        <PackageProjectUrl>{site}</PackageProjectUrl>
+        <PackageIcon>icon.png</PackageIcon>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <IncludeSymbols>false</IncludeSymbols>
+      </PropertyGroup>
+      <ItemGroup>
+        <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)server.json" Pack="true" PackagePath="/.mcp/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../site/assets/icon.png" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../LICENSE" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
+      </ItemGroup>
+    </Project>
+
+    """;
+
+int Write()
+{
+    foreach (var (path, content) in Written())
+    {
+        var full = Path.Combine(root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+        Console.WriteLine(path);
+    }
+
+    return 0;
+}
+
+// ---- The web site ----
+
+int Build(string output)
+{
+    output = Path.GetFullPath(output);
+    Directory.CreateDirectory(output);
+    var layout = File.ReadAllText(Path.Combine(siteFolder, "layout.html"));
+    var markdown = new MarkdownPipelineBuilder().UsePipeTables().UseAutoLinks().UseEmphasisExtras()
+        .UseAutoIdentifiers(AutoIdentifierOptions.GitHub).Build();
+
+    void Save(string path, string content)
+    {
+        var full = Path.Combine(output, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+    }
+
+    void SavePage(string path, string title, string description, string body, string toRoot, string? plain, string structured)
+    {
+        var content = Markdown.ToHtml(body, markdown)
+            .Replace("<table>", "<div class=\"table\" tabindex=\"0\" role=\"region\" aria-label=\"Table, scrolls sideways\"><table>").Replace("</table>", "</table></div>")
+            .Replace("<th>", "<th scope=\"col\">").Replace("<pre>", "<pre tabindex=\"0\">");
+        var address = site + path.Replace("index.html", "");
+        var values = new Dictionary<string, string>
+        {
+            ["pageTitle"] = WebUtility.HtmlEncode(title),
+            ["pageDescription"] = WebUtility.HtmlEncode(description),
+            ["canonical"] = address,
+            ["alternate"] = plain == null ? "<meta name=\"robots\" content=\"noindex\">" : $"<link rel=\"alternate\" type=\"text/markdown\" href=\"{toRoot}{plain}\">",
+            ["root"] = toRoot,
+            ["structuredData"] = structured,
+            ["name"] = WebUtility.HtmlEncode(Setting("name")),
+            ["wordmark"] = File.ReadAllText(Path.Combine(siteFolder, "assets", "wordmark.svg")).Trim(),
+            ["repo"] = repository,
+            ["site"] = site,
+            ["content"] = content
+        };
+        var page = Regex.Replace(layout, @"\{\{(\w+)\}\}", match => values[match.Groups[1].Value]);
+        Save(path, Relative(page, toRoot));
+    }
+
+    // Pages link to each other's plain text by full address. In HTML that becomes the page beside it.
+    // A bare address in the text stays as it is: it is there to be copied.
+    string Relative(string page, string toRoot)
+    {
+        foreach (var name in pageNames)
+        {
+            var folder = name == "index" ? "" : name + "/";
+            page = Regex.Replace(page, $"href=\"{Regex.Escape(site + name)}\\.md(#[^\"]*)?\">(?!https?:)", $"href=\"{toRoot}{folder}$1\">");
+        }
+
+        return Regex.Replace(page, $"(?<!rel=\"canonical\" )(href|src|poster)=\"{Regex.Escape(site)}", $"$1=\"{toRoot}");
+    }
+
+    foreach (var name in pageNames)
+    {
+        var (title, description, html) = Page(name, true);
+        var top = name == "index";
+        SavePage(top ? "index.html" : $"{name}/index.html", top ? title : $"{title} | {Setting("name")}", description, html, top ? "./" : "../", name + ".md", top ? StructuredData() : "");
+        Save(name + ".md", Page(name, false).Body);
+    }
+
+    SavePage("404.html", $"Not found | {Setting("name")}", "This page does not exist.",
+        $"# There is nothing at this address\n\n[Go to the start]({site}) or [read the agent guide]({site}agents.md).", new Uri(site).AbsolutePath, null, "");
+
+    Save("llms.txt", Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "llms.md"))));
+    Save("llms-full.txt", $"# {Setting("name")}\n\n> {Setting("description")}\n\nAll pages of {site} in one file.\n\n"
+        + string.Join("\n", new[] { "agents", "tools", "csharp", "moth-light", "compare", "demos" }.Select(name => $"---\n\nSource: {site}{name}.md\n\n{Regex.Replace(Page(name, false).Body, @"\[([^\]]+)\]\(#[^)]+\)", "$1")}")));
+    Save("sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
+        + string.Concat(pageNames.Select(name => name == "index" ? "" : name + "/").Append("play/").Select(path => $"  <url><loc>{site}{path}</loc></url>\n")) + "</urlset>\n");
+    Save(".nojekyll", "");
+    File.Copy(Path.Combine(siteFolder, "style.css"), Path.Combine(output, "style.css"), true);
+    Directory.CreateDirectory(Path.Combine(output, "assets"));
+    foreach (var file in Directory.EnumerateFiles(Path.Combine(siteFolder, "assets")))
+        File.Copy(file, Path.Combine(output, "assets", Path.GetFileName(file)), true);
+
+    Console.WriteLine(output);
+    return 0;
+}
+
+string StructuredData()
+{
+    var application = new JsonObject
+    {
+        ["@type"] = "SoftwareApplication",
+        ["name"] = Setting("name"),
+        ["description"] = Setting("description"),
+        ["url"] = site,
+        ["image"] = site + "assets/social.png",
+        ["applicationCategory"] = "DeveloperApplication",
+        ["operatingSystem"] = "macOS, Linux",
+        ["softwareRequirements"] = ".NET 10 SDK",
+        ["license"] = "https://opensource.org/license/mit",
+        ["isAccessibleForFree"] = true,
+        ["offers"] = new JsonObject { ["@type"] = "Offer", ["price"] = "0", ["priceCurrency"] = "USD" }
+    };
+    if (published != null)
+    {
+        application["softwareVersion"] = published;
+        application["downloadUrl"] = $"https://www.nuget.org/packages/{Setting("packageId")}";
+    }
+
+    var graph = new JsonObject
+    {
+        ["@context"] = "https://schema.org",
+        ["@graph"] = new JsonArray(
+            new JsonObject { ["@type"] = "WebSite", ["name"] = Setting("name"), ["url"] = site },
+            application,
+            new JsonObject
+            {
+                ["@type"] = "SoftwareSourceCode",
+                ["name"] = Setting("name"),
+                ["codeRepository"] = repository,
+                ["programmingLanguage"] = "C#",
+                ["runtimePlatform"] = ".NET 10",
+                ["license"] = "https://opensource.org/license/mit"
+            })
+    };
+    return $"<script type=\"application/ld+json\">{graph.ToJsonString()}</script>";
+}
+
+// ---- Checks ----
+
+int Check()
+{
+    var problems = new List<string>();
+    var written = Written();
+    foreach (var (path, content) in written)
+        if (!File.Exists(Path.Combine(root, path)) || File.ReadAllText(Path.Combine(root, path)) != content)
+            problems.Add($"{path} is not current. Run: dotnet run site/build.cs -- write");
+
+    var output = Path.Combine(Path.GetTempPath(), "site-check-" + Guid.NewGuid().ToString("N"));
+    Build(output);
+    try
+    {
+        var pages = Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Where(file => file.EndsWith(".html") || file.EndsWith(".md") || file.EndsWith(".txt")).ToList();
+        foreach (var file in pages)
+        {
+            var text = File.ReadAllText(file);
+            var name = Path.GetRelativePath(output, file);
+            Promises(name, text);
+            if (text.Contains('\u2014'))
+                problems.Add($"{name} has an em dash.");
+            foreach (Match link in Regex.Matches(text, "(?:href|src|poster)=\"([^\"]+)\"|\\]\\(([^)\\s]+)\\)"))
+                SiteLink(output, file, name, WebUtility.HtmlDecode(link.Groups[1].Success ? link.Groups[1].Value : link.Groups[2].Value));
+        }
+    }
+    finally
+    {
+        Directory.Delete(output, true);
+    }
+
+    foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md").Append(Path.Combine(root, "README.md")).Append(Path.Combine(root, "AGENTS.md")))
+    {
+        var name = Path.GetRelativePath(root, file);
+        var text = File.ReadAllText(file);
+        if (name != Path.Combine("docs", "release-checklist.md"))
+            Promises(name, text);
+        foreach (Match link in Regex.Matches(Regex.Replace(text, "```.*?```", "", RegexOptions.Singleline), @"\]\(([^)\s]+)\)"))
+        {
+            var target = link.Groups[1].Value;
+            if (target.Contains("://") || target.StartsWith('#') || target.StartsWith("mailto:"))
+                continue;
+            if (!Path.Exists(Path.Combine(Path.GetDirectoryName(file)!, target.Split('#')[0])))
+                problems.Add($"{name} links to {target}, which is not there.");
+        }
+    }
+
+    if (Setting("shortDescription").Length > 100)
+        problems.Add("shortDescription is over the MCP registry's 100 characters.");
+    if (Setting("tagline").Length > 350)
+        problems.Add("tagline is over GitHub's 350 characters.");
+    if (Settings("topics") is { } topics && (topics.Length > 20 || topics.Any(topic => !Regex.IsMatch(topic, "^[a-z0-9][a-z0-9-]{0,49}$"))))
+        problems.Add("GitHub allows 20 topics of lowercase letters, digits and hyphens, 50 characters each.");
+
+    foreach (var problem in problems.Distinct())
+        Console.Error.WriteLine(problem);
+    Console.WriteLine(problems.Count == 0 ? "The public pages are current." : $"{problems.Distinct().Count()} problems.");
+    return problems.Count == 0 ? 0 : 1;
+
+    // Nobody may be told to install something that is not on nuget.org.
+    void Promises(string name, string text)
+    {
+        if (published != null)
+            return;
+        foreach (Match promise in Regex.Matches(text, $@"(dotnet\s+(tool\s+(install|exec)|add\s+package|package\s+add|new\s+install)|dnx)\b[^\n]*({Regex.Escape(Setting("packageId"))}|GameEngine\.)", RegexOptions.IgnoreCase))
+            problems.Add($"{name} promises a package that is not published: {promise.Value}");
+    }
+
+    void SiteLink(string output, string file, string name, string target)
+    {
+        if (target.StartsWith(site))
+            target = "/" + target[site.Length..];
+        else if (target.StartsWith(new Uri(site).AbsolutePath))
+            target = "/" + target[new Uri(site).AbsolutePath.Length..];
+        else if (target.Contains("://"))
+            return;
+
+        var parts = target.Split('#', 2);
+        var path = parts[0].Length == 0 ? file : parts[0][0] == '/' ? Path.Combine(output, parts[0][1..]) : Path.Combine(Path.GetDirectoryName(file)!, parts[0]);
+        path = Path.GetFullPath(path);
+        if (path.TrimEnd('/') == Path.Combine(output, "play"))
+            return;
+        if (Directory.Exists(path))
+            path = Path.Combine(path, "index.html");
+        if (!File.Exists(path))
+        {
+            problems.Add($"{name} links to {target}, which is not there.");
+            return;
+        }
+
+        if (parts.Length < 2)
+            return;
+        var html = path.EndsWith(".md") ? Path.Combine(output, Path.GetFileNameWithoutExtension(path) is var page && page == "index" ? "" : Path.GetFileNameWithoutExtension(path), "index.html") : path;
+        if (!File.ReadAllText(html).Contains($"id=\"{parts[1]}\""))
+            problems.Add($"{name} links to {target}, but that heading is not there.");
+    }
+}
+
+async Task<int> Ready()
+{
+    if (!product["nameConfirmed"]!.GetValue<bool>())
+        return Fail($"The name {Setting("name")} still needs its trademark search: step 1 of docs/release-checklist.md. Then set nameConfirmed in site/product.json.");
+    if (published == null)
+    {
+        Console.WriteLine("The name is set. The pages do not tell anyone to install a package.");
+        return 0;
+    }
+
+    using var http = new HttpClient();
+    var id = Setting("packageId").ToLowerInvariant();
+    using var answer = await http.GetAsync($"https://api.nuget.org/v3-flatcontainer/{id}/{published}/{id}.nuspec");
+    if (!answer.IsSuccessStatusCode)
+        return Fail($"The pages tell people to install {Setting("packageId")} {published}, and nuget.org answers {(int)answer.StatusCode} for it.");
+    var record = await answer.Content.ReadAsStringAsync();
+    if (!record.Contains(repository, StringComparison.OrdinalIgnoreCase) || !record.Contains("McpServer"))
+        return Fail($"{Setting("packageId")} {published} on nuget.org is not built from {repository} as an MCP server. Someone else may own the name.");
+
+    Console.WriteLine($"{Setting("packageId")} {published} is on nuget.org and comes from this repository.");
+    return 0;
+}
+
+async Task<int> Links()
+{
+    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (link check)");
+    var text = string.Join('\n', pageNames.Select(name => Page(name, false).Body)) + string.Join('\n', Written().Where(file => file.Key.EndsWith(".md")).Select(file => file.Value))
+        + Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "llms.md")));
+    var addresses = Regex.Matches(text, @"https?://[^\s)""<>`]+").Select(match => match.Value.TrimEnd('.', ',', ':')).Where(address => !address.StartsWith(site)).Distinct().Order();
+    var failed = 0;
+    foreach (var address in addresses)
+    {
+        // Files of this repository may be new in this change, so look for them here.
+        var own = Regex.Match(address, $"^(?:{Regex.Escape(repository)}/(?:blob|tree)|https://raw.githubusercontent.com/{Setting("owner")}/{repositoryName})/master/([^#]+)");
+        if (own.Success)
+        {
+            if (!Path.Exists(Path.Combine(root, own.Groups[1].Value)))
+            {
+                failed++;
+                Console.WriteLine($"missing {address}");
+            }
+
+            continue;
+        }
+
+        string result;
+        try { result = ((int)(await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead)).StatusCode).ToString(); }
+        catch (Exception problem) { result = problem.Message; }
+        if (result != "200")
+            failed++;
+        Console.WriteLine($"{result} {address}");
+    }
+
+    return failed == 0 ? 0 : 1;
+}
+
+static int Fail(string problem)
+{
+    Console.Error.WriteLine(problem);
+    return 1;
+}
+
+static string SourcePath([CallerFilePath] string path = "") => path;

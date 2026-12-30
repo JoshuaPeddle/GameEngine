@@ -1,4 +1,7 @@
-# GameEngine — map for agents
+# GameEngine: map for agents
+
+This page is for changing the engine. To make a game with it, read the
+[agent guide](docs/agent-guide.md) instead.
 
 A 2D ECS game engine in C#, published as NuGet packages plus a `dotnet new` template.
 ~15k lines across the engine, four runners, an editor and the demos, which is small enough
@@ -37,7 +40,23 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Runner.Winforms` | A second host, which exists to keep Core honest about UI independence |
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
-| `docs/` | Review, findings register (`GE-nn`), action plan. Not published. |
+| `site/` | The public web site, the README's text, and the product's name in `product.json`. |
+| `packaging/` | Generated records for nuget.org and the MCP registry. |
+| `docs/` | Guides, and the review, findings register (`GE-nn`) and action plan. |
+
+## The public pages
+
+`README.md`, `docs/agent-guide.md`, `docs/agent-tools.md` and `packaging/` are generated. Change
+`site/product.json`, `site/pages` or `site/parts`, then:
+
+```bash
+dotnet run site/build.cs -- write      # the files above
+dotnet run site/build.cs -- check      # what CI checks: current files, links, no promise of an unpublished package
+dotnet run site/build.cs -- build      # the web site, in artifacts/site
+```
+
+After changing the MCP server's tools, refresh the tool reference: build the server, then
+`dotnet run site/build.cs -- tools dotnet <server dll> --projects <empty folder>`, then `write`.
 
 ## The formats
 

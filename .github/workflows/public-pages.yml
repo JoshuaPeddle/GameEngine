@@ -1,0 +1,57 @@
+name: Public pages
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  current:
+    name: Pages are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The tool reference comes from the server itself. Once the server is in this branch, a
+      # change to its tools that is not in site/tools.json fails here.
+      - name: Compare the tool reference with the server
+        run: |
+          server=$(jq -r .serverProject site/product.json)
+          if [ ! -d "$server" ]; then
+            echo "$server is not in this branch yet."
+            exit 0
+          fi
+          dotnet build "$server" -c Release -o "$RUNNER_TEMP/server"
+          dotnet run site/build.cs -- tools dotnet "$RUNNER_TEMP/server/$server.dll" --projects "$RUNNER_TEMP/games"
+          if ! git diff --exit-code -- site/tools.json; then
+            echo "::error::The server's tools changed. Commit site/tools.json, then run: dotnet run site/build.cs -- write"
+            exit 1
+          fi
+
+      - name: Check files, links and claims
+        run: dotnet run site/build.cs -- check
+
+  # Fails until the name is final, and whenever the pages tell people to install a version that
+  # nuget.org does not have. Make this a required check to keep such a change out of master.
+  ready:
+    name: Ready for the public
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run site/build.cs -- ready

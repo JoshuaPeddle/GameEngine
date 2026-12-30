@@ -1,0 +1,15 @@
+# Playhatch engine packages
+
+These packages are parts of [Playhatch](https://joshuapeddle.com/GameEngine/), a free, MIT licensed 2D game engine for .NET. A game made with its tool already has the ones it needs.
+
+| Package | What it is |
+|---|---|
+| `GameEngine.Core` | The engine: entities, components, systems, input, levels and drawing with SkiaSharp. No UI framework. |
+| `GameEngine.Runner.Avalonia` | `GameView`, an Avalonia control that shows a game |
+| `GameEngine.Audio.Sdl` | Desktop sound through SDL2_mixer. Mac and Linux need that library installed. |
+| `GameEngine.UI.Avalonia` | Buttons, panels and themes for games |
+| `GameEngine.Templates` | The `dotnet new` template for a game |
+
+- [Write a game in C#](https://joshuapeddle.com/GameEngine/csharp/)
+- [Engine reference](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/engine-reference.md)
+- [Source](https://github.com/JoshuaPeddle/GameEngine) and [issues](https://github.com/JoshuaPeddle/GameEngine/issues)

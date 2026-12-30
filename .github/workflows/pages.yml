@@ -2,7 +2,7 @@ name: GitHub Pages
 
 on:
   push:
-    branches: [master, reliability-plan]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - uses: actions/configure-pages@v6
+      # The site is not published while the name is open, or while it tells people to install a
+      # package that nuget.org does not have.
+      - name: Check the public claims
+        run: |
+          dotnet run site/build.cs -- ready
+          dotnet run site/build.cs -- check
       - name: Install WebAssembly workload
         run: dotnet workload install wasm-tools
       - name: Publish browser client
@@ -36,10 +42,18 @@ jobs:
           test -f artifacts/browser/wwwroot/index.html
           test -f artifacts/browser/wwwroot/main.js
           test -f artifacts/browser/wwwroot/_framework/dotnet.js
-          touch artifacts/browser/wwwroot/.nojekyll
+      # The pages are plain files at the root; the game is in play/.
+      - name: Build the pages
+        run: |
+          dotnet run site/build.cs -- build artifacts/site
+          mkdir -p artifacts/site/play
+          cp -R artifacts/browser/wwwroot/. artifacts/site/play/
+          test -f artifacts/site/index.html
+          test -f artifacts/site/llms.txt
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: artifacts/browser/wwwroot
+          path: artifacts/site
+          include-hidden-files: true
   deploy:
     needs: build
     runs-on: ubuntu-latest

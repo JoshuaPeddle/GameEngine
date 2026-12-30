@@ -1,0 +1,1453 @@
+{
+  "instructions": "Makes 2D games with GameEngine, from a new project to a tested game. Paths are relative to the open project. engine_reference 'overview' explains how a game is written for this engine. play_start and play_step run the game without a window and return screenshots and state. Every change to a project can be undone. Builds and tests that take long answer with a job id for job_wait.",
+  "tools": [
+    {
+      "name": "project_create",
+      "title": "Create a game project",
+      "description": "Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Project and C# namespace name: letters, digits, underscores and dots, starting with a letter. Example: SpaceJelly."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Name players see. Defaults to the project name."
+          },
+          "applicationId": {
+            "type": "string",
+            "description": "Store identifier like com.mystudio.spacejelly, the same on Android and iOS. Without one the project keeps a placeholder that stores reject."
+          },
+          "orientation": {
+            "enum": [
+              "any",
+              "landscape",
+              "portrait"
+            ],
+            "type": "string",
+            "description": "Which way a phone is held. Defaults to any."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Create a game project",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "project_open",
+      "title": "Open a project",
+      "description": "Opens a game in the projects folder; the other operations then act on it. Without a name, lists the projects and says which is open. Opening another project stops a running game.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Folder name of the project."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Open a project",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "project_inspect",
+      "title": "Look over the open project",
+      "description": "Describes the open project: scenes, levels, assets, platforms, tests, identifiers and settings, plus content problems such as a level the engine would refuse or a texture file that is missing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Look over the open project",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "project_configure",
+      "title": "Change name, identifiers, version, orientation or icon",
+      "description": "Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Undoable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "Name players see, 1 to 60 characters."
+          },
+          "applicationId": {
+            "type": "string",
+            "description": "Store identifier like com.mystudio.spacejelly. It cannot change after the first store release."
+          },
+          "version": {
+            "type": "string",
+            "description": "Version players see, like 1.0 or 1.2.3."
+          },
+          "buildNumber": {
+            "type": "integer",
+            "description": "Whole number that has to go up with every store upload."
+          },
+          "orientation": {
+            "enum": [
+              "any",
+              "landscape",
+              "portrait"
+            ],
+            "type": "string"
+          },
+          "icon": {
+            "type": "string",
+            "description": "Path in the project of a square picture for the app icon, at least 512 pixels, better 1024. Every platform's icon is made from it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Change name, identifiers, version, orientation or icon",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "engine_reference",
+      "title": "Look up the engine",
+      "description": "Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members. Ask for everything you need at once.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Topics and type names, like [\"overview\", \"input\", \"CText\"]."
+          }
+        },
+        "required": [
+          "topics"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Look up the engine",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "doctor",
+      "title": "Check what this machine can do",
+      "description": "Tries out what building, playing, testing and packaging need on this machine (SDKs, workloads, rendering, fonts, network, disk) and says how to fix each gap. Its only network use is one request to nuget.org.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Check what this machine can do",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "files_find",
+      "title": "List or search files",
+      "description": "Lists the project's files, or with 'text' the lines that contain it. Build output and git's own files are left out.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Only files whose path matches, where * matches anything. Example: *.cs or src/MyGame/levels/*."
+          },
+          "text": {
+            "type": "string",
+            "description": "Only lines containing this, ignoring case."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List or search files",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "files_read",
+      "title": "Read a file",
+      "description": "Reads a text file, or shows an image. The 'revision' in the answer can be given when changing the file, to be sure nobody else did in between.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path relative to the project, like src/MyGame/MainScene.cs."
+          },
+          "fromLine": {
+            "type": "integer",
+            "description": "First line to return, from 1."
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Most lines to return. Defaults to 400."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read a file",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "files_write",
+      "title": "Create or replace a file",
+      "description": "Writes a whole text file. A file that already exists is only replaced if this session has read or written it as it now is, so nobody else's change is lost. Level files and assets.json are checked by the engine's own rules first and refused with the reason. Undoable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path relative to the project. Missing folders are made."
+          },
+          "content": {
+            "type": "string",
+            "description": "The complete new content."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Refuse if the file is no longer at this revision."
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Create or replace a file",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "files_edit",
+      "title": "Change part of a file",
+      "description": "Replaces exact pieces of text in a file. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path relative to the project."
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": {
+                  "type": "string",
+                  "description": "Exact text to find, including indentation. It has to occur exactly once unless 'all' is true."
+                },
+                "replace": {
+                  "type": "string",
+                  "description": "Text to put in its place. Empty deletes it."
+                },
+                "all": {
+                  "type": "boolean",
+                  "description": "Replace every occurrence."
+                }
+              },
+              "required": [
+                "find",
+                "replace"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Replacements, made in order."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Refuse if the file is no longer at this revision."
+          }
+        },
+        "required": [
+          "path",
+          "edits"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Change part of a file",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "files_delete",
+      "title": "Delete files",
+      "description": "Deletes files from the project: code, levels, images, sounds. Undoable. Fix what referred to them, such as entries in assets.json.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to the project."
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Delete files",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "files_move",
+      "title": "Move or rename a file",
+      "description": "Moves or renames one file inside the project, of any kind. Refuses to overwrite. Undoable. Text that refers to the old path is not changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Move or rename a file",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "level_read",
+      "title": "Read a level",
+      "description": "Reads a level's entities with their numbers, tags and components. A long level comes in parts; a filter keeps the numbers of the whole level.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "description": "Path like src/MyGame/levels/level1.json, or just level1."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Only entities with this tag."
+          },
+          "component": {
+            "type": "string",
+            "description": "Only entities that have this component type."
+          },
+          "from": {
+            "type": "integer",
+            "description": "First entity number to return, from 1."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most entities to return. Defaults to 60, at most 300."
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read a level",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "level_edit",
+      "title": "Edit or create a level",
+      "description": "Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked *: CTransform (position*, velocity, scale, rotation, layer); CBoundingBox (size*, blockVision*, blockMovement*); CAnimation (animationName*); CInput; CMovement (speed*, maxSpeed*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { \"x\": 0, \"y\": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "description": "Path like src/MyGame/levels/level1.json, or just level1."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "enum": [
+                    "add",
+                    "remove",
+                    "set",
+                    "unset",
+                    "retag",
+                    "move",
+                    "metadata"
+                  ],
+                  "type": "string",
+                  "description": "add: a new entity from tag and components. remove: delete entities. set: add a component, or change only the given properties of one that is there (null clears a property). unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties."
+                },
+                "entity": {
+                  "type": "integer",
+                  "description": "Number of the entity to act on, counted from 1 as level_read shows it. Numbers mean the level as it was before this call, even after earlier changes in the same call."
+                },
+                "tag": {
+                  "type": "string",
+                  "description": "For add: the new entity's tag. Otherwise acts on every entity with this tag, instead of 'entity'."
+                },
+                "components": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "description": "For add: the components, each an object with a \"type\"."
+                },
+                "repeat": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "integer",
+                      "description": "Copies across."
+                    },
+                    "rows": {
+                      "type": "integer",
+                      "description": "Copies down. Defaults to 1."
+                    },
+                    "stepX": {
+                      "type": "number",
+                      "description": "Virtual pixels between columns."
+                    },
+                    "stepY": {
+                      "type": "number",
+                      "description": "Virtual pixels between rows."
+                    }
+                  },
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "description": "For add: lay out copies in a grid, offsetting each one's position. Saves writing a wall tile by tile."
+                },
+                "component": {
+                  "type": "object",
+                  "description": "For set: the component with its \"type\" and the properties to change."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "For unset: the component type, like CMovement."
+                },
+                "newTag": {
+                  "type": "string",
+                  "description": "For retag: the new tag."
+                },
+                "to": {
+                  "type": "integer",
+                  "description": "For add and move: the position in spawn order, from 1. Later entities draw on top. Defaults to the end."
+                },
+                "metadata": {
+                  "type": "object",
+                  "description": "For metadata: any of name, version, description, properties."
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "create": {
+            "type": "boolean",
+            "description": "Make the level if it does not exist yet."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Refuse if the level is no longer at this revision."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Check the changes and report the result without writing anything."
+          }
+        },
+        "required": [
+          "level",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Edit or create a level",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "assets_list",
+      "title": "List the game's pictures and sounds",
+      "description": "Lists every animation with its size and frames, every sound, which levels use them, files that nothing names, and problems such as a missing file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List the game's pictures and sounds",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "asset_add",
+      "title": "Add or replace a picture or sound",
+      "description": "Adds a picture or a sound to the game and names it in assets.json. Give exactly one source: a file, inline base64, pixels (pixel art as text), shapes (vector drawing), tones (a sound effect) or generate (an image from ComfyUI, when the user runs it). A picture becomes an animation called 'name', ready for CAnimation and GetAnimation(name); pictures are shown back. Undoable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name the game uses: letters, digits and underscores, like Player or CoinPickup."
+          },
+          "file": {
+            "type": "string",
+            "description": "Path in the project, or a full path inside the projects folder or a folder the server was started with --import-from. PNG, JPEG, WAV, OGG or MP3."
+          },
+          "base64": {
+            "type": "string",
+            "description": "The file itself as base64, up to 5 MB."
+          },
+          "pixels": {
+            "type": "object",
+            "properties": {
+              "palette": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Colour of each character used in the frames, like { \"#\": \"#1d2b53\", \"o\": \"#ffa300\" }. A dot or a space is transparent."
+              },
+              "frames": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "One list of rows per animation frame, one character per pixel. Every row and frame is the same size. Example: [[\".##.\",\"#oo#\",\".##.\"]]."
+              },
+              "scale": {
+                "type": "integer",
+                "description": "How many image pixels each drawn pixel becomes, 1 to 32. Defaults to 4."
+              }
+            },
+            "required": [
+              "palette",
+              "frames"
+            ],
+            "additionalProperties": false
+          },
+          "shapes": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "description": "Width of one frame in pixels."
+              },
+              "height": {
+                "type": "integer",
+                "description": "Height in pixels."
+              },
+              "frames": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "rect",
+                          "ellipse",
+                          "polygon",
+                          "path",
+                          "text"
+                        ],
+                        "type": "string"
+                      },
+                      "x": {
+                        "type": "number",
+                        "description": "Left edge. For text, its horizontal centre."
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Top edge. For text, its baseline."
+                      },
+                      "width": {
+                        "type": "number"
+                      },
+                      "height": {
+                        "type": "number"
+                      },
+                      "radius": {
+                        "type": "number",
+                        "description": "rect: how round the corners are."
+                      },
+                      "points": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "description": "polygon: x and y of each corner in turn, like [0,0, 32,16, 0,32]."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "path: SVG path data, like 'M4 28 L16 4 L28 28 Z'."
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "number",
+                        "description": "text: size in pixels."
+                      },
+                      "fill": {
+                        "type": "string",
+                        "description": "Colour as #rrggbb, or #aarrggbb for a transparent one."
+                      },
+                      "fillTo": {
+                        "type": "string",
+                        "description": "Second colour, to fade to from top to bottom."
+                      },
+                      "stroke": {
+                        "type": "string",
+                        "description": "Outline colour."
+                      },
+                      "strokeWidth": {
+                        "type": "number"
+                      },
+                      "rotate": {
+                        "type": "number",
+                        "description": "Degrees to turn it around the middle of the image."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "description": "One list of shapes per animation frame, drawn in order on a transparent background."
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "frames"
+            ],
+            "additionalProperties": false
+          },
+          "tones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "wave": {
+                  "enum": [
+                    "sine",
+                    "square",
+                    "triangle",
+                    "saw",
+                    "noise"
+                  ],
+                  "type": "string",
+                  "description": "sine is soft, square and saw are retro, noise is for hits and explosions."
+                },
+                "frequency": {
+                  "type": "number",
+                  "description": "Pitch in hertz, 20 to 12000. 440 is a middle A. For noise, how bright it is."
+                },
+                "toFrequency": {
+                  "type": "number",
+                  "description": "Pitch to slide to: up for a jump or pickup, down for a shot or a fall."
+                },
+                "seconds": {
+                  "type": "number",
+                  "description": "Length, 0.01 to 5 seconds."
+                },
+                "volume": {
+                  "type": "number",
+                  "description": "0 to 1. Defaults to 0.5."
+                }
+              },
+              "required": [
+                "wave",
+                "frequency",
+                "seconds"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Tones played one after another. A pickup: square 660 for 0.07 s, then square 990 for 0.12 s."
+          },
+          "generate": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "description": "What to draw. Say it is a single game sprite on a plain background for a character or an object."
+              },
+              "avoid": {
+                "type": "string",
+                "description": "What to avoid."
+              },
+              "size": {
+                "type": "integer",
+                "description": "Side of the square image, a multiple of 64 from 256 to 1024. Defaults to 512."
+              },
+              "removeBackground": {
+                "type": "boolean",
+                "description": "Cut the subject out of its background. Defaults to true."
+              },
+              "checkpoint": {
+                "type": "string",
+                "description": "Checkpoint file name in ComfyUI. Defaults to Stable Diffusion 1.5."
+              },
+              "seed": {
+                "type": "integer",
+                "description": "Repeat a number to get the same picture again."
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "additionalProperties": false
+          },
+          "frames": {
+            "type": "integer",
+            "description": "For an imported picture that is a strip: how many frames it holds, left to right."
+          },
+          "frameDelayMs": {
+            "type": "integer",
+            "description": "Milliseconds each frame shows. Defaults to 120."
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Replace the picture or sound that already has this name."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "description": "Seconds to wait for a generated image before answering that the job is still running, 0 to 300. Defaults to 45."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Add or replace a picture or sound",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "game_build",
+      "title": "Compile and check the game",
+      "description": "Compiles the game with the real compiler and checks every level and asset. Returns errors and warnings with file, line and column. The first build of a project downloads its packages from nuget.org.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "waitSeconds": {
+            "type": "integer",
+            "description": "Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Compile and check the game",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "play_start",
+      "title": "Start playing a scene or level",
+      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string",
+            "description": "Scene class name."
+          },
+          "level": {
+            "type": "string",
+            "description": "Level to show without a scene, like levels/level1.json."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ticks": {
+                  "type": "integer",
+                  "description": "Ticks to simulate in this step. Defaults to 1, or 2 for a tap and 10 for a drag."
+                },
+                "hold": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Keys held down for the whole step: A to Z, Space, Up, Down, Left, Right. A key also held in the next step is not released in between."
+                },
+                "tap": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "Horizontal position in the scene's virtual pixels."
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Vertical position in the scene's virtual pixels, down from the top."
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Press the pointer here when the step starts and release it when the step ends."
+                },
+                "drag": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Horizontal position in the scene's virtual pixels."
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Vertical position in the scene's virtual pixels, down from the top."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "to": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Horizontal position in the scene's virtual pixels."
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Vertical position in the scene's virtual pixels, down from the top."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Press at 'from', move in a straight line over the step, release at 'to'."
+                },
+                "screenshot": {
+                  "type": "boolean",
+                  "description": "Take a screenshot when this step ends. At most 4 per call."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Steps to run straight away."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Set on the scene's 'public int Seed { get; set; }' before it starts, for repeatable randomness."
+          },
+          "recording": {
+            "type": "string",
+            "description": "A recording made by play_save to run again instead, as a path in the project, or 'last' for the most recent game played in this project. Any steps given are played after it."
+          },
+          "tickRate": {
+            "type": "integer",
+            "description": "Simulated ticks per second, 10 to 240. Defaults to 60."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Width of a level shown on its own. Defaults to the start scene's."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Height of a level shown on its own. Defaults to the start scene's."
+          },
+          "view": {
+            "type": "object",
+            "properties": {
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Entity tags to describe in full. Omit for every tag that has at most 3 entities."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Most entities to describe in full. Defaults to 20, at most 200."
+              },
+              "showBoxes": {
+                "type": "boolean",
+                "description": "Outline every bounding box in screenshots."
+              },
+              "imageSize": {
+                "type": "integer",
+                "description": "Longest side of a screenshot in pixels. Defaults to 640, at most 1600."
+              }
+            },
+            "additionalProperties": false
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Take a screenshot at the end. Defaults to true."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "description": "Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Start playing a scene or level",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "play_step",
+      "title": "Advance the running game",
+      "description": "Plays the running game forward with scripted input and returns the new state and a screenshot. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ticks": {
+                  "type": "integer",
+                  "description": "Ticks to simulate in this step. Defaults to 1, or 2 for a tap and 10 for a drag."
+                },
+                "hold": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Keys held down for the whole step: A to Z, Space, Up, Down, Left, Right. A key also held in the next step is not released in between."
+                },
+                "tap": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "Horizontal position in the scene's virtual pixels."
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Vertical position in the scene's virtual pixels, down from the top."
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Press the pointer here when the step starts and release it when the step ends."
+                },
+                "drag": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Horizontal position in the scene's virtual pixels."
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Vertical position in the scene's virtual pixels, down from the top."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "to": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "Horizontal position in the scene's virtual pixels."
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Vertical position in the scene's virtual pixels, down from the top."
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Press at 'from', move in a straight line over the step, release at 'to'."
+                },
+                "screenshot": {
+                  "type": "boolean",
+                  "description": "Take a screenshot when this step ends. At most 4 per call."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "view": {
+            "type": "object",
+            "properties": {
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Entity tags to describe in full. Omit for every tag that has at most 3 entities."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Most entities to describe in full. Defaults to 20, at most 200."
+              },
+              "showBoxes": {
+                "type": "boolean",
+                "description": "Outline every bounding box in screenshots."
+              },
+              "imageSize": {
+                "type": "integer",
+                "description": "Longest side of a screenshot in pixels. Defaults to 640, at most 1600."
+              }
+            },
+            "additionalProperties": false
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Take a screenshot at the end. Defaults to true."
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Advance the running game",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "play_save",
+      "title": "Save what was played as a recording",
+      "description": "Saves the running game's scene, seed and every input so far as a file in the project. play_start can run it again and says whether it ended the same way. Undoable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where to save it, like tests/recordings/win.json. An existing file is not replaced."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Save what was played as a recording",
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "play_stop",
+      "title": "Stop the running game",
+      "description": "Ends the running game's process. Nothing in the project changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Stop the running game",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "tests_run",
+      "title": "Run the project's tests",
+      "description": "Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Only tests whose full name contains this."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "Stop the tests after this long, 10 to 1800 seconds. Defaults to 300."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "description": "Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Run the project's tests",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "job_wait",
+      "title": "Wait for a running job",
+      "description": "Waits for a job that an earlier call reported as still running, and returns its result as that call would have. Also finds results of jobs that finished in an earlier session.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job id."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "description": "Seconds to wait before reporting that it is still running, 0 to 300. Defaults to 45."
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Wait for a running job",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "job_cancel",
+      "title": "Stop a running job",
+      "description": "Stops a running build, test run or package job and the processes it started.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job id."
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Stop a running job",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "release_check",
+      "title": "Check what stands in the way of a release",
+      "description": "Lists what would make a store or a build refuse the game (blocker), what would ship but look unfinished (warning), and what only a person can do, such as opening a store account (person). Each has a fix. It does not compile or test; use game_build and tests_run for that.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "desktop",
+                "browser",
+                "android",
+                "ios"
+              ],
+              "type": "string"
+            },
+            "description": "Platforms to check. Defaults to all the project has."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Check what stands in the way of a release",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "release_build",
+      "title": "Build a release package",
+      "description": "Builds an optimized package for one platform into the project's artifacts folder: desktop (a program that needs nothing installed), browser (a zip for any web host or itch.io), Android (.apk to install or .aab for Google Play) or iOS (.ipa when signed, otherwise a simulator app). Nothing is uploaded. The first build for a platform downloads its packages and can take several minutes; it continues as a job.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "enum": [
+              "desktop",
+              "browser",
+              "android",
+              "ios"
+            ],
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string",
+            "description": "Desktop only: osx-arm64, osx-x64, win-x64, win-arm64, linux-x64 or linux-arm64. Defaults to this machine's."
+          },
+          "appBundle": {
+            "type": "boolean",
+            "description": "Android only: make an .aab for Google Play instead of an .apk."
+          },
+          "androidSigning": {
+            "type": "object",
+            "properties": {
+              "keystoreVariable": {
+                "type": "string",
+                "description": "Name of the environment variable that holds the path of the keystore file."
+              },
+              "keystorePasswordVariable": {
+                "type": "string",
+                "description": "Name of the environment variable that holds the keystore password."
+              },
+              "keyAlias": {
+                "type": "string",
+                "description": "Alias of the key in the keystore. An alias is not a secret."
+              },
+              "keyPasswordVariable": {
+                "type": "string",
+                "description": "Name of the environment variable that holds the key password. Defaults to the keystore password."
+              }
+            },
+            "required": [
+              "keystoreVariable",
+              "keystorePasswordVariable",
+              "keyAlias"
+            ],
+            "additionalProperties": false,
+            "description": "Android only: sign with your own key. Without it, a debug key that stores refuse is used."
+          },
+          "iosSigning": {
+            "type": "object",
+            "properties": {
+              "certificate": {
+                "type": "string",
+                "description": "Name of the signing certificate in the login keychain, like 'Apple Distribution: Studio (TEAMID)'."
+              },
+              "profile": {
+                "type": "string",
+                "description": "Name of the installed provisioning profile."
+              }
+            },
+            "required": [
+              "certificate",
+              "profile"
+            ],
+            "additionalProperties": false,
+            "description": "iOS only: make a signed .ipa for devices."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "description": "Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait."
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Build a release package",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "history",
+      "title": "See what was done",
+      "description": "Lists what was done to this project, newest last, by this and earlier sessions, and names the changes that undo and redo would take next.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "How many events to return, 1 to 200. Defaults to 30."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "See what was done",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "undo",
+      "title": "Undo the last change",
+      "description": "Takes back the most recent change made to the project's files through these operations, whichever session made it. Refuses, and touches nothing, if one of the files was changed since by something else.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Undo the last change",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "redo",
+      "title": "Redo the last undone change",
+      "description": "Makes the change that undo last took back again.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Redo the last undone change",
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    }
+  ]
+}
