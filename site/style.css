@@ -1,0 +1,36 @@
+:root{color-scheme:light dark;--ink:#1c1930;--soft:#55506e;--paper:#fffdf8;--panel:#f3eff9;--line:#d9d2e6;--link:#4a2fbd;--button:#4a2fbd;--onbutton:#fff}
+@media (prefers-color-scheme:dark){:root{--ink:#f1edfb;--soft:#b9b1d3;--paper:#120e24;--panel:#1e1838;--line:#3a315e;--link:#ffd66b;--button:#ffd66b;--onbutton:#1b1440}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:1rem}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main,footer{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}
+header{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;align-items:center;justify-content:space-between}
+.brand{display:flex;gap:.5rem;align-items:center;font-weight:700;color:var(--ink);text-decoration:none;padding:.4rem 0}
+nav{display:flex;flex-wrap:wrap;gap:0 1rem}
+nav a{padding:.4rem 0}
+a{color:var(--link);text-underline-offset:.15em}
+a:focus-visible,video:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+.skip{position:absolute;left:-99rem}
+.skip:focus{left:1rem;top:1rem;background:var(--paper);padding:.5rem 1rem;z-index:1}
+h1,h2,h3{line-height:1.2;text-wrap:balance}
+h1{font-size:clamp(1.9rem,1.3rem + 3vw,2.9rem);margin:1rem 0}
+h2{font-size:1.55rem;margin:2.75rem 0 .75rem}
+h3{font-size:1.15rem;margin:1.75rem 0 .5rem}
+.hero p:not(.note){font-size:1.15rem}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center}
+.note{color:var(--soft)}
+.button{background:var(--button);color:var(--onbutton);padding:.7rem 1.3rem;border-radius:.5rem;font-weight:700;text-decoration:none}
+video,img{max-width:100%;height:auto}
+video{display:block;width:100%;border-radius:.6rem;background:#0a0620}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:.5rem;padding:.9rem 1rem;overflow-x:auto;font-size:.92rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}
+pre{white-space:pre-wrap}
+pre code{font-size:inherit}
+td code{white-space:nowrap}
+blockquote{margin:1rem 0;padding:.25rem 1.25rem;border-left:4px solid var(--button);background:var(--panel);border-radius:0 .5rem .5rem 0}
+.table{overflow-x:auto}
+table{border-collapse:collapse;font-size:.95rem}
+th,td{border-bottom:1px solid var(--line);padding:.5rem .75rem .5rem 0;text-align:left;vertical-align:top;min-width:6.5rem}
+li{margin:.3rem 0}
+footer{margin-top:3rem;border-top:1px solid var(--line);color:var(--soft);font-size:.95rem}
+footer a{margin-right:1rem}
