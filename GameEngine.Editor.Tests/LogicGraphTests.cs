@@ -855,7 +855,11 @@ public class LogicGraphTests
 
         var typed = 0;
         var (keysWith, keysWithout, keyPress) = (new List<double>(), new List<double>(), 0.0);
+        var (landings, landed, before) = (new List<double>(), false, 0.0);
+        Graph.Canvas.Shown += _ => landed = true;
         Type(10);
+        landings.Clear();
+        before = 0;
         // In turns, so that other work on the machine meets both alike. It can only add to a wait,
         // so the calmest round of each says what the graph itself costs.
         var (with, without) = (new List<List<double>>(), new List<List<double>>());
@@ -865,7 +869,12 @@ public class LogicGraphTests
             with.Add(Type(20));
             keysWith.Add(keyPress);
             // Or the last graph would land in a round that is meant to be without one.
-            Wait(() => _panel.IsSettled, 60);
+            for (var clock = Stopwatch.StartNew(); !_panel.IsSettled; Thread.Sleep(5))
+            {
+                Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(60));
+                Busy(() => { }, []);
+            }
+
             Shown(false);
             without.Add(Type(20));
             keysWithout.Add(keyPress);
@@ -882,11 +891,14 @@ public class LogicGraphTests
             TestContext.Out.WriteLine($"key presses wait {name}, in ms, middle / 99th of 100 / longest, by round: {string.Join(", ", rounds.Select(Told))}");
         TestContext.Out.WriteLine($"a key press itself, middle, by round: {string.Join(", ", keysWith.Select(k => $"{k:0.0}"))} with the graph, {string.Join(", ", keysWithout.Select(k => $"{k:0.0}"))} without");
         // A little on most of the time, a little on every key, and a freeze each time a new graph
-        // lands, which the first two would not notice. That last limit has a ceiling: on a busy
-        // machine three times a noisy round would let half a second pass.
+        // lands, which the first two would not notice. Each landing is timed by itself, and the
+        // middle one counts: other work on the machine slows some of them, a freeze slows them all.
         Assert.That(with.Min(Slow), Is.LessThan(Math.Max(50, without.Min(Slow) * 3)));
         Assert.That(keysWith.Min(), Is.LessThan(keysWithout.Min() + 15));
-        Assert.That(with.Min(took => took[^1]), Is.LessThan(Math.Clamp(without.Min(took => took[^1]) * 3, 150, 350)));
+        landings.Sort();
+        TestContext.Out.WriteLine($"a new graph lands, in ms: {string.Join(", ", landings.Select(l => $"{l:0}"))}");
+        Assert.That(landings, Has.Count.GreaterThanOrEqualTo(6));
+        Assert.That(landings[landings.Count / 2], Is.LessThan(250));
 
         void Shown(bool shown)
         {
@@ -903,31 +915,38 @@ public class LogicGraphTests
             var (took, pressed) = (new List<double>(), new List<double>());
             for (var i = 0; i < keys; i++)
             {
-                Busy(() => Code.Document.Insert(at + typed++, "a"));
+                Busy(() => Code.Document.Insert(at + typed++, "a"), took);
                 pressed.Add(took[^1]);
                 for (var pause = Stopwatch.StartNew(); pause.ElapsedMilliseconds < (typed % 10 == 0 ? 2500 : 60);)
                 {
                     Thread.Sleep(5);
-                    Busy(() => { });
+                    Busy(() => { }, took);
                 }
-            }
-
-            void Busy(Action first)
-            {
-                var began = Stopwatch.GetTimestamp();
-                first();
-                Editor.Live.Tick();
-                _panel.Tick();
-                Dispatcher.UIThread.RunJobs();
-                took.Add(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
-                // Painting is not part of it: outside tests that happens on a thread of its own.
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             }
 
             pressed.Sort();
             keyPress = pressed[pressed.Count / 2];
             took.Sort();
             return took;
+        }
+
+        void Busy(Action first, List<double> took)
+        {
+            var began = Stopwatch.GetTimestamp();
+            first();
+            Editor.Live.Tick();
+            _panel.Tick();
+            Dispatcher.UIThread.RunJobs();
+            var lasted = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            took.Add(lasted);
+            // What a landing sets off can run right behind it.
+            if (landed)
+                landings.Add(lasted);
+            else if (before > 0)
+                landings[^1] = Math.Max(before, lasted);
+            (before, landed) = (landed ? lasted : 0, false);
+            // Painting is not part of it: outside tests that happens on a thread of its own.
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         }
 
         static string Told(List<double> took) => $"{took[took.Count / 2]:0.0} / {took[took.Count * 99 / 100]:0.0} / {took[^1]:0.0}";

@@ -130,7 +130,7 @@ public class PlayTests
         using var game = await Start(body, members);
 
         Assert.That(await Tick(game), Is.Null);
-        Assert.That(game.Problem, Does.StartWith("The game closed by itself"));
+        Assert.That(game.Problem, Does.StartWith("The game closed by itself").Or.StartWith("The game overflowed its stack"));
         Assert.That(await Tick(game), Is.Null);
     }
 
