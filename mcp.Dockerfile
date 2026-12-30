@@ -11,5 +11,5 @@ COPY . .
 ENV GAMEENGINE_PACKAGES=/opt/gameengine-mcp/engine-packages
 RUN dotnet publish GameEngine.Editor.Mcp -c Release -o /opt/gameengine-mcp --nologo
 RUN dotnet build GameEngine.Editor.Mcp.Tests -c Release --nologo
-RUN dotnet test GameEngine.Editor.Mcp.Tests -c Release --no-build --nologo --filter "Name~ANewGameBuilds|Name~TheProjectsOwnTests"
+RUN dotnet test GameEngine.Editor.Mcp.Tests -c Release --no-build --nologo --filter "Name~ANewGameBuilds|Name~TheProjectsOwnTests|Name~ADesktopPackage"
 CMD ["dotnet", "test", "GameEngine.Editor.Mcp.Tests", "-c", "Release", "--no-build", "--nologo", "--logger", "console;verbosity=normal"]

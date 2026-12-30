@@ -2,6 +2,7 @@ using System.ComponentModel;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Reference;
+using GameEngine.Editor.Operations.Packaging;
 
 namespace GameEngine.Editor.Operations.Surface;
 
@@ -75,28 +76,39 @@ internal sealed class ProjectOperations(EditorSession session)
             new { project = description, contentProblems = problems });
     }
 
-    [Operation("project_configure", "Change name, identifiers, version or orientation", Idempotent = true)]
-    [Description("Sets the game's display name, store identifier, version, build number or orientation in every platform's own files at once. Only what is given changes. Undoable.")]
+    [Operation("project_configure", "Change name, identifiers, version, orientation or icon", Idempotent = true)]
+    [Description("Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Undoable.")]
     public async Task<OperationResult> Configure(
         [Description("Name players see, 1 to 60 characters.")] string? displayName = null,
         [Description("Store identifier like com.mystudio.spacejelly. It cannot change after the first store release.")] string? applicationId = null,
         [Description("Version players see, like 1.0 or 1.2.3.")] string? version = null,
         [Description("Whole number that has to go up with every store upload.")] int? buildNumber = null,
         GameOrientation? orientation = null,
+        [Description("Path in the project of a square picture for the app icon, at least 512 pixels, better 1024. Every platform's icon is made from it.")] string? icon = null,
         CancellationToken cancellation = default)
     {
         var project = session.Require();
         project.Refresh();
         var wanted = new ProjectSettings.Values(displayName, applicationId, version, buildNumber, orientation);
-        if (wanted == new ProjectSettings.Values(null, null, null, null, null))
-            throw new OperationException("Give at least one of displayName, applicationId, version, buildNumber or orientation.");
+        if (wanted == new ProjectSettings.Values(null, null, null, null, null) && icon == null)
+            throw new OperationException("Give at least one of displayName, applicationId, version, buildNumber, orientation or icon.");
 
         var settings = new ProjectSettings(project);
-        var changed = await project.Journal.CommitAsync("change project settings", settings.Change(wanted), cancellation);
+        IReadOnlyList<Workspace.FileChange> changes = settings.Change(wanted);
+        if (icon != null)
+            changes = Combine(changes, AppIcon.Change(project, await File.ReadAllBytesAsync(FileOperations.Existing(project, icon), cancellation), changes));
+
+        var changed = await project.Journal.CommitAsync("change project settings", changes, cancellation);
         return OperationResult.Of(
             changed.Count == 0 ? "The settings already had those values." : $"Changed settings in {changed.Count} files.",
             new { settings = settings.Read(), changed });
     }
+
+    // The icon and the settings both touch some of the same files, and the icon was worked out
+    // on top of the settings.
+    private static IReadOnlyList<Workspace.FileChange> Combine(
+        IReadOnlyList<Workspace.FileChange> settings, IReadOnlyList<Workspace.FileChange> icon) =>
+        [.. settings.Where(change => icon.All(other => other.Path != change.Path)), .. icon];
 
     [Operation("engine_reference", "Look up the engine", ReadOnly = true, Idempotent = true)]
     [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members. Ask for everything you need at once.")]
