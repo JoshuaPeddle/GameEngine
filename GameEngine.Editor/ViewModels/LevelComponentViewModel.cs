@@ -24,8 +24,17 @@ namespace GameEngine.Editor.ViewModels
         public string Tag
         {
             get => _tag;
-            set => this.RaiseAndSetIfChanged(ref _tag, value);
+            set
+            {
+                var before = _tag;
+                this.RaiseAndSetIfChanged(ref _tag, value);
+                if (before != _tag)
+                    Renamed?.Invoke(this, before);
+            }
         }
+
+        /// <summary>Raised after the tag changed, with the tag it had.</summary>
+        public event Action<LevelEntityViewModel, string>? Renamed;
 
         public ObservableCollection<LevelComponentViewModel> Components { get; } = new();
 

@@ -7,7 +7,7 @@ namespace GameEngine.Editor.Operations.Workspace;
 // Builds, tests and packages can outlast a client's patience for one call, so they run as jobs:
 // a call waits a little while and then hands back an id to ask about. One runs at a time,
 // because two builds of the same project fight over its obj folder.
-public sealed class JobBoard : IAsyncDisposable
+public sealed class JobBoard(Secrets secrets) : IAsyncDisposable
 {
     public const int DefaultWaitSeconds = 45;
     public const int MaxWaitSeconds = 300;
@@ -52,7 +52,7 @@ public sealed class JobBoard : IAsyncDisposable
             {
                 progress.Latest = "Started.";
                 var result = await work(progress, stop.Token);
-                Keep(resultFile, result.Data);
+                Keep(resultFile, result.Data.DeepClone().AsObject());
                 return result;
             }
             catch (OperationException problem)
@@ -156,12 +156,12 @@ public sealed class JobBoard : IAsyncDisposable
             + (known.Length == 0 ? "No job is running; a job stops when the session that started it ends." : $"Running jobs: {string.Join(", ", known)}.");
     }
 
-    private static void Keep(string? file, JsonObject result)
+    private void Keep(string? file, JsonObject result)
     {
         if (file == null)
             return;
 
-        ChangeJournal.Replace(file, JsonSerializer.SerializeToUtf8Bytes(result, OperationJson.Options));
+        ChangeJournal.Replace(file, JsonSerializer.SerializeToUtf8Bytes(secrets.Hide(result), OperationJson.Options));
         foreach (var old in new DirectoryInfo(Path.GetDirectoryName(file)!).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).Skip(20))
             old.Delete();
     }

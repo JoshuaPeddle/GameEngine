@@ -36,28 +36,38 @@ public class BuildingTests
     }
 
     [Test]
-    public void ChildProcessesDoNotInheritCredentialsOrBuildOverrides()
+    public void ChildProcessesSeeOnlyWhatIsKnownToBeHarmless()
     {
-        string[] names = ["MY_API_TOKEN", "STORE_PASSWORD", "RestoreConfigFile", "MSBuildSDKsPath", "HARMLESS"];
+        string[] names = ["MY_API_TOKEN", "FAKE_SIGNING_KEY", "GH_PAT", "SOME_AUTH", "RestoreConfigFile", "MSBuildSDKsPath", "ANYTHING_ELSE", "LC_TIME", "NUGET_PACKAGES"];
+        var before = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         foreach (var name in names)
             Environment.SetEnvironmentVariable(name, "value");
+        Environment.SetEnvironmentVariable("HTTPS_PROXY", "http://user:password@proxy");
 
         try
         {
             var environment = ProcessRunner.Prepare("dotnet", [], Path.GetTempPath()).Environment;
-            Assert.That(names.Where(environment.ContainsKey), Is.EqualTo(new[] { "HARMLESS" }));
+            Assert.That(names.Append("HTTPS_PROXY").Where(environment.ContainsKey), Is.EqualTo(new[] { "LC_TIME", "NUGET_PACKAGES" }));
         }
         finally
         {
-            foreach (var name in names)
-                Environment.SetEnvironmentVariable(name, null);
+            foreach (var (name, value) in before)
+                Environment.SetEnvironmentVariable(name, value);
+            Environment.SetEnvironmentVariable("HTTPS_PROXY", null);
         }
+    }
+
+    [Test]
+    public void AProgramThatIsNotInstalledIsNamed()
+    {
+        Assert.That(async () => await ProcessRunner.RunAsync("no-such-program", [], Path.GetTempPath(), TimeSpan.FromSeconds(30), default),
+            Throws.TypeOf<OperationException>().With.Message.Contains("'no-such-program' could not be started"));
     }
 
     [Test]
     public async Task ALongJobAnswersWithAnIdAndGivesItsResultLater()
     {
-        await using var jobs = new JobBoard();
+        await using var jobs = new JobBoard(Secrets.None);
         var finish = new TaskCompletionSource();
 
         var first = await jobs.RunAsync("Baking", null, 0, async (progress, _) =>
@@ -76,7 +86,7 @@ public class BuildingTests
     [Test]
     public async Task ACancelledJobStopsItsWork()
     {
-        await using var jobs = new JobBoard();
+        await using var jobs = new JobBoard(Secrets.None);
         var (working, stopped) = (new TaskCompletionSource(), new TaskCompletionSource());
 
         var started = await jobs.RunAsync("Baking", null, 0, async (_, cancellation) =>
@@ -105,11 +115,11 @@ public class BuildingTests
     public async Task AResultOutlivesTheSessionThatMadeIt()
     {
         using var temporary = new TemporaryFolder();
-        await using (var jobs = new JobBoard())
+        await using (var jobs = new JobBoard(Secrets.None))
             await jobs.RunAsync("Baking", temporary.Path, 10, (_, _) => Task.FromResult(OperationResult.Of("Baked.")), default);
 
         var id = Path.GetFileNameWithoutExtension(Directory.EnumerateFiles(temporary.Path).Single());
-        await using var later = new JobBoard();
+        await using var later = new JobBoard(Secrets.None);
         var found = await later.WaitAsync(id, temporary.Path, 0, default);
 
         Assert.That(found.ToJson(), Does.Contain("Baked."));

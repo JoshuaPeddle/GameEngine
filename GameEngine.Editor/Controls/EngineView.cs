@@ -285,17 +285,7 @@ namespace GameEngine.Editor.Controls
         {
             var projectDir = Path.GetDirectoryName(projectCsprojPath)!;
 
-            return new DelegateAssetSource(path =>
-            {
-                if (AssetManifest.IsManifestPath(path) || path.Contains("levels"))
-                {
-                    var assetFilesPath = Path.GetFullPath(Path.Combine(projectDir, path));
-                    return File.Open(assetFilesPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                }
-
-                var fullPath = Path.GetFullPath(Path.Combine(projectDir, "assets/" + path));
-                return File.Open(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            });
+            return new FileAssetSource(projectDir) { ConfinedToBase = true };
         }
 
         private void OnSizeChanged(object? sender, EventArgs args)

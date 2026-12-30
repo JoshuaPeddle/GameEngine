@@ -16,6 +16,7 @@
     <ProjectReference Include="..\GameEngine.Editor.PlayWorker\GameEngine.Editor.PlayWorker.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\GameEngine.Core\RealPath.cs" Link="Workspace\RealPath.cs" />
     <EmbeddedResource Include="Reference\*.md" LogicalName="reference/%(Filename)" />
     <InternalsVisibleTo Include="GameEngine.Editor.Mcp.Tests" />
   </ItemGroup>

@@ -39,8 +39,12 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         if (Members(scene, typeof(Scene)) is { Count: > 0 } sceneState)
             state["sceneState"] = sceneState;
 
-        state["entityCounts"] = Counts(entities);
-        state["entities"] = Describe(entities);
+        state["entityCounts"] = Counts(entities, out var tagsNotShown);
+        if (tagsNotShown > 0)
+            state["tagsNotShown"] = tagsNotShown;
+        state["entities"] = Describe(entities, out var notDescribed);
+        if (notDescribed > 0)
+            state["entitiesNotDescribed"] = notDescribed;
         state["stateHash"] = Hash(entities);
         return state;
     }
@@ -78,26 +82,31 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
             state["sounds"] = new JsonArray([.. played.Select(sound => JsonValue.Create(sound))]);
     }
 
-    private static JsonObject Counts(IReadOnlyList<Entity> entities)
+    private const int MaxTags = 100;
+
+    private static JsonObject Counts(IReadOnlyList<Entity> entities, out int notShown)
     {
         var counts = new JsonObject();
-        foreach (var group in entities.GroupBy(entity => entity.Tag).OrderBy(group => group.Key, StringComparer.Ordinal).Take(100))
+        var groups = entities.GroupBy(entity => entity.Tag).OrderBy(group => group.Key, StringComparer.Ordinal).ToList();
+        notShown = Math.Max(0, groups.Count - MaxTags);
+        foreach (var group in groups.Take(MaxTags))
             counts[group.Key] = group.Count();
         return counts;
     }
 
-    private JsonArray Describe(IReadOnlyList<Entity> entities)
+    // Tags with many entities are only counted unless asked for; what is left out here is what
+    // was asked for and did not fit.
+    private JsonArray Describe(IReadOnlyList<Entity> entities, out int notDescribed)
     {
         var groups = entities.GroupBy(entity => entity.Tag);
         var chosen = view.Tags != null
             ? groups.Where(group => view.Tags.Contains(group.Key))
             : groups.Where(group => group.Count() <= FewEnoughToDescribe);
 
-        return new JsonArray([.. chosen
-            .SelectMany(group => group)
-            .OrderBy(entity => entity.Id)
-            .Take(view.Limit ?? 20)
-            .Select(Describe)]);
+        var wanted = chosen.SelectMany(group => group).OrderBy(entity => entity.Id).ToList();
+        var limit = view.Limit ?? 20;
+        notDescribed = Math.Max(0, wanted.Count - limit);
+        return new JsonArray([.. wanted.Take(limit).Select(Describe)]);
     }
 
     private static JsonNode Describe(Entity entity)
@@ -187,7 +196,7 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
             null => null,
             Vec2 vector => new JsonObject { ["x"] = Number(vector.X), ["y"] = Number(vector.Y) },
             bool flag => flag,
-            string text => text.Length <= 300 ? text : text[..300] + "...",
+            string text => Shortened.To(text, 300),
             float or double or decimal => Number(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
             Enum or char => value.ToString(),
             ulong large => large,

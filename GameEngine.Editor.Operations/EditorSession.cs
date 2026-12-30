@@ -11,6 +11,12 @@ public sealed record EditorSessionOptions
     /// <summary>Extra folders that files may be imported from, never written to.</summary>
     public string[] ImportFolders { get; init; } = [];
 
+    /// <summary>The only environment variables that a caller may name as holding a signing key or password.</summary>
+    public string[] SigningVariables { get; init; } = [];
+
+    /// <summary>Environment variables to share with builds, tests and running games, which otherwise see only the usual ones.</summary>
+    public string[] PassEnvironment { get; init; } = [];
+
     /// <summary>Engine NuGet packages that new projects are given. Defaults to the ones shipped beside this library.</summary>
     public string? EnginePackages { get; init; }
 
@@ -33,7 +39,13 @@ public sealed class EditorSession : IAsyncDisposable
             throw new OperationException(
                 $"'{options.ProjectsFolder}' is too broad to be the projects folder. Choose a folder that holds only games.");
 
+        if (options.SigningVariables.Intersect(options.PassEnvironment).FirstOrDefault() is { } both)
+            throw new OperationException($"{both} is declared for signing and also shared with builds, which must not see it. Choose one.");
+
+        Secrets = new Secrets(options.SigningVariables);
+        Jobs = new JobBoard(Secrets);
         Packages = EnginePackages.Find(options.EnginePackages);
+        _ = Task.Run(() => SessionFolders.DeleteAbandoned(options.StateFolder));
     }
 
     public string Id { get; } = Guid.NewGuid().ToString("n")[..8];
@@ -44,7 +56,9 @@ public sealed class EditorSession : IAsyncDisposable
 
     public EnginePackages? Packages { get; }
 
-    public JobBoard Jobs { get; } = new();
+    public Secrets Secrets { get; }
+
+    public JobBoard Jobs { get; }
 
     public OpenProject? Current => _current;
 
@@ -58,15 +72,19 @@ public sealed class EditorSession : IAsyncDisposable
         if (!Directory.Exists(folder))
             throw new OperationException($"There is no project '{name}'. Projects here: {GameProject.ListNames(Projects)}.");
 
-        // The job's files belong to the project that would be closed under it.
-        if (_current != null && Jobs.Running is { } job)
-            throw new OperationException($"Job {job.Id} ({job.Title}) is still running in the open project. Wait for it with job_wait, or stop it with job_cancel.");
-
-        var opened = new OpenProject(folder, Options.StateFolder, Id);
+        RequireIdle();
+        var opened = new OpenProject(folder, Options.StateFolder, Id, Options.PassEnvironment);
         if (_current != null)
             await _current.DisposeAsync();
 
         return _current = opened;
+    }
+
+    /// <summary>Refuses to go on while a job works on files of the project that would be closed under it.</summary>
+    public void RequireIdle()
+    {
+        if (_current != null && Jobs.Running is { } job)
+            throw new OperationException($"Job {job.Id} ({job.Title}) is still running in the open project. Wait for it with job_wait, or stop it with job_cancel.");
     }
 
     public async ValueTask DisposeAsync()

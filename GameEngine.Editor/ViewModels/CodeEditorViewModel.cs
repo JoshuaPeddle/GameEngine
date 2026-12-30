@@ -194,6 +194,18 @@ namespace GameEngine.Editor.ViewModels
             return ranges;
         }
 
+        /// <summary>Keeps everyone else from writing the project's files while this one is saved.</summary>
+        public Func<IDisposable>? LockFiles { get; set; }
+
+        /// <summary>Why the last save did not happen, if it did not.</summary>
+        public string? SaveProblem
+        {
+            get => _saveProblem;
+            private set => this.RaiseAndSetIfChanged(ref _saveProblem, value);
+        }
+
+        private string? _saveProblem;
+
         /// <summary>Raised after the file was written, with its path.</summary>
         public event Action<string>? Saved;
 
@@ -283,6 +295,8 @@ namespace GameEngine.Editor.ViewModels
             try
             {
                 if (string.IsNullOrWhiteSpace(FilePath)) return;
+                SaveProblem = null;
+                using var held = LockFiles?.Invoke();
                 if (_loadedRevision != null && File.Exists(FilePath) && ChangeJournal.RevisionOf(FilePath) != _loadedRevision)
                 {
                     ChangedOnDisk = true;
@@ -299,8 +313,7 @@ namespace GameEngine.Editor.ViewModels
             }
             catch (Exception ex)
             {
-                // Optionally expose a StatusMessage property.
-                Console.WriteLine("Save failed: " + ex);
+                SaveProblem = $"Not saved: {ex.Message}";
             }
             finally
             {

@@ -20,7 +20,11 @@ public class EditorServerTests
     {
         _temporary = new TemporaryFolder();
         Directory.CreateDirectory(Projects);
-        _server = await EditorServer.StartAsync(Projects, State, new Dictionary<string, string?> { ["FAKE_STORE_PASSWORD"] = "hunter2" });
+        _server = await EditorServer.StartAsync(Projects, State, new Dictionary<string, string?>
+        {
+            ["FAKE_STORE_PASSWORD"] = "hunter2", ["FAKE_SIGNING_KEY"] = "hunter3", ["FAKE_GH_PAT"] = "hunter4", ["FAKE_AUTH"] = "hunter5",
+            ["PASSED_ON_PURPOSE"] = "visible"
+        }, "--pass-environment", "PASSED_ON_PURPOSE");
         await _server.DoAsync("project_create", new { name = "Hopper", applicationId = "com.example.studio.hopper", orientation = "portrait" });
     }
 
@@ -297,14 +301,16 @@ public class EditorServerTests
         await WriteScene("Nosy", """
                 public string Found { get; private set; } = "";
                 public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r) =>
-                    Found = Environment.GetEnvironmentVariable("FAKE_STORE_PASSWORD") ?? "nothing";
+                    Found = string.Join(" ", Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+                        .Select(entry => $"{entry.Value}").Where(value => value.StartsWith("hunter") || value == "visible"));
             """);
 
         var state = await _server.DoAsync("play_start", new { scene = "Nosy" });
         await _server.DoAsync("play_stop", new { });
         await Undo();
 
-        Assert.That(state["sceneState"]!["found"]!.GetValue<string>(), Is.EqualTo("nothing"));
+        Assert.That(state["sceneState"]!["found"]!.GetValue<string>(), Is.EqualTo("visible"),
+            "the one that was passed on purpose shows that the server had them all to give");
     }
 
     [Test]
@@ -332,9 +338,10 @@ public class EditorServerTests
     [Test]
     public async Task AFileIsOnlyReplacedByWhoeverHasReadIt()
     {
-        const string readme = "README.md";
+        const string readme = "plan.md";
+        const string original = "a plan";
         var full = Path.Combine(Projects, "Hopper", readme);
-        var original = await File.ReadAllTextAsync(full);
+        await File.WriteAllTextAsync(full, original);
 
         var blind = await _server.FailAsync("files_write", new { path = readme, content = "gone" });
         await _server.DoAsync("files_read", new { path = readme });
@@ -352,7 +359,7 @@ public class EditorServerTests
             Assert.That(stale, Does.Contain("has changed since revision"));
             Assert.That(File.ReadAllText(full), Does.EndWith("a person was here"));
         });
-        await File.WriteAllTextAsync(full, original);
+        File.Delete(full);
     }
 
     [Test]
@@ -427,6 +434,152 @@ public class EditorServerTests
         Assert.That(() => WorkersOf(State), Is.Empty.After(10_000, 200));
     }
 
+    // Killed, not closed: no code of the server runs, as when a client or the machine pulls the plug.
+    [TestCase("tests_run", "testhost")]
+    [TestCase("game_build", "sleep 287")]
+    [Platform(Exclude = "Win", Reason = "Looks processes up with ps.")]
+    public async Task AKilledServerTakesItsWorkWithIt(string work, string child)
+    {
+        var name = Path.GetFileName(_temporary.Path);
+        var state = Path.Combine(_temporary.Path, "state-" + work);
+        var file = Path.Combine(Projects, "Hopper", work == "tests_run" ? "tests/Hopper.Tests/SlowTests.cs" : "Directory.Build.targets");
+        await File.WriteAllTextAsync(file, work == "tests_run"
+            ? "namespace Hopper.Tests;\npublic class SlowTests { [Test] public void Waits() => Thread.Sleep(287_000); }\n"
+            : """<Project><Target Name="Wait" BeforeTargets="CoreCompile"><Exec Command="sleep 287" /></Target></Project>""");
+
+        // Exactly this command: anything looser could match, and stop, someone else's process.
+        string[] Children() => child == "testhost"
+            ? ProcessesWith("testhost.dll", name)
+            : [.. ProcessesWith(child).Where(line => line.TrimStart().Split(' ', 2)[1] == child)];
+        string[] Builders() => ProcessesWith("dotnet", work == "tests_run" ? " test " : " build ", name);
+
+        var other = await EditorServer.StartAsync(Projects, state);
+        try
+        {
+            await other.DoAsync("project_open", new { name = "Hopper" });
+            await other.CallAsync(work, new { waitSeconds = 0 });
+            Assert.That(Children, Is.Not.Empty.After(90_000, 200), "the work has to be under way");
+
+            var server = ProcessesWith("GameEngine.Editor.Mcp.dll", state).Single();
+            Process.GetProcessById(int.Parse(server.Trim().Split(' ')[0])).Kill();
+
+            Assert.That(() => Children().Concat(Builders()).ToArray(), Is.Empty.After(15_000, 200));
+        }
+        finally
+        {
+            File.Delete(file);
+            foreach (var left in Children().Concat(Builders()))
+                Process.GetProcessById(int.Parse(left.Trim().Split(' ')[0])).Kill();
+            await other.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task AProjectWithABadSettingLeavesNothingBehind()
+    {
+        var refused = await _server.FailAsync("project_create", new { name = "Fresh", applicationId = "nodots" });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(refused, Does.Contain("applicationId 'nodots' is not allowed"));
+            Assert.That(Directory.EnumerateFileSystemEntries(Projects).Select(Path.GetFileName), Is.EqualTo(new[] { "Hopper" }));
+        });
+    }
+
+    [Test]
+    public async Task ALongLineIsReadInPartsAndNeverPassedOffAsWhole()
+    {
+        var line = string.Concat(Enumerable.Range(0, 9000).Select(number => $"{number:00000},"));
+        await _server.DoAsync("files_write", new { path = "long.txt", content = "first\n" + line + "\nlast" });
+
+        var text = new System.Text.StringBuilder();
+        var answer = await _server.DoAsync("files_read", new { path = "long.txt" });
+        Assert.That(answer["complete"]!.GetValue<bool>(), Is.False);
+        while (true)
+        {
+            text.Append(answer["text"]!.GetValue<string>());
+            if (answer["complete"]!.GetValue<bool>() || answer["nextLine"] == null)
+                break;
+            answer = await _server.DoAsync("files_read", new
+            {
+                path = "long.txt", fromLine = answer["nextLine"]!.GetValue<int>(), fromCharacter = answer["nextCharacter"]?.GetValue<int>()
+            });
+        }
+        await Undo();
+
+        Assert.That(text.ToString(), Is.EqualTo("first\n" + line + "\nlast"));
+    }
+
+    [Test]
+    public async Task ARunningGameSaysWhenTheProjectHasMovedOn()
+    {
+        await _server.DoAsync("play_start", new { });
+        var same = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await _server.DoAsync("level_edit", new { level = "level1", changes = new[] { new { action = "add", tag = "late", components = Array.Empty<object>() } } });
+
+        var stale = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await _server.DoAsync("play_stop", new { });
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(same["changedSinceBuild"], Is.Null);
+            Assert.That(stale["changedSinceBuild"]!.AsArray().Select(file => file!.GetValue<string>()), Is.EqualTo(new[] { "src/Hopper/levels/level1.json" }));
+            Assert.That(stale["summary"]!.GetValue<string>(), Does.Contain("play_start"));
+        });
+    }
+
+    [Test]
+    public async Task OnlyAFileAsLastSeenIsDeleted()
+    {
+        var full = Path.Combine(Projects, "Hopper", "notes.md");
+        await File.WriteAllTextAsync(full, "by a person");
+        var unseen = await _server.FailAsync("files_delete", new { paths = new[] { "notes.md" } });
+        await _server.DoAsync("files_read", new { path = "notes.md" });
+        await File.WriteAllTextAsync(full, "by a person, later");
+        var changed = await _server.FailAsync("files_delete", new { paths = new[] { "notes.md" } });
+        await _server.DoAsync("files_read", new { path = "notes.md" });
+        await _server.DoAsync("files_delete", new { paths = new[] { "notes.md" } });
+        await Undo();
+        File.Delete(full);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unseen, Does.Contain("not been read in this session"));
+            Assert.That(changed, Does.Contain("has changed since"));
+        });
+    }
+
+    [Test]
+    public async Task ALevelThatSomeoneElseChangedIsReadAgainBeforeItIsEdited()
+    {
+        var full = Path.Combine(Projects, "Hopper", "src", "Hopper", "levels", "level1.json");
+        await _server.DoAsync("level_read", new { level = "level1" });
+        var original = await File.ReadAllTextAsync(full);
+        await File.WriteAllTextAsync(full, original.Replace("\"Level 1\"", "\"Renamed by a person\""));
+
+        var refused = await _server.FailAsync("level_edit", new { level = "level1", changes = new[] { new { action = "remove", entity = 1 } } });
+        await File.WriteAllTextAsync(full, original);
+
+        Assert.That(refused, Does.Contain("has changed since"), "the numbers may mean other entities now");
+    }
+
+    [Test]
+    public async Task ARunningGameReadsNothingOutsideItself()
+    {
+        var picture = Path.Combine(_temporary.Path, "outside.png");
+        File.Copy(Path.Combine(Projects, "Hopper", "src", "Hopper", "assets", "images", "player.png"), picture);
+        var manifest = Path.Combine(Projects, "Hopper", "src", "Hopper", "assets.json");
+        var original = await File.ReadAllTextAsync(manifest);
+        await File.WriteAllTextAsync(manifest, original.Replace("images/player.png", picture));
+
+        var state = await _server.DoAsync("play_start", new { });
+        await _server.DoAsync("play_stop", new { });
+        await File.WriteAllTextAsync(manifest, original);
+
+        Assert.That(state["fault"]?["message"]?.GetValue<string>(), Does.Contain("outside the game's folder"));
+    }
+
     [Test]
     public async Task ADoctorReportNamesAFixForEveryGap()
     {
@@ -441,7 +594,9 @@ public class EditorServerTests
     }
 
     // Found by what they were started with, so a game someone else is running is never counted.
-    private static string[] WorkersOf(string state)
+    private static string[] WorkersOf(string state) => ProcessesWith("GameEngine.Editor.PlayWorker.dll", state);
+
+    private static string[] ProcessesWith(params string[] parts)
     {
         if (OperatingSystem.IsWindows())
             return [];
@@ -449,10 +604,10 @@ public class EditorServerTests
         var start = new ProcessStartInfo("ps") { RedirectStandardOutput = true };
         start.ArgumentList.Add("-axww");
         start.ArgumentList.Add("-o");
-        start.ArgumentList.Add("command");
+        start.ArgumentList.Add("pid=,command=");
         using var list = Process.Start(start)!;
         var lines = list.StandardOutput.ReadToEnd().Split('\n');
         list.WaitForExit();
-        return [.. lines.Where(line => line.Contains("GameEngine.Editor.PlayWorker.dll") && line.Contains(state))];
+        return [.. lines.Where(line => parts.All(line.Contains))];
     }
 }

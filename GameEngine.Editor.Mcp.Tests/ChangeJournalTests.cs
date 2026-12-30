@@ -72,6 +72,85 @@ public class ChangeJournalTests
     }
 
     [Test]
+    public async Task ABlockedChangeCanBeSkippedToReachTheOnesBefore()
+    {
+        await Commit(Change("b.txt", "first"));
+        await Commit(Change("b.txt", "second"));
+        await Commit(Change("a.txt", "two"));
+        File.WriteAllText(Path.Combine(_files.Root, "a.txt"), "typed by a person");
+
+        Assert.That(async () => await _journal.UndoAsync(default), Throws.TypeOf<OperationException>().With.Message.Contains("skipBlocked"));
+        var (undone, skipped) = await _journal.UndoAsync(default, skipBlocked: true);
+        await _journal.UndoAsync(default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(undone.Files[0].Path, Is.EqualTo("b.txt"));
+            Assert.That(skipped, Has.Count.EqualTo(1));
+            Assert.That((Read("a.txt"), Exists("b.txt")), Is.EqualTo(("typed by a person", false)));
+        });
+    }
+
+    [Test]
+    public async Task AChangeThatWasRecordedButOnlyHalfWrittenCanStillBeUndone()
+    {
+        await Commit(Change("a.txt", "two"), Change("b.txt", "made"));
+        File.WriteAllText(Path.Combine(_files.Root, "a.txt"), "one");
+
+        await _journal.UndoAsync(default);
+
+        Assert.That((Read("a.txt"), Exists("b.txt")), Is.EqualTo(("one", false)), "a crash between the record and the last file leaves exactly this");
+    }
+
+    [Test]
+    public async Task AHistoryThatNamesAFileInsteadOfAHashIsNotFollowed()
+    {
+        _temporary.Write("outside.txt", "secret");
+        await Commit(Change("a.txt", "two"));
+        var journal = Path.Combine(_state.History, "journal.json");
+        var before = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(journal))!;
+        before["entries"]![0]!["files"]![0]!["before"] = Path.Combine(_temporary.Path, "outside.txt");
+        await File.WriteAllTextAsync(journal, before.ToJsonString());
+
+        Assert.That(async () => await _journal.UndoAsync(default), Throws.TypeOf<OperationException>());
+        Assert.That(Read("a.txt"), Is.EqualTo("two"));
+    }
+
+    // Player.png and player.png are one file on a Mac or Windows and two on Linux, so a project
+    // that holds both, or a change that names both, does not survive moving between them.
+    [TestCase("A.txt")]
+    [TestCase("Sub/b.txt")]
+    public async Task APathThatDiffersOnlyInCaseFromAFileIsRefused(string path)
+    {
+        await Commit(Change("sub/b.txt", "kept"));
+
+        Assert.That(async () => await Commit(Change(path, "lost")), Throws.TypeOf<OperationException>().With.Message.Contains("differs only in case"));
+        Assert.That((Read("a.txt"), Read("sub/b.txt")), Is.EqualTo(("one", "kept")));
+    }
+
+    [Test]
+    public void AChangeThatNamesTheSameFileTwiceIsRefused()
+    {
+        Assert.That(async () => await Commit(Change("New.txt", "x"), new FileChange("new.txt", null)),
+            Throws.TypeOf<OperationException>().With.Message.Contains("twice"));
+        Assert.That(Exists("New.txt"), Is.False);
+    }
+
+    [Test]
+    public async Task WhatASessionThatWasKilledLeftBehindIsRemovedAtTheNextStart()
+    {
+        var left = Path.Combine(_temporary.Path, "state", "projects", "other-project", "sessions", "dead-1234", "release-abc");
+        Directory.CreateDirectory(left);
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(left)!, DateTime.UtcNow.AddHours(-1));
+        await using var session = new EditorSession(new EditorSessionOptions
+        {
+            ProjectsFolder = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games")).FullName, StateFolder = Path.Combine(_temporary.Path, "state")
+        });
+
+        Assert.That(() => Directory.Exists(Path.GetDirectoryName(left)), Is.False.After(5000, 50), "no project has to be opened for it");
+    }
+
+    [Test]
     public void AStaleRevisionWritesNothingAtAll()
     {
         Assert.That(async () => await Commit(Change("b.txt", "made"), Change("a.txt", "two", "000000000000")),

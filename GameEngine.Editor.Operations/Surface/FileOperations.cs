@@ -3,6 +3,7 @@ using System.IO.Enumeration;
 using System.Text;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.PlayWorker;
 using SkiaSharp;
 
 namespace GameEngine.Editor.Operations.Surface;
@@ -68,7 +69,7 @@ internal sealed class FileOperations(EditorSession session)
 
                 total++;
                 if (matches.Count < MaxMatches)
-                    matches.Add(new { file.Path, line = number, text = Shorten(line.Trim()) });
+                    matches.Add(new { file.Path, line = number, text = Shortened.To(line.Trim(), 240) });
             }
         }
 
@@ -76,11 +77,12 @@ internal sealed class FileOperations(EditorSession session)
     }
 
     [Operation("files_read", "Read a file", ReadOnly = true, Idempotent = true)]
-    [Description("Reads a text file, or shows an image. The 'revision' in the answer can be given when changing the file, to be sure nobody else did in between.")]
+    [Description("Reads a text file, or shows an image. 'complete' says whether the end of the file was reached; if not, go on from 'nextLine', and from 'nextCharacter' when a very long line was cut. The 'revision' can be given when changing the file, to be sure nobody else did in between.")]
     public OperationResult Read(
         [Description("Path relative to the project, like src/MyGame/MainScene.cs.")] string path,
         [Description("First line to return, from 1.")] int? fromLine = null,
-        [Description("Most lines to return. Defaults to 400.")] int? lines = null)
+        [Description("Most lines to return. Defaults to 400.")] int? lines = null,
+        [Description("Where in the first line to start, from 1. Only for a line that was cut before.")] int? fromCharacter = null)
     {
         var project = session.Require();
         var full = Existing(project, path);
@@ -89,35 +91,65 @@ internal sealed class FileOperations(EditorSession session)
 
         var bytes = File.ReadAllBytes(full);
         var revision = ChangeJournal.RevisionOf(bytes);
-        project.SeenRevisions[full] = revision;
+        project.Journal.Seen[full] = revision;
 
         if (IsImage(full))
             return ShowImage(path, bytes, revision);
 
         var content = TryDecode(bytes) ?? throw new OperationException($"{path} is not a text file or an image ({bytes.Length} bytes).");
-        if (fromLine is < 1 || lines is < 1)
-            throw new OperationException("fromLine and lines have to be 1 or more.");
+        if (fromLine is < 1 || lines is < 1 || fromCharacter is < 1)
+            throw new OperationException("fromLine, lines and fromCharacter have to be 1 or more.");
 
         var all = content.Split('\n');
-        var first = (fromLine ?? 1) - 1;
-        if (first >= all.Length)
+        var line = (fromLine ?? 1) - 1;
+        if (line >= all.Length)
             throw new OperationException($"{path} has {all.Length} lines, so there is no line {fromLine}.");
 
+        var offset = (fromCharacter ?? 1) - 1;
+        if (offset > all[line].Length)
+            throw new OperationException($"Line {line + 1} of {path} has {all[line].Length} characters, so there is no character {fromCharacter}.");
+
         var shown = new StringBuilder();
-        var last = first;
-        while (last < all.Length && last - first < (lines ?? DefaultLines) && shown.Length + all[last].Length < MaxCharacters)
-            shown.Append(all[last++]).Append('\n');
-
-        if (last == first)
-            shown.Append(Shorten(all[last++]));
-
-        return OperationResult.Of($"Read {path}, lines {first + 1} to {last} of {all.Length}.", new
+        var first = line;
+        var cut = false;
+        while (line < all.Length && line - first < (lines ?? DefaultLines))
         {
-            path = project.Files.Relative(full),
-            revision,
-            text = last == all.Length && shown.Length > 0 ? shown.ToString(0, shown.Length - 1) : shown.ToString(),
-            nextLine = last < all.Length ? last + 1 : (int?)null
-        });
+            var rest = all[line].Length - offset;
+            var room = MaxCharacters - shown.Length;
+            if (rest < room)
+            {
+                shown.Append(all[line], offset, rest);
+                if (++line < all.Length)
+                    shown.Append('\n');
+                offset = 0;
+                continue;
+            }
+
+            // A line that fits in one answer is kept whole for the next one; only a longer one is cut.
+            if (shown.Length > 0 && rest < MaxCharacters)
+                break;
+
+            var end = offset + room;
+            if (char.IsHighSurrogate(all[line][end - 1]))
+                end--;
+            shown.Append(all[line], offset, end - offset);
+            offset = end;
+            cut = true;
+            break;
+        }
+
+        var complete = line == all.Length;
+        return OperationResult.Of(
+            $"Read {path}, lines {first + 1} to {(cut ? line + 1 : line)} of {all.Length}"
+            + $"{(cut ? $"; line {line + 1} only up to character {offset} of {all[line].Length}" : string.Empty)}.", new
+            {
+                path = project.Files.Relative(full),
+                revision,
+                text = shown.ToString(),
+                complete,
+                nextLine = complete ? (int?)null : line + 1,
+                nextCharacter = cut ? offset + 1 : (int?)null
+            });
     }
 
     [Operation("files_write", "Create or replace a file", Destructive = true)]
@@ -131,9 +163,8 @@ internal sealed class FileOperations(EditorSession session)
         var project = session.Require();
         var full = project.Files.ResolveForWriting(path);
         var exists = File.Exists(full);
-        if (exists && revision == null && !project.SeenRevisions.TryGetValue(full, out revision))
-            throw new OperationException(
-                $"{path} already exists and has not been read in this session. Read it first, or use files_edit to change part of it.");
+        if (exists)
+            revision ??= LastSeen(project, full, path);
 
         ContentCheck.RequireValid(project, path, content);
         var changed = await project.Journal.CommitAsync(
@@ -184,7 +215,7 @@ internal sealed class FileOperations(EditorSession session)
     }
 
     [Operation("files_delete", "Delete files", Destructive = true)]
-    [Description("Deletes files from the project: code, levels, images, sounds. Undoable. Fix what referred to them, such as entries in assets.json.")]
+    [Description("Deletes files from the project: code, levels, images, sounds. As with replacing, each file has to be as this session last read or wrote it. Undoable. Fix what referred to them, such as entries in assets.json.")]
     public async Task<OperationResult> Delete(
         [Description("Paths relative to the project.")] string[] paths, CancellationToken cancellation = default)
     {
@@ -192,11 +223,10 @@ internal sealed class FileOperations(EditorSession session)
         if (paths.Length == 0)
             throw new OperationException("Give at least one path.");
 
-        foreach (var path in paths)
-            Existing(project, path);
+        var deletions = paths.Select(path => new FileChange(path, null, LastSeen(project, Existing(project, path), path))).ToArray();
 
         var named = paths.Length == 1 ? paths[0] : $"{paths.Length} files";
-        var changed = await project.Journal.CommitAsync($"delete {named}", [.. paths.Select(path => new FileChange(path, null))], cancellation);
+        var changed = await project.Journal.CommitAsync($"delete {named}", deletions, cancellation);
         return OperationResult.Of($"Deleted {named}.", new { changed });
     }
 
@@ -213,6 +243,11 @@ internal sealed class FileOperations(EditorSession session)
             [new FileChange(to, await File.ReadAllBytesAsync(source, cancellation)), new FileChange(from, null)], cancellation);
         return OperationResult.Of($"Moved {from} to {to}.", new { changed });
     }
+
+    private static string LastSeen(OpenProject project, string full, string path) =>
+        project.Journal.Seen.TryGetValue(full, out var revision)
+            ? revision
+            : throw new OperationException($"{path} already exists and has not been read in this session, so it may hold something nobody here knows about. Read it first.");
 
     internal static string Existing(OpenProject project, string path)
     {
@@ -232,7 +267,7 @@ internal sealed class FileOperations(EditorSession session)
     private static OperationResult Written(OpenProject project, string full, string summary)
     {
         var revision = ChangeJournal.RevisionOf(full)!;
-        project.SeenRevisions[full] = revision;
+        project.Journal.Seen[full] = revision;
         return OperationResult.Of(summary, new { path = project.Files.Relative(full), revision });
     }
 
@@ -266,5 +301,4 @@ internal sealed class FileOperations(EditorSession session)
 
     private static string ToWindowsLines(string text) => text.Replace("\r\n", "\n").Replace("\n", "\r\n");
 
-    private static string Shorten(string line) => line.Length <= 240 ? line : line[..240] + "...";
 }

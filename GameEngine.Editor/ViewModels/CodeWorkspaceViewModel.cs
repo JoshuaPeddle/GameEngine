@@ -41,6 +41,9 @@ namespace GameEngine.Editor.ViewModels
             private set => this.RaiseAndSetIfChanged(ref _document, value);
         }
 
+        /// <summary>Keeps everyone else from writing the project's files while one is saved.</summary>
+        public Func<IDisposable>? LockFiles { get; set; }
+
         /// <summary>Raised after a file was written, with its path.</summary>
         public event Action<string>? Saved;
 
@@ -55,7 +58,10 @@ namespace GameEngine.Editor.ViewModels
 
         public void RefreshFiles()
         {
+            // A file with unsaved edits stays in the list even when someone deletes it, or there
+            // would be no way back to them. Saving it makes the file again.
             var found = _find().ToList();
+            found.AddRange(Files.Where(file => !found.Contains(file) && _open.TryGetValue(file.Path, out var document) && document.IsDirty));
             if (found.SequenceEqual(Files))
                 return;
 
@@ -98,7 +104,7 @@ namespace GameEngine.Editor.ViewModels
             if (_open.TryGetValue(path, out var open))
                 return open;
 
-            var document = new CodeEditorViewModel(path);
+            var document = new CodeEditorViewModel(path) { LockFiles = LockFiles };
             document.Saved += saved => Saved?.Invoke(saved);
             _ = document.InitializeAsync();
             return _open[path] = document;

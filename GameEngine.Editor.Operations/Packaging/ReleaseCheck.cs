@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using GameEngine.Editor.Operations.Art;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Projects;
 
@@ -17,8 +19,11 @@ public enum FindingKind
 
 public sealed record ReleaseFinding(FindingKind Kind, string Problem, string Fix, GamePlatform? Platform = null);
 
-public static class ReleaseCheck
+public static partial class ReleaseCheck
 {
+    [GeneratedRegex(@"^[^/\n]*\bDrawFps\s*=\s*false\b", RegexOptions.Multiline)]
+    private static partial Regex HidesFps();
+
     public static async Task<IReadOnlyList<ReleaseFinding>> RunAsync(
         OpenProject project, IReadOnlyList<GamePlatform> platforms, CancellationToken cancellation)
     {
@@ -43,11 +48,12 @@ public static class ReleaseCheck
             findings.Add(new ReleaseFinding(mobile ? FindingKind.Blocker : FindingKind.Warning, "The game still has the template's icon.",
                 "Give project_configure an icon: a square picture in the project, 1024 pixels if possible."));
 
-        if (!project.Files.Files(project.Game.Folder).Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && File.ReadAllText(file).Contains("DrawFps")))
+        if (!project.Files.Files(project.Game.Folder).Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && HidesFps().IsMatch(File.ReadAllText(file))))
             findings.Add(new ReleaseFinding(FindingKind.Warning, "The game shows an FPS counter.",
                 "Set Engine!.RenderOptions.DrawFps = false in the first scene's Initialize."));
 
         AddSoundFindings(project, platforms, findings);
+        AddCreditFindings(project, findings);
 
         foreach (var platform in platforms)
         {
@@ -81,6 +87,24 @@ public static class ReleaseCheck
         return needed.Length == 0
             ? []
             : [.. (await Doctor.ToolsAsync(cancellation)).Where(check => needed.Contains(check.Name) && !check.Ok)];
+    }
+
+    private static void AddCreditFindings(OpenProject project, List<ReleaseFinding> findings)
+    {
+        try
+        {
+            if (ContentCheck.ReadManifest(project) is not { } manifest)
+                return;
+
+            var names = manifest.Animations.Select(animation => animation.Name).Concat(manifest.Sounds.Select(sound => sound.Name));
+            if (AssetSources.WithoutCredit(project, names) is { Count: > 0 } unsourced)
+                findings.Add(new ReleaseFinding(FindingKind.Person, $"Nobody has said who made these imported files, or under which licence: {string.Join(", ", unsourced)}.",
+                    $"Write a credit for each in {AssetSources.PathIn(project)}, and replace what may not be used."));
+        }
+        catch (OperationException problem)
+        {
+            findings.Add(new ReleaseFinding(FindingKind.Warning, problem.Message, "Correct the file."));
+        }
     }
 
     private static void AddSoundFindings(OpenProject project, IReadOnlyList<GamePlatform> platforms, List<ReleaseFinding> findings)

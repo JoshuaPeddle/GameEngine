@@ -117,15 +117,6 @@ namespace GameEngine.Editor.ViewModels
             return warnings == 0 ? string.Empty : $", {warnings} warning{(warnings == 1 ? "" : "s")}";
         }
 
-        /// <summary>Compiles the game again and shows a scene, keeping the current one if none is named.</summary>
-        public async Task ReloadAsync(string? sceneName)
-        {
-            var wanted = sceneName ?? SelectedScene;
-            await LoadScenesAsync(forceReload: true);
-            if (wanted != null && _scenes.Contains(wanted))
-                SelectedScene = wanted;
-        }
-
         public async Task EnsureScenesLoadedAsync()
         {
             if (_scenesLoaded) return;

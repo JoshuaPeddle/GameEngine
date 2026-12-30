@@ -60,24 +60,26 @@ internal sealed class RunOperations(EditorSession session)
             }
             : Recorded(project, recording, scene ?? level ?? (object?)seed ?? tickRate ?? width ?? height, steps ?? []);
 
+        project.Player.Check(plan);
         return session.Jobs.RunAsync("Starting the game", project.State.Jobs, waitSeconds, async (progress, stop) =>
         {
+            var sources = SourceState.Of(project);
             var build = await project.Builder.BuildAsync(progress, stop);
             if (build.Assembly == null)
                 return DescribeBuild(build, []);
 
             progress.Latest = "Running the game.";
             var response = await project.Player.StartAsync(
-                build.Assembly, plan, view ?? new PlayView(), screenshot ?? true, TimeSpan.FromSeconds(DefaultPlaySeconds), stop);
+                build.Assembly, plan, view ?? new PlayView(), screenshot ?? true, TimeSpan.FromSeconds(DefaultPlaySeconds), stop, sources);
             project.Player.RememberRecording();
 
             var what = plan.Level ?? response.State!["scene"]!.GetValue<string>();
-            return DescribePlay($"Playing {what}", response, plan.StateHash);
+            return DescribePlay(project, $"Playing {what}", response, plan.StateHash);
         }, cancellation);
     }
 
     [Operation("play_step", "Advance the running game")]
-    [Description("Plays the running game forward with scripted input and returns the new state and a screenshot. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].")]
+    [Description("Plays the running game forward with scripted input and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].")]
     public async Task<OperationResult> Step(
         PlayStep[] steps,
         PlayView? view = null,
@@ -88,7 +90,7 @@ internal sealed class RunOperations(EditorSession session)
         var response = await project.Player.AdvanceAsync(
             steps, view ?? new PlayView(), screenshot ?? true, TimeSpan.FromSeconds(DefaultPlaySeconds), cancellation);
         project.Player.RememberRecording();
-        return DescribePlay("Played", response, null);
+        return DescribePlay(project, "Played", response, null);
     }
 
     [Operation("play_save", "Save what was played as a recording", Destructive = false)]
@@ -142,7 +144,9 @@ internal sealed class RunOperations(EditorSession session)
                 outcome.Skipped,
                 outcome.Seconds,
                 failures = outcome.Failures.Count > 0 ? outcome.Failures : null,
-                errors = outcome.Errors.Count > 0 ? outcome.Errors.Take(MaxDiagnostics) : null
+                failuresNotShown = NotShown(outcome.Failed, outcome.Failures.Count),
+                errors = outcome.Errors.Count > 0 ? outcome.Errors.Take(MaxDiagnostics) : null,
+                errorsNotShown = NotShown(outcome.Errors.Count, MaxDiagnostics)
             });
         }, cancellation);
     }
@@ -174,18 +178,25 @@ internal sealed class RunOperations(EditorSession session)
         {
             succeeded,
             errors = errors.Length > 0 ? errors.Take(MaxDiagnostics) : null,
+            errorsNotShown = NotShown(errors.Length, MaxDiagnostics),
             warnings = warnings.Length > 0 ? warnings.Take(MaxDiagnostics) : null,
+            warningsNotShown = NotShown(warnings.Length, MaxDiagnostics),
             contentProblems = content.Count > 0 ? content.Take(MaxDiagnostics) : null,
+            contentProblemsNotShown = NotShown(content.Count, MaxDiagnostics),
             outcome.Seconds
         });
     }
 
-    private static OperationResult DescribePlay(string what, PlayResponse response, string? recordedHash)
+    private static OperationResult DescribePlay(OpenProject project, string what, PlayResponse response, string? recordedHash)
     {
         var state = response.State!;
         var summary = $"{what}: tick {state["tick"]}, {state["entityCounts"]!.AsObject().Sum(tag => tag.Value!.GetValue<int>())} entities"
             + (state["fault"] is { } fault ? $". It faulted: {fault["message"]}"
                 : state["problem"] is { } problem ? $". {problem}" : ".");
+
+        var changed = project.Player.ChangedSinceBuild();
+        if (changed.Count > 0)
+            summary += " The project has changed since this game was built; play_start builds and plays it as it is now.";
 
         var data = new JsonObject { ["succeeded"] = state["healthy"]!.GetValue<bool>() };
         if (recordedHash != null)
@@ -196,6 +207,12 @@ internal sealed class RunOperations(EditorSession session)
             if (name != "healthy")
                 data[name] = value;
         }
+
+        if (changed.Count > 0)
+            data["changedSinceBuild"] = new JsonArray([.. changed.Select(file => JsonValue.Create(file))]);
+
+        if (response.Images.Length > 0)
+            ChangeJournal.Replace(project.State.LastPicture, response.Images[^1].Png);
 
         return OperationResult.Of(summary, data,
             [.. response.Images.Select(image => new OperationImage($"Tick {image.Tick}", image.Png, "image/png"))]);
@@ -210,6 +227,10 @@ internal sealed class RunOperations(EditorSession session)
             ? project.Player.ReadLastRecording()
             : GamePlayer.ParseRecording(File.ReadAllText(FileOperations.Existing(project, recording)));
 
+        // A recording is a file anyone can write, so what it names is checked like any argument.
+        if (recorded.Level != null)
+            recorded = recorded with { Level = LevelPath(project, recorded.Level) };
+
         // With more to play, it is no longer expected to end where the recording did.
         return steps.Length == 0 ? recorded : recorded with { Steps = [.. recorded.Steps, .. steps], StateHash = null };
     }
@@ -217,6 +238,9 @@ internal sealed class RunOperations(EditorSession session)
     // Levels are found beside the built game, where the project's own folder is not part of the path.
     private static string LevelPath(OpenProject project, string level)
     {
+        if (level.StartsWith('/') || Path.IsPathRooted(level) || level.Split('/', '\\').Contains(".."))
+            project.Files.ResolveForReading(level);
+
         var name = level.StartsWith(project.Game.RelativeFolder, StringComparison.Ordinal) ? level[project.Game.RelativeFolder.Length..] : level;
         if (!name.Contains('/'))
             name = "levels/" + (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? name : name + ".json");
@@ -224,6 +248,8 @@ internal sealed class RunOperations(EditorSession session)
         FileOperations.Existing(project, project.Game.RelativeFolder + name);
         return name;
     }
+
+    private static int? NotShown(int all, int shown) => all > shown ? all - shown : null;
 
     private static string Count(int count, string what) => $"{count} {what}{(count == 1 ? "" : "s")}";
 }

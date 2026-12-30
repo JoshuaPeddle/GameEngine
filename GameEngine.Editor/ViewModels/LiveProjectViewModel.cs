@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Reactive.Disposables;
 using System.Text;
 using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
@@ -34,6 +36,7 @@ namespace GameEngine.Editor.ViewModels
         private GameProject? _game;
         private ActivityLog? _activity;
         private ChangeJournal? _journal;
+        private ProjectState? _state;
         private string? _activityFile;
         private long _activityLength;
         private DateTimeOffset _lastEvent;
@@ -62,13 +65,48 @@ namespace GameEngine.Editor.ViewModels
             private set => this.RaiseAndSetIfChanged(ref _latest, value);
         }
 
+        private Bitmap? _agentPicture;
+
+        /// <summary>
+        /// The game as the agent last saw it. Its scenes are never run in here for being watched:
+        /// a scene can hang or end its process, and this one holds the person's unsaved work.
+        /// </summary>
+        public Bitmap? AgentPicture
+        {
+            get => _agentPicture;
+            private set => this.RaiseAndSetIfChanged(ref _agentPicture, value);
+        }
+
+        public void HideAgentPicture() => AgentPicture = null;
+
+        /// <summary>
+        /// Takes the lock that agents write files under, so that looking at a file and replacing it
+        /// are one step for both. Throws when it stays taken.
+        /// </summary>
+        public IDisposable LockFiles()
+        {
+            if (_state == null)
+                return Disposable.Empty;
+
+            try
+            {
+                return Task.Run(() => _state.LockAsync("files", TimeSpan.FromSeconds(1), default)).GetAwaiter().GetResult();
+            }
+            catch (OperationException)
+            {
+                throw new OperationException("an agent is writing files in this project right now. Try again in a moment.");
+            }
+        }
+
         public void Open(string projectFile, string? stateFolder = null)
         {
             Activity.Clear();
+            HideAgentPicture();
             _files = new ConfinedFolder(GameProject.RootOf(projectFile));
             var state = new ProjectState(stateFolder ?? ProjectState.DefaultFolder(), _files.Root);
             _activity = new ActivityLog(state, "editor");
             _activityFile = state.Activity;
+            _state = state;
             _journal = new ChangeJournal(_files, state);
 
             try
@@ -86,6 +124,8 @@ namespace GameEngine.Editor.ViewModels
             _editor.LevelEditor.Level.Saved += RecordSave;
             _editor.LevelEditor.SceneCatalog.EditRequested -= ShowCode;
             _editor.LevelEditor.SceneCatalog.EditRequested += ShowCode;
+            _editor.LevelEditor.Level.LockFiles = LockFiles;
+            _editor.Code.LockFiles = LockFiles;
             _editor.Code.Saved -= RecordSave;
             _editor.Code.Saved += RecordSave;
             _editor.Code.Open(SourceFiles);
@@ -110,8 +150,7 @@ namespace GameEngine.Editor.ViewModels
             {
                 _editor.Code.RefreshFiles();
                 RefreshLevels();
-                if (_editor.AssetsChangedOnDisk())
-                    _ = _editor.ReloadAssetsAsync(Path.GetDirectoryName(_editor.ProjectEditor.ProjectFolderPath)!);
+                _ = _editor.CheckAssetsAsync();
             }
 
             var expired = DateTime.UtcNow - HighlightTime;
@@ -169,11 +208,9 @@ namespace GameEngine.Editor.ViewModels
 
         private void FollowTo(ActivityEvent done)
         {
-            if (done.Operation == "play_start")
+            if (done.Operation is "play_start" or "play_step")
             {
-                _editor.SelectedTab = (int)EditorTab.Level;
-                _ = _editor.LevelEditor.SceneCatalog.ReloadAsync(_game?.Scenes()
-                    .FirstOrDefault(scene => done.Summary.Contains($"Playing {scene.Name}:", StringComparison.Ordinal))?.Name);
+                ShowAgentPicture();
                 return;
             }
 
@@ -191,6 +228,7 @@ namespace GameEngine.Editor.ViewModels
                 if (!level.TryOpen(opened))
                     return;
 
+                HideAgentPicture();
                 _editor.SelectedTab = (int)EditorTab.Level;
                 if (!_editor.LevelEditor.IsPreviewingLevel)
                     _editor.LevelEditor.PreviewLevel();
@@ -210,6 +248,23 @@ namespace GameEngine.Editor.ViewModels
             else if (full.StartsWith(_game.AssetsFolder, StringComparison.Ordinal))
             {
                 _editor.SelectedTab = (int)EditorTab.Textures;
+            }
+        }
+
+        private void ShowAgentPicture()
+        {
+            if (_state == null || !File.Exists(_state.LastPicture))
+                return;
+
+            try
+            {
+                using var picture = new MemoryStream(File.ReadAllBytes(_state.LastPicture));
+                AgentPicture = new Bitmap(picture);
+                _editor.SelectedTab = (int)EditorTab.Level;
+            }
+            catch (Exception problem) when (problem is IOException or ArgumentException)
+            {
+                // The next step brings another one.
             }
         }
 

@@ -15,7 +15,7 @@ public sealed record ReleaseOutcome(ReleasePackage? Package, IReadOnlyList<Build
 
 public sealed record ReleaseOrder(GamePlatform Platform, string? Runtime, bool AppBundle, AndroidSigning? Android, IosSigning? Ios);
 
-public sealed class ReleaseBuilder(OpenProject project)
+public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
 {
     public static readonly string[] DesktopRuntimes = ["osx-arm64", "osx-x64", "win-x64", "win-arm64", "linux-x64", "linux-arm64"];
 
@@ -29,7 +29,10 @@ public sealed class ReleaseBuilder(OpenProject project)
     public async Task<ReleaseOutcome> BuildAsync(ReleaseOrder order, JobBoard.Progress progress, CancellationToken cancellation)
     {
         using var held = await project.State.LockAsync("build", LockPatience, cancellation);
-        var work = Path.Combine(project.SessionFolder, "release-" + Guid.NewGuid().ToString("n")[..6]);
+        var temporary = Path.Combine(project.SessionFolder, "release-" + Guid.NewGuid().ToString("n")[..6]);
+        var work = Path.Combine(temporary, "out");
+        Directory.CreateDirectory(temporary);
+        var alreadyThere = BuildFolders().Where(Directory.Exists).ToHashSet();
         try
         {
             return order.Platform switch
@@ -42,16 +45,26 @@ public sealed class ReleaseBuilder(OpenProject project)
         }
         finally
         {
-            if (Directory.Exists(work))
-                Directory.Delete(work, recursive: true);
+            Directory.Delete(temporary, recursive: true);
+
+            // Hundreds of megabytes per platform that nothing needs once there is a package.
+            foreach (var folder in BuildFolders().Where(folder => !alreadyThere.Contains(folder) && Directory.Exists(folder)))
+                Directory.Delete(folder, recursive: true);
         }
     }
+
+    private IEnumerable<string> BuildFolders() => project.Game.Heads.Values
+        .Select(head => Path.GetDirectoryName(Path.Combine(project.Files.Root, head))!).Append(project.Game.Folder).Distinct()
+        .SelectMany(folder => new[] { Path.Combine(folder, "bin", "Release"), Path.Combine(folder, "obj", "Release") })
+        .Where(project.Files.Contains);
 
     private async Task<ReleaseOutcome> DesktopAsync(ReleaseOrder order, string work, JobBoard.Progress progress, CancellationToken cancellation)
     {
         var runtime = order.Runtime ?? ThisMachine();
         var head = project.Game.Heads[GamePlatform.Desktop];
-        var outcome = await RunAsync(["publish", head, "-c", "Release", "-r", runtime, "--self-contained", "true", "-p:DebugType=none", "-o", work], progress, cancellation);
+        var mac = runtime.StartsWith("osx", StringComparison.Ordinal);
+        var outcome = await RunAsync(["publish", head, "-c", "Release", "-r", runtime, "--self-contained", "true", "-p:DebugType=none",
+            .. mac ? ["-p:PublishSingleFile=true"] : Array.Empty<string>(), "-o", work], progress, cancellation);
         if (outcome.ExitCode != 0)
             return Failed(outcome);
 
@@ -62,7 +75,7 @@ public sealed class ReleaseBuilder(OpenProject project)
         var name = $"{PackageName}-{runtime}";
         var program = Path.GetFileNameWithoutExtension(head);
 
-        if (runtime.StartsWith("osx", StringComparison.Ordinal))
+        if (mac)
         {
             var bundle = await MacAppAsync(work, program, cancellation);
             var open = $"Unpack it in Finder and open {Path.GetFileName(bundle)}.";
@@ -90,25 +103,41 @@ public sealed class ReleaseBuilder(OpenProject project)
 
     private async Task<ReleaseOutcome> AndroidAsync(ReleaseOrder order, string work, JobBoard.Progress progress, CancellationToken cancellation)
     {
-        var bundle = order.AppBundle;
-        List<string> arguments =
-        [
-            "publish", project.Game.Heads[GamePlatform.Android], "-c", "Release", $"-p:AndroidPackageFormat={(bundle ? "aab" : "apk")}",
-            $"-p:JavaSdkDirectory={JavaKit.Find()!.Value.Folder}", $"-p:AndroidSdkDirectory={Doctor.AndroidSdkFolder()}", "-o", work
-        ];
+        var extension = order.AppBundle ? ".aab" : ".apk";
+        var temporary = Path.GetDirectoryName(work)!;
+        var signer = new PackageSigner(JavaKit.Find()!.Value.Folder, Doctor.AndroidSdkFolder(), temporary);
 
-        var secrets = order.Android?.Resolve(arguments);
-        var outcome = await RunAsync(arguments, progress, cancellation, secrets);
+        progress.Latest = "Looking at the key.";
+        var wanted = order.Android == null ? null : await signer.FindKeyAsync(order.Android, secrets, cancellation);
+
+        var outcome = await RunAsync(
+        [
+            "publish", project.Game.Heads[GamePlatform.Android], "-c", "Release", $"-p:AndroidPackageFormat={extension[1..]}", "-p:AndroidKeyStore=false",
+            $"-p:JavaSdkDirectory={JavaKit.Find()!.Value.Folder}", $"-p:AndroidSdkDirectory={Doctor.AndroidSdkFolder()}", "-o", work
+        ], progress, cancellation);
         if (outcome.ExitCode != 0)
             return Failed(outcome);
 
-        var extension = bundle ? ".aab" : ".apk";
-        var built = Directory.EnumerateFiles(work, "*-Signed" + extension).FirstOrDefault()
-            ?? throw new OperationException($"The build succeeded but made no signed {extension}: {outcome.Tail(5)}");
+        var built = Directory.EnumerateFiles(work, "*" + extension).OrderByDescending(file => file.EndsWith("-Signed" + extension, StringComparison.Ordinal)).FirstOrDefault()
+            ?? throw new OperationException($"The build succeeded but made no {extension}: {outcome.Tail(5)}");
 
-        return Done(outcome, Copy(built, $"{PackageName}-android{extension}"),
-            order.Android == null ? "debug key: installs on a phone for testing; Google Play refuses it" : $"the key named by {order.Android.KeystoreVariable}",
-            bundle ? "It is for uploading to Google Play, once signed with your own key. A phone cannot install an .aab directly." : "Install it with 'adb install', or open it on the phone.");
+        var package = Path.Combine(temporary, "package" + extension);
+        File.Move(built, package);
+        progress.Latest = "Signing it.";
+        if (wanted != null)
+            await signer.SignAsync(package, order.Android!, secrets, wanted, cancellation);
+
+        // What is said about the signature is what the finished file says, never what was asked for.
+        var signature = await signer.ReadAsync(package, cancellation) switch
+        {
+            null => "unsigned: phones and Google Play refuse it",
+            { IsDebugKey: true } => "debug key: installs on a phone for testing; Google Play refuses it",
+            { } by when by == wanted => $"release key '{order.Android!.KeyAlias}' of {by.Owner}, certificate SHA-256 {by.Sha256}",
+            { } by => $"the key of {by.Owner}, which was not asked for here; certificate SHA-256 {by.Sha256}"
+        };
+
+        return Done(outcome, Copy(package, $"{PackageName}-android{extension}"), signature,
+            order.AppBundle ? "It is for uploading to Google Play, once signed with your own key. A phone cannot install an .aab directly." : "Install it with 'adb install', or open it on the phone.");
     }
 
     private async Task<ReleaseOutcome> IosAsync(ReleaseOrder order, string work, JobBoard.Progress progress, CancellationToken cancellation)
@@ -124,7 +153,10 @@ public sealed class ReleaseBuilder(OpenProject project)
 
             var archive = Directory.EnumerateFiles(work, "*.ipa").FirstOrDefault()
                 ?? throw new OperationException($"The build succeeded but made no .ipa: {device.Tail(5)}");
-            return Done(device, Copy(archive, $"{PackageName}-ios.ipa"), $"certificate '{signing.Certificate}'", "Upload it with Transporter, or install it with Xcode.");
+            var signer = await AppleSignerAsync(archive, Path.GetDirectoryName(work)!, cancellation);
+            if (signer?.Contains(signing.Certificate, StringComparison.OrdinalIgnoreCase) != true)
+                throw new OperationException($"The app was meant to be signed by '{signing.Certificate}', but reading it back shows {(signer == null ? "no valid signature" : $"'{signer}'")}. It was not kept.");
+            return Done(device, Copy(archive, $"{PackageName}-ios.ipa"), $"certificate '{signer}'", "Upload it with Transporter, or install it with Xcode.");
         }
 
         var outcome = await RunAsync(
@@ -139,12 +171,25 @@ public sealed class ReleaseBuilder(OpenProject project)
             "none: runs only in the iOS Simulator", "Unpack it and run 'xcrun simctl install booted' with the .app.");
     }
 
-    private async Task<ProcessOutcome> RunAsync(
-        IReadOnlyList<string> arguments, JobBoard.Progress progress, CancellationToken cancellation, IReadOnlyDictionary<string, string>? secrets = null)
+    // Who the app inside an .ipa is signed by, when that signature holds.
+    private static async Task<string?> AppleSignerAsync(string archive, string temporary, CancellationToken cancellation)
+    {
+        var unpacked = Path.Combine(temporary, "check");
+        await ProcessRunner.RunAsync("ditto", ["-x", "-k", archive, unpacked], temporary, TimeSpan.FromMinutes(5), cancellation);
+        var payload = Path.Combine(unpacked, "Payload");
+        if (!Directory.Exists(payload) || Directory.EnumerateDirectories(payload, "*.app").FirstOrDefault() is not { } app)
+            return null;
+
+        var verified = await ProcessRunner.RunAsync("codesign", ["--verify", "--deep", "--strict", app], temporary, TimeSpan.FromMinutes(5), cancellation);
+        var shown = await ProcessRunner.RunAsync("codesign", ["-dvv", app], temporary, TimeSpan.FromMinutes(1), cancellation);
+        return verified.ExitCode == 0 ? shown.Output.FirstOrDefault(line => line.StartsWith("Authority=", StringComparison.Ordinal))?["Authority=".Length..] : null;
+    }
+
+    private async Task<ProcessOutcome> RunAsync(IReadOnlyList<string> arguments, JobBoard.Progress progress, CancellationToken cancellation)
     {
         progress.Latest = "Building.";
         return await ProcessRunner.RunAsync(ProcessRunner.DotNet, [.. arguments, "-nologo", "-v", "minimal"], project.Files.Root, Patience, cancellation,
-            line => progress.Latest = line.Trim(), secrets);
+            line => progress.Latest = line.Trim(), project.PassedEnvironment);
     }
 
     private ReleaseOutcome Failed(ProcessOutcome outcome)
@@ -166,12 +211,27 @@ public sealed class ReleaseBuilder(OpenProject project)
     {
         var settings = new ProjectSettings(project).Read();
         var title = settings.DisplayName ?? project.Game.Name;
-        var bundle = Path.Combine(published + "-app", string.Concat(title.Split(Path.GetInvalidFileNameChars())) + ".app");
+        var bundle = Path.Combine(Path.GetDirectoryName(published)!, "app", string.Concat(title.Split(Path.GetInvalidFileNameChars())) + ".app");
         var contents = Path.Combine(bundle, "Contents");
-        Directory.CreateDirectory(contents);
-        Directory.Move(published, Path.Combine(contents, "MacOS"));
-        Directory.CreateDirectory(published);
-        Directory.CreateDirectory(Path.Combine(contents, "Resources"));
+        var (code, resources) = (Path.Combine(contents, "MacOS"), Path.Combine(contents, "Resources"));
+        Directory.CreateDirectory(code);
+        Directory.CreateDirectory(resources);
+
+        // Only code belongs beside the program. A signature on anything else there is kept in an
+        // extended attribute, which every unpacker but Apple's drops, and then the app counts as
+        // damaged. The game still finds its levels and pictures beside itself, through links.
+        foreach (var entry in Directory.EnumerateFileSystemEntries(published))
+        {
+            var name = Path.GetFileName(entry);
+            if (name == program || name.EndsWith(".dylib", StringComparison.Ordinal))
+            {
+                File.Move(entry, Path.Combine(code, name));
+                continue;
+            }
+
+            Directory.Move(entry, Path.Combine(resources, name));
+            File.CreateSymbolicLink(Path.Combine(code, name), Path.Combine("..", "Resources", name));
+        }
 
         var hasIcon = await MacIconAsync(Path.Combine(contents, "Resources", "icon.icns"), published, cancellation);
         await File.WriteAllTextAsync(Path.Combine(contents, "Info.plist"), $"""
@@ -268,9 +328,23 @@ public sealed class ReleaseBuilder(OpenProject project)
         await using var archive = new TarWriter(compressed);
         var root = inside ?? Path.GetFileName(folder);
 
-        foreach (var entry in Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (var entry in Entries(folder))
             await archive.WriteEntryAsync(entry, $"{root}/{Path.GetRelativePath(folder, entry).Replace('\\', '/')}", cancellation);
         return target;
+    }
+
+    // Links are packed as links, not followed.
+    private static IEnumerable<string> Entries(string folder)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(folder).Order(StringComparer.Ordinal))
+        {
+            yield return entry;
+            if (!Directory.Exists(entry) || new FileInfo(entry).LinkTarget != null)
+                continue;
+
+            foreach (var inside in Entries(entry))
+                yield return inside;
+        }
     }
 
     private static string ThisMachine()
