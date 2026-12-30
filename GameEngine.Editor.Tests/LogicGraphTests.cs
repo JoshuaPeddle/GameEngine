@@ -334,6 +334,8 @@ public class LogicGraphTests
         var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(list);
         Assert.That(Spoken(peer).ToList(), Has.Some.Contains("if score > 3: Win"));
 
+        Assert.That(list.GetRealizedContainers().Select(c => Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(c).GetName()), Has.Some.EqualTo("Win").And.None.Empty, "an item says its own name");
+
         list.SelectedItem = list.Items.OfType<StepTextList.Line>().First(l => l.Text.Trim() == "Score = 100");
         list.ScrollIntoView(list.SelectedIndex);
         Dispatcher.UIThread.RunJobs();
@@ -393,6 +395,10 @@ public class LogicGraphTests
         Assert.That((Code.IsEffectivelyVisible, Graph.IsEffectivelyVisible), Is.EqualTo((false, true)));
         Assert.That(Graph.Bounds.Width, Is.GreaterThan(600));
 
+        var win = Graph.Canvas.Graph!.Nodes.First(n => n.Title == "Win");
+        Graph.Canvas.Select(win, win.Rows.First(r => r.Text == "Score = 100"));
+        Wait(() => _panel.PointedLine == 15 && Code.IsEffectivelyVisible);
+
         _window.Width = 1500;
         Dispatcher.UIThread.RunJobs();
         _window.CaptureRenderedFrame();
@@ -400,6 +406,59 @@ public class LogicGraphTests
 
         bool Overlaps(Control a, Control b) => Place(a).Intersects(Place(b));
         Avalonia.Rect Place(Control c) => new(Avalonia.VisualExtensions.TranslatePoint(c, default, _window)!.Value, c.Bounds.Size);
+    }
+
+    // The largest scene, so that nothing fits by luck.
+    [AvaloniaTest]
+    public void ALargeSceneOpensReadableAndCardsAreShownWhole()
+    {
+        var root = typeof(LogicGraphTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "RepositoryRoot").Value!;
+        Show(Path.Combine(root, "GameEngine.Demo", "GameEngine.Demo.csproj"), null);
+        Editor.Code.Show(Path.Combine(root, "GameEngine.Demo", "SceneEmberbrook.cs"));
+        Wait(() => _panel.IsSettled && Graph.Scene?.Name == "SceneEmberbrook", 90);
+        var canvas = Graph.Canvas;
+        Assert.That(canvas.Zoom, Is.GreaterThanOrEqualTo(GraphCanvas.Readable));
+        Assert.That(canvas.Graph!.Nodes.Any(IsWhole), Is.True, "it opens on a card, not between them");
+
+        var card = canvas.Graph.Nodes.Where(n => n.Rows.Count > 1 && n.Bounds.Height * canvas.Zoom < canvas.Bounds.Height - 60).Last();
+        canvas.Reveal(card, card.Rows[0]);
+        Wait(() => IsWhole(card));
+
+        Press("Whole scene");
+        Assert.That(canvas.Zoom, Is.LessThan(GraphCanvas.Readable));
+        Assert.That(canvas.Graph.Nodes.All(IsWhole), "the whole scene means all of it");
+
+        bool IsWhole(GameEngine.Editor.Graph.Layout.GraphNode node)
+        {
+            var (left, right) = (node.Bounds.Left * canvas.Zoom + canvas.Pan.X, node.Bounds.Right * canvas.Zoom + canvas.Pan.X);
+            var (top, bottom) = (node.Bounds.Top * canvas.Zoom + canvas.Pan.Y, node.Bounds.Bottom * canvas.Zoom + canvas.Pan.Y);
+            return left >= 0 && right <= canvas.Bounds.Width && top >= 0 && bottom <= canvas.Bounds.Height;
+        }
+
+        void Press(string name)
+        {
+            _panel.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, name)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaTest]
+    public void TheBorderBetweenCodeAndGraphCanBeDragged()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var border = _panel.GetVisualDescendants().OfType<GridSplitter>().Single(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Border between code and graph");
+        var from = Avalonia.VisualExtensions.TranslatePoint(border, new Avalonia.Point(2, 200), _window)!.Value;
+        var before = Graph.Bounds.Width;
+
+        _window.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        _window.MouseMove(from.WithX(from.X - 60));
+        _window.MouseMove(from.WithX(from.X - 120));
+        _window.MouseUp(from.WithX(from.X - 120), Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        _window.CaptureRenderedFrame();
+
+        Assert.That(Graph.Bounds.Width, Is.EqualTo(before + 120).Within(8));
     }
 
     // Going to a line must not leave its text selected, or the next key would replace it.
@@ -451,13 +510,128 @@ public class LogicGraphTests
         Assert.That(_opened, Is.Zero);
     }
 
+    private Button PlayButton => _window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content is "Play and trace" or "Stop" or "Cancel");
+
+    private void Press(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    private int StartPlaying()
+    {
+        Press(PlayButton);
+        Wait(() => Graph.IsPlaying && Graph.Preview.Game != null, 60);
+        return Graph.Preview.Game!.ProcessId;
+    }
+
+    private static bool IsGone(int id)
+    {
+        try { using var process = Process.GetProcessById(id); return process.HasExited; }
+        catch (Exception over) when (over is ArgumentException or InvalidOperationException) { return true; }
+    }
+
+    private bool Counts(string row, Func<long, bool> enough) => Graph.Canvas.State.Count is { } count
+        && Graph.Canvas.Graph!.Nodes.SelectMany(n => n.Rows).FirstOrDefault(r => r.Text == row) is { } found && count(found.Site) is { } runs && enough(runs);
+
     [AvaloniaTest]
-    public void PlayIsNotOfferedYet()
+    public void PlayRunsTheGameBesideItsCodeAndCountsItsSteps()
     {
         Open();
         Edit("HopScene.cs");
+        Assert.That(_window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? ""), Has.Some.Contains("not a sandbox"), "said before the first press");
 
-        Assert.That(_window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content), Does.Not.Contain("Play and trace"));
+        var id = StartPlaying();
+        Assert.That(id, Is.Not.EqualTo(Environment.ProcessId));
+        Assert.That(Graph.Status, Does.Contain("temporary folder"));
+        Wait(() => Counts("Lives +1", runs => runs > 10));
+
+        Press(PlayButton);
+        Wait(() => !Graph.IsPlaying && Graph.Stopped.IsCompleted && IsGone(id));
+        Assert.That(Graph.Canvas.State.Count, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public void AnEditDuringPlayWaitsSoThatCountsStayOnTheirSteps()
+    {
+        Open();
+        Edit("HopScene.cs");
+        StartPlaying();
+
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "lives += 2;\n        lives++;"));
+        Wait(() => Graph.IsBehind);
+        Assert.That(Rows, Has.None.Contains("Lives +2"));
+        Assert.That(Graph.Status, Does.Contain("has changed since Play started"));
+
+        Press(PlayButton);
+        Wait(() => Rows.Any(row => row.Contains("Lives +2", StringComparison.Ordinal)));
+    }
+
+    [AvaloniaTest]
+    public void AnotherFileDoesNotCutTheGameShort()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+
+        Editor.Code.Show(PathOf("MenuScene.cs"));
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 1500; Thread.Sleep(10))
+        {
+            _panel.Tick();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.That((Graph.Scene!.Name, IsGone(id)), Is.EqualTo(("HopScene", false)));
+        Press(PlayButton);
+        Wait(() => Graph.Scene!.Name == "MenuScene");
+    }
+
+    [TestCase(false), TestCase(true)]
+    [AvaloniaTest]
+    public void LeavingTheTabOrTheEditorEndsTheGame(bool closes)
+    {
+        Open();
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+        var folder = Graph.Preview.Game!.Folder;
+
+        if (closes)
+            _window.Close();
+        else
+            Editor.SelectedTab = (int)EditorTab.Level;
+        for (var clock = Stopwatch.StartNew(); !(IsGone(id) && !Directory.Exists(folder)) && clock.Elapsed.TotalSeconds < 20; Thread.Sleep(20))
+            Dispatcher.UIThread.RunJobs();
+
+        Assert.That((IsGone(id), Directory.Exists(folder)), Is.EqualTo((true, false)));
+    }
+
+    [AvaloniaTest]
+    public void AGameThatHangsLeavesTheEditorUsable()
+    {
+        Open();
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "while (lives >= 0) { }"));
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+
+        Wait(() =>
+        {
+            var began = Stopwatch.GetTimestamp();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(Stopwatch.GetElapsedTime(began).TotalSeconds, Is.LessThan(1), "the window has to answer meanwhile");
+            return Graph.Status.Contains("never ends", StringComparison.Ordinal);
+        });
+        Wait(() => IsGone(id));
+    }
+
+    [AvaloniaTest]
+    public void WhatTheGameSavesIsNotWhereThePlayersSavesAre()
+    {
+        var name = "ge-graph-save-" + Guid.NewGuid().ToString("N");
+        var real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), name);
+        Open();
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", $"lives++; var f = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), \"{name}\"); System.IO.File.WriteAllText(f, \"played\");"));
+        Edit("HopScene.cs");
+        StartPlaying();
+
+        var folder = Graph.Preview.Game!.Folder;
+        Wait(() => Directory.EnumerateFiles(folder, name, SearchOption.AllDirectories).Any());
+        Assert.That(File.Exists(real), Is.False);
     }
 
     // Real key presses, while readings of 1.5 seconds each are started and overtaken.
@@ -538,6 +712,7 @@ public class LogicGraphTests
         var start = Code.Text;
 
         var typed = 0;
+        var (keysWith, keysWithout, keyPress) = (new List<double>(), new List<double>(), 0.0);
         Type(10);
         // In turns, so that other work on the machine meets both alike. It can only add to a wait,
         // so the calmest round of each says what the graph itself costs.
@@ -546,8 +721,12 @@ public class LogicGraphTests
         {
             Shown(true);
             with.Add(Type(20));
+            keysWith.Add(keyPress);
+            // Or the last graph would land in a round that is meant to be without one.
+            Wait(() => _panel.IsSettled, 60);
             Shown(false);
             without.Add(Type(20));
+            keysWithout.Add(keyPress);
         }
 
         Shown(true);
@@ -559,7 +738,12 @@ public class LogicGraphTests
 
         foreach (var (name, rounds) in new[] { ("with the graph", with), ("without", without) })
             TestContext.Out.WriteLine($"key presses wait {name}, in ms, middle / 99th of 100 / longest, by round: {string.Join(", ", rounds.Select(Told))}");
+        TestContext.Out.WriteLine($"a key press itself, middle, by round: {string.Join(", ", keysWith.Select(k => $"{k:0.0}"))} with the graph, {string.Join(", ", keysWithout.Select(k => $"{k:0.0}"))} without");
+        // A little on most of the time, a little on every key, and a freeze each time a new graph
+        // lands, which the first two would not notice.
         Assert.That(with.Min(Slow), Is.LessThan(Math.Max(50, without.Min(Slow) * 3)));
+        Assert.That(keysWith.Min(), Is.LessThan(keysWithout.Min() + 15));
+        Assert.That(with.Min(took => took[^1]), Is.LessThan(Math.Max(150, without.Min(took => took[^1]) * 3)));
 
         void Shown(bool shown)
         {
@@ -573,10 +757,11 @@ public class LogicGraphTests
         // a key pressed at that moment has to wait for, so all of it is measured.
         List<double> Type(int keys)
         {
-            var took = new List<double>();
+            var (took, pressed) = (new List<double>(), new List<double>());
             for (var i = 0; i < keys; i++)
             {
                 Busy(() => Code.Document.Insert(at + typed++, "a"));
+                pressed.Add(took[^1]);
                 for (var pause = Stopwatch.StartNew(); pause.ElapsedMilliseconds < (typed % 10 == 0 ? 2500 : 60);)
                 {
                     Thread.Sleep(5);
@@ -596,6 +781,8 @@ public class LogicGraphTests
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             }
 
+            pressed.Sort();
+            keyPress = pressed[pressed.Count / 2];
             took.Sort();
             return took;
         }

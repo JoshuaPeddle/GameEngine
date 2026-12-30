@@ -35,7 +35,7 @@ namespace GameEngine.Editor.Controls
         private const double RoomForBoth = 1000;
 
         private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*"), RowDefinitions = new RowDefinitions("*,Auto") };
-        private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#333"), ResizeDirection = GridResizeDirection.Columns };
+        private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#4A5060"), ResizeDirection = GridResizeDirection.Columns };
         private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 12, 4), Padding = new Thickness(12, 2) };
         private readonly DispatcherTimer _clock;
         private readonly Dictionary<string, CodeEditorViewModel> _opened = new();
@@ -77,6 +77,8 @@ namespace GameEngine.Editor.Controls
                 PointAt(0);
             };
 
+            ToolTip.SetTip(_splitter, "Drag to give the code or the graph more room");
+            AutomationProperties.SetName(_splitter, "Border between code and graph");
             Grid.SetColumn(_splitter, 1);
             Grid.SetColumn(Graph, 2);
             Grid.SetRow(_toggle, 1);
@@ -91,7 +93,7 @@ namespace GameEngine.Editor.Controls
             DataContextChanged += (_, _) => Watch(DataContext as AssetEditorViewModel);
         }
 
-        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false, ShowsPlay = false };
+        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false };
 
         /// <summary>How a project is opened for reading. Replaced in tests, which have none to restore.</summary>
         public Func<string, CancellationToken, Task<LogicProject>>? OpenProject { get; set; }
@@ -175,7 +177,7 @@ namespace GameEngine.Editor.Controls
             var now = DateTime.UtcNow;
             if (_textChanged ? now - _typedAt >= Settle : now - _checkedAt >= DiskCheck)
                 _ = ReadAsync();
-            else if (!_textChanged)
+            else if (!_textChanged && !Graph.IsBehind)
                 FollowCaret();
         }
 
@@ -215,7 +217,8 @@ namespace GameEngine.Editor.Controls
                 _typedAt = DateTime.UtcNow;
             }
 
-            if (_editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
+            // A game that is running is not cut short for a look at another file. The graph turns once it stops.
+            if (!Graph.IsPlaying && _editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
             {
                 _textChanged = true;
                 _typedAt = default;
@@ -253,6 +256,13 @@ namespace GameEngine.Editor.Controls
                 }, cancel.Token);
                 if (cancel.IsCancellationRequested)
                     return;
+
+                if (Graph.IsPlaying)
+                {
+                    if (project != null)
+                        await Graph.UpdateAsync(_latest = project);
+                    return;
+                }
 
                 _followed = document;
                 if (project != null)
@@ -319,6 +329,10 @@ namespace GameEngine.Editor.Controls
                 Graph.Tell(problem!);
                 return;
             }
+
+            // In a small window the code is behind the graph, and going to a line means seeing it.
+            if (!_code.IsVisible)
+                _toggle.IsChecked = false;
 
             // The code panel shows a file's text a moment after it was read.
             Dispatcher.UIThread.Post(() =>
