@@ -475,8 +475,6 @@ int Check()
     {
         var name = Path.GetRelativePath(root, file);
         var text = File.ReadAllText(file);
-        if (name != Path.Combine("docs", "release-checklist.md"))
-            Promises(name, text);
         foreach (Match link in Regex.Matches(Regex.Replace(text, "```.*?```", "", RegexOptions.Singleline), @"\]\(([^)\s]+)\)"))
         {
             var target = link.Groups[1].Value;
@@ -486,6 +484,10 @@ int Check()
                 problems.Add($"{name} links to {target}, which is not there.");
         }
     }
+
+    foreach (var name in Tracked())
+        Promises(name, File.ReadAllText(Path.Combine(root, name)));
+    problems.AddRange(MissingNotices());
 
     if (Setting("shortDescription").Length > 100)
         problems.Add("shortDescription is over the MCP registry's 100 characters.");
@@ -499,13 +501,13 @@ int Check()
     Console.WriteLine(problems.Count == 0 ? "The public pages are current." : $"{problems.Distinct().Count()} problems.");
     return problems.Count == 0 ? 0 : 1;
 
-    // Nobody may be told to install something that is not on nuget.org.
+    // Anyone can register an id that nobody has published yet, so nobody may be told to install one.
+    // Files by path and feeds on this machine are fine, and so is our own tool once it is published.
     void Promises(string name, string text)
     {
-        if (published != null)
-            return;
-        foreach (Match promise in Regex.Matches(text, $@"(dotnet\s+(tool\s+(install|exec)|add\s+package|package\s+add|new\s+install)|dnx)\b[^\n]*({Regex.Escape(Setting("packageId"))}|GameEngine\.)", RegexOptions.IgnoreCase))
-            problems.Add($"{name} promises a package that is not published: {promise.Value}");
+        foreach (var id in InstallCommands.Ids(text))
+            if (published == null || !id.Equals(Setting("packageId"), StringComparison.OrdinalIgnoreCase))
+                problems.Add($"{name} tells people to install {id}, which this project has not published.");
     }
 
     void SiteLink(string output, string file, string name, string target)
@@ -536,6 +538,31 @@ int Check()
         if (!File.ReadAllText(html).Contains($"id=\"{parts[1]}\""))
             problems.Add($"{name} links to {target}, but that heading is not there.");
     }
+}
+
+// Every text file that is, or is about to be, in the repository.
+IEnumerable<string> Tracked()
+{
+    var start = new ProcessStartInfo("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard"]) { RedirectStandardOutput = true };
+    using var git = Process.Start(start)!;
+    var names = git.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    git.WaitForExit();
+    return git.ExitCode == 0
+        ? names.Where(name => File.Exists(Path.Combine(root, name)) && !File.ReadAllBytes(Path.Combine(root, name)).AsSpan().Contains((byte)0))
+        : throw new InvalidOperationException("git could not list the files.");
+}
+
+// Every package the solution uses has to be in the notices. A name there covers what starts with it.
+IEnumerable<string> MissingNotices()
+{
+    var notices = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md"));
+    var named = Regex.Matches(notices, @"^\| ([^|]+) \|", RegexOptions.Multiline)
+        .SelectMany(row => row.Groups[1].Value.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries)).Select(name => name.TrimEnd('*', '\\'))
+        .Where(name => name.Length > 3).ToList();
+    return Regex.Matches(File.ReadAllText(Path.Combine(root, "Directory.Packages.props")), "<PackageVersion Include=\"([^\"]+)\"")
+        .Select(package => package.Groups[1].Value)
+        .Where(package => !named.Any(name => package.StartsWith(name, StringComparison.OrdinalIgnoreCase)))
+        .Select(package => $"{package} is used and is not in THIRD-PARTY-NOTICES.md.");
 }
 
 async Task<int> Ready()
@@ -602,3 +629,24 @@ static int Fail(string problem)
 }
 
 static string SourcePath([CallerFilePath] string path = "") => path;
+
+static partial class InstallCommands
+{
+    // The id that follows a command which fetches a package, with options in between and lines joined.
+    [GeneratedRegex("""
+        (?:dotnet\s+tool\s+(?:install|update|exec)
+          |\bdnx
+          |dotnet\s+(?:add\s+(?:\S+\s+)?package|package\s+add)
+          |dotnet\s+new\s+install)
+        (?:\s+(?:--?(?:version|tool-path|framework|add-source|source|configfile|project|verbosity|v|f)[\s=]\S+|--?[\w-]+))*
+        \s+["'`]?(?<id>[A-Za-z][\w.-]*|\{\w+\})(?![\w./\\:*$-]|\})
+        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex Pattern();
+
+    public static IEnumerable<string> Ids(string text) =>
+        Pattern().Matches(Regex.Replace(text, @"\\\r?\n\s*", " "))
+            .Where(match => match.Value.Split('\n').Length == 1)
+            .Select(match => match.Groups["id"].Value)
+            .Where(id => !id.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase))
+            .Distinct();
+}
