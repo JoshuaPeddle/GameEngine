@@ -320,7 +320,7 @@ public sealed class OverviewBuilder(SceneLogic scene, ViewOptions options)
             string words = Words.Clip(action.Text, 90);
             bool same = rows.Count > 0 && lead == current;
             if (same && rows[^1] is { Target: null } last && action.Target == null && last.Kind == kind && kind != RowKind.Code && last.Text.Length + words.Length < 100 && (last.Site < 0) == (action.Site < 0))
-                rows[^1] = new GraphRow { Kind = kind, Lead = last.Lead, IsConditional = last.IsConditional, Continues = last.Continues, Text = last.Text + ";  " + words, Source = last.Source, Site = last.Site };
+                rows[^1] = new GraphRow { Kind = kind, Lead = last.Lead, IsConditional = last.IsConditional, Continues = last.Continues, Text = last.Text + ";  " + words, Source = last.Source, Sources = [.. last.Sources.Count > 0 ? last.Sources : last.Source is { } one ? [one] : [], action.Source], Site = last.Site };
             else rows.Add(new GraphRow { Kind = kind, Lead = same ? null : lead, IsConditional = lead != null, Continues = same && lead != null, Text = words, Source = action.Source, Site = action.Site, Target = action.Target });
             current = lead;
         }

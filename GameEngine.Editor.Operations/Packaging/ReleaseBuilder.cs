@@ -9,7 +9,7 @@ using GameEngine.Editor.Operations.Workspace;
 
 namespace GameEngine.Editor.Operations.Packaging;
 
-public sealed record ReleasePackage(string Path, long Bytes, string Sha256, string Signing, string HowToRun);
+public sealed record ReleasePackage(string Path, long Bytes, string Sha256, string Signing, string HowToRun, string Licences, IReadOnlyList<string>? LicencesToLookUp = null);
 
 public sealed record ReleaseOutcome(ReleasePackage? Package, IReadOnlyList<BuildDiagnostic> Diagnostics, double Seconds, string Log);
 
@@ -70,6 +70,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
         foreach (var symbols in Directory.EnumerateFiles(work, "*.pdb"))
             File.Delete(symbols);
 
+        WriteNotices(head, runtime, work);
         var name = $"{PackageName}-{runtime}";
         var program = Path.GetFileNameWithoutExtension(head);
 
@@ -95,6 +96,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
             return Failed(outcome);
 
         progress.Latest = "Packing it.";
+        WriteNotices(project.Game.Heads[GamePlatform.Browser], null, Path.Combine(work, "wwwroot"));
         return Done(outcome, Zip(Path.Combine(work, "wwwroot"), $"{PackageName}-browser.zip", null), "not needed for the web",
             "Unpack it on any web server, or upload the zip to itch.io as an HTML game. Opening index.html from disk does not work.");
     }
@@ -119,6 +121,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
         var built = Directory.EnumerateFiles(work, "*" + extension).OrderByDescending(file => file.EndsWith("-Signed" + extension, StringComparison.Ordinal)).FirstOrDefault()
             ?? throw new OperationException($"The build succeeded but made no {extension}: {outcome.Tail(5)}");
 
+        WriteNotices(project.Game.Heads[GamePlatform.Android], null, null);
         var package = Path.Combine(temporary, "package" + extension);
         File.Move(built, package);
         progress.Latest = "Signing it.";
@@ -160,6 +163,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
             var signer = await AppleSignerAsync(archive, Path.GetDirectoryName(work)!, cancellation);
             if (signer?.Contains(signing.Certificate, StringComparison.OrdinalIgnoreCase) != true)
                 throw new OperationException($"The app was meant to be signed by '{signing.Certificate}', but reading it back shows {(signer == null ? "no valid signature" : $"'{signer}'")}. It was not kept.");
+            WriteNotices(head, null, null);
             return Done(device, Copy(archive, $"{PackageName}-ios.ipa"), $"certificate '{signer}'", "Upload it with Transporter, or install it with Xcode.");
         }
 
@@ -171,6 +175,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 
         var app = Directory.EnumerateDirectories(work, "*.app").FirstOrDefault()
             ?? throw new OperationException($"The build succeeded but made no .app: {outcome.Tail(5)}");
+        WriteNotices(head, null, null);
         return Done(outcome, await TarAsync(app, $"{PackageName}-ios-simulator.tar.gz", cancellation),
             "none: runs only in the iOS Simulator", "Unpack it and run 'xcrun simctl install booted' with the .app.");
     }
@@ -196,6 +201,17 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
             line => progress.Latest = line.Trim(), project.PassedEnvironment);
     }
 
+    private (Notices Notices, bool InPackage)? _notices;
+
+    private void WriteNotices(string head, string? runtime, string? into)
+    {
+        var record = Path.Combine(_intermediate, "obj", Path.GetFileNameWithoutExtension(head), "project.assets.json");
+        var notices = GameNotices.Collect(record, runtime);
+        _notices = (notices, into != null);
+        if (into != null)
+            File.WriteAllText(Path.Combine(into, GameNotices.FileName), notices.Text);
+    }
+
     private ReleaseOutcome Failed(ProcessOutcome outcome)
     {
         var errors = BuildDiagnostic.Parse(outcome.Output, project.Files).Where(diagnostic => diagnostic.IsError).ToArray();
@@ -204,9 +220,19 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 
     private ReleaseOutcome Done(ProcessOutcome outcome, string package, string signing, string howToRun)
     {
+        // A phone app is sealed once it is built, so there they lie beside it.
+        var licences = $"in the package, as {GameNotices.FileName}";
+        if (_notices is { InPackage: false } beside)
+        {
+            var file = Target(Path.GetFileNameWithoutExtension(package) + "-" + GameNotices.FileName);
+            File.WriteAllText(file, beside.Notices.Text);
+            licences = $"in {project.Files.Relative(file)}: show them in the game or on its store page";
+        }
+
         using var content = File.OpenRead(package);
         return new ReleaseOutcome(
-            new ReleasePackage(project.Files.Relative(package), content.Length, Convert.ToHexStringLower(SHA256.HashData(content)), signing, howToRun),
+            new ReleasePackage(project.Files.Relative(package), content.Length, Convert.ToHexStringLower(SHA256.HashData(content)), signing, howToRun, licences,
+                _notices?.Notices.Unknown is { Count: > 0 } unknown ? unknown : null),
             [], Math.Round(outcome.Duration.TotalSeconds, 1), string.Empty);
     }
 

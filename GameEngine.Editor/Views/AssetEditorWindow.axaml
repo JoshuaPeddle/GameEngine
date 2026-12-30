@@ -71,7 +71,7 @@
         <uc:LevelEditor DataContext="{Binding LevelEditor}" />
       </TabItem>
       <TabItem Header="Code">
-        <uc:CodePanel DataContext="{Binding Code}" />
+        <uc:CodeAndGraph />
       </TabItem>
       <TabItem Header="Generate Images">
         <uc:ImageGeneratorControl />

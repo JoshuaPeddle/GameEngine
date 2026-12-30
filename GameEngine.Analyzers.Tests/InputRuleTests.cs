@@ -35,6 +35,8 @@ public class InputRuleTests
     [TestCase("input.MapKeys(\"Leap\", GeKeys.Space);", "", TestName = "keys mapped to another action")]
     [TestCase("if (paused) input.MapKeys(\"Jump\", GeKeys.Space);", "", TestName = "keys mapped only sometimes")]
     [TestCase("", "", TestName = "keys not mapped here")]
+    [TestCase("input.MapKeys(\"Jump\", GeKeys.Space); input.RemoveAction(\"Jump\");", "", TestName = "an action removed again")]
+    [TestCase("input.MapKeys(\"Jump\", GeKeys.Space); if (paused) input.RemoveAction(GeKeys.Space);", "", TestName = "a key that may be removed again")]
     public void NoFixIsOfferedThatCouldThrowFor(string before, string after) =>
         Assert.That(GameProject.Scene($$"""
             private bool paused;

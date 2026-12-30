@@ -52,7 +52,7 @@ No native binary is kept in this repository. Desktop games get SDL2's own librar
 | NLayer, NVorbis | MIT |
 | Microsoft.Build.\*, Microsoft.CodeAnalysis.\*, Microsoft.Extensions.\*, Microsoft.NET.\* | MIT |
 | NUnit, NUnit.Analyzers, NUnit3TestAdapter | MIT |
-| ppy.SDL2-CS | MIT (wrapping SDL2, zlib) |
+| ppy.SDL2-CS | zlib, by its source (SDL2#, Copyright (c) 2013-2024 Ethan Lee); the package itself declares none. It brings SDL2, also zlib |
 | ReactiveUI.Avalonia, System.Reactive | MIT |
 | SkiaSharp and its native asset packages | MIT (wrapping Skia, BSD-3-Clause) |
 | System.CodeDom, System.Text.Json | MIT |

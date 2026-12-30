@@ -10,7 +10,8 @@ namespace GameEngine.Editor.Operations.Catalog;
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Field)]
 public sealed class AlsoAttribute(params string[] names) : Attribute
 {
-    public string[] Names => names;
+    /// <summary>One word each, or several in one text.</summary>
+    public string[] Names { get; } = [.. names.SelectMany(name => name.Split(' '))];
 }
 
 /// <summary>An argument that puts what it was given into its own words before it is checked.</summary>
@@ -27,26 +28,32 @@ internal static class ArgumentReader
 {
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Properties = new();
 
-    public static JsonObject Read(IReadOnlyList<ParameterInfo> parameters, IReadOnlyDictionary<string, JsonElement> given)
+    /// <param name="tidy">Puts the arguments as a whole into the operation's own form first.</param>
+    public static JsonObject Read(IReadOnlyList<ParameterInfo> parameters, IReadOnlyDictionary<string, JsonElement> given, MethodInfo? tidy = null)
     {
         var arguments = new JsonObject();
         foreach (var (name, value) in given)
             arguments[name] = JsonSerializer.SerializeToNode(value);
 
+        tidy?.Invoke(null, [arguments]);
         Rename(arguments, [.. parameters.Select(parameter => (parameter.Name!, Words(parameter)))]);
         foreach (var parameter in parameters)
             Replace(arguments, parameter.Name!, parameter.ParameterType);
         return arguments;
     }
 
+    /// <summary>Whether a written name is one of these words, whatever its capitals and underscores.</summary>
+    public static bool Means(string written, params string[] words) =>
+        words.SelectMany(word => word.Split(' ')).Any(word => Plain(word) == Plain(written));
+
     private static JsonNode? Read(Type type, JsonNode node)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (node is JsonValue value && type != typeof(string))
             node = value.TryGetValue<string>(out var text) ? FromText(type, text) ?? node : FromNumber(type, value) ?? node;
-        else if (type == typeof(string) && node is JsonValue plain && plain.GetValueKind() is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
-            return JsonValue.Create(node.ToJsonString());
 
+        // The other way round is not done: a number where text belongs is more likely to be about
+        // something else, such as a line, than to be that text.
         if (type.IsArray)
         {
             var element = type.GetElementType()!;

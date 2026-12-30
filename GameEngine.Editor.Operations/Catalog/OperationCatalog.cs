@@ -17,6 +17,7 @@ public sealed class Operation
     private readonly MethodInfo _method;
     private readonly object _owner;
     private readonly ParameterInfo[] _arguments;
+    private readonly MethodInfo? _tidy;
 
     internal Operation(EditorSession session, object owner, MethodInfo method, OperationAttribute facts)
     {
@@ -25,6 +26,7 @@ public sealed class Operation
         _method = method;
         _arguments = [.. method.GetParameters().Where(parameter => parameter.ParameterType != typeof(CancellationToken))];
         Facts = facts;
+        _tidy = method.DeclaringType!.GetMethod("Tidy" + method.Name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         Description = method.GetCustomAttribute<DescriptionAttribute>()!.Description.Replace("{components}", Components)
             + (facts.Example == null ? string.Empty : $" Example: {facts.Example}");
         Schema = OperationSchema.For(_arguments);
@@ -77,7 +79,7 @@ public sealed class Operation
 
     private object?[] Bind(IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken cancellation)
     {
-        var given = JsonSerializer.SerializeToElement(ArgumentReader.Read(_arguments, arguments));
+        var given = JsonSerializer.SerializeToElement(ArgumentReader.Read(_arguments, arguments, _tidy));
         var problems = OperationSchema.Problems(Schema, given, $"{Name} (arguments)");
         if (problems.Count > 0)
             throw new OperationException(Explain(problems));
