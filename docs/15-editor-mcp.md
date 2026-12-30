@@ -176,8 +176,6 @@ Names, arguments and descriptions come from the code; this is the map.
   already uses. If nothing answers there, it says so at once and names the alternatives. This was
   tested against a stand-in server, not a real ComfyUI.
 
-### Pictures and sounds
-
 - Names that differ only in case are the same name, on every platform, so a project behaves the
   same on a Mac, on Windows and on Linux. Replacing keeps the file and the name the game already
   uses, and one `undo` brings the old file back.
