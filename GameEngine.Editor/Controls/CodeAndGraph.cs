@@ -12,6 +12,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using AvaloniaEdit.Rendering;
 using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Runtime;
@@ -58,7 +59,12 @@ namespace GameEngine.Editor.Controls
             AutomationProperties.SetName(_toggle, "Show logic graph");
             Graph.SourcePicked += span => _ = GoToAsync(span);
             _toggle.IsCheckedChanged += (_, _) => Arrange();
-            _code.Editor.TextArea.Caret.PositionChanged += (_, _) => _caretMoved = true;
+            _code.Editor.TextArea.TextView.BackgroundRenderers.Add(_pointed);
+            _code.Editor.TextArea.Caret.PositionChanged += (_, _) =>
+            {
+                _caretMoved = true;
+                PointAt(0);
+            };
 
             var codeSide = new Grid { Children = { _code, _toggle } };
             Grid.SetColumn(_splitter, 1);
@@ -77,6 +83,9 @@ namespace GameEngine.Editor.Controls
 
         /// <summary>How a project is opened for reading. Replaced in tests, which have none to restore.</summary>
         public Func<string, CancellationToken, Task<LogicProject>>? OpenProject { get; set; }
+
+        /// <summary>Awaited before each reading, so that a test can be as slow as a slow machine.</summary>
+        public Func<CancellationToken, Task>? BeforeReading { get; set; }
 
         /// <summary>The graph is up to date with the code as it is now.</summary>
         public bool IsSettled => _reading == null && !_textChanged && _source != null;
@@ -126,14 +135,16 @@ namespace GameEngine.Editor.Controls
                 Start(project);
 
             NoteTyping();
-            // Opening a project takes seconds. What is typed meanwhile is read right after it, not instead of it.
-            if (_reading != null && !_source!.IsOpen)
+            // What is typed during a reading is read right after it, not instead of it. Starting over
+            // for every key would leave the graph standing still for as long as somebody types, on
+            // any machine where a reading takes longer than their pauses.
+            if (_reading != null)
                 return;
 
             var now = DateTime.UtcNow;
-            if (_textChanged ? now - _typedAt >= Settle : _reading == null && now - _checkedAt >= DiskCheck)
+            if (_textChanged ? now - _typedAt >= Settle : now - _checkedAt >= DiskCheck)
                 _ = ReadAsync();
-            else if (_reading == null && !_textChanged)
+            else if (!_textChanged)
                 FollowCaret();
         }
 
@@ -182,7 +193,6 @@ namespace GameEngine.Editor.Controls
 
         private async Task ReadAsync()
         {
-            _reading?.Cancel();
             var cancel = _reading = new CancellationTokenSource();
             var document = _editor!.Code.Document;
             var turned = document != _followed;
@@ -199,6 +209,8 @@ namespace GameEngine.Editor.Controls
                     await _oneAtATime.WaitAsync(cancel.Token);
                     try
                     {
+                        if (BeforeReading != null)
+                            await BeforeReading(cancel.Token);
                         var read = await source.ReadAsync(texts, cancel.Token);
                         var whole = read ?? _latest;
                         return (read, turned && document != null && whole != null ? whole.SceneFor(source.NameOf(document.FilePath), onScreen, cancel.Token) : null);
@@ -235,7 +247,7 @@ namespace GameEngine.Editor.Controls
             }
             catch (OperationCanceledException)
             {
-                // Something newer is being read, or nobody is looking any more.
+                // Another project was opened, or nobody is looking any more.
                 _textChanged |= _reading == cancel;
             }
             catch (Exception problem)
@@ -276,11 +288,44 @@ namespace GameEngine.Editor.Controls
                 var line = Math.Clamp(LineOf(span, editor.Text), 1, editor.LineCount);
                 var place = editor.Document.GetLineByNumber(line);
                 var text = editor.Document.GetText(place);
-                editor.Select(place.Offset + text.Length - text.TrimStart().Length, text.Trim().Length);
-                editor.TextArea.Caret.Line = line;
+                // Marked and not selected: the next key press would replace a selection.
+                editor.Select(place.Offset + text.Length - text.TrimStart().Length, 0);
                 editor.ScrollToLine(line);
+                PointAt(line);
                 _caretMoved = false;
             }, DispatcherPriority.Background);
+        }
+
+        private readonly LineMark _pointed = new();
+
+        /// <summary>The line a step in the graph led to, until the caret moves on. 0 when there is none.</summary>
+        public int PointedLine => _pointed.Line;
+
+        private void PointAt(int line)
+        {
+            if (_pointed.Line == line)
+                return;
+
+            _pointed.Line = line;
+            _code.Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
+        }
+
+        private sealed class LineMark : IBackgroundRenderer
+        {
+            private static readonly IBrush Fill = new SolidColorBrush(Color.FromArgb(0x60, 0x3A, 0x6F, 0xC4));
+
+            public int Line { get; set; }
+
+            public KnownLayer Layer => KnownLayer.Background;
+
+            public void Draw(TextView textView, DrawingContext drawingContext)
+            {
+                if (Line == 0 || !textView.VisualLinesValid)
+                    return;
+
+                foreach (var line in textView.VisualLines.Where(line => line.FirstDocumentLine.LineNumber == Line))
+                    drawingContext.FillRectangle(Fill, new Rect(0, line.VisualTop - textView.VerticalOffset, textView.Bounds.Width, line.Height));
+            }
         }
 
         // The graph may have been read a few keystrokes ago, so the line is looked for near where it was.

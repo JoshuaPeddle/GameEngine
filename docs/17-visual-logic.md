@@ -232,11 +232,16 @@ The graph sits beside the code editor, on the Code tab. The **Graph** button und
 - **It goes both ways.** The caret selects the step for its line. Clicking a step goes to its line,
   in another file if need be.
 - **With "Follow changes" on,** it also moves to what an agent just changed.
-- **It never gets in the way.** Reading, comparing and layout run in the background, 0.35 seconds
+- **It keeps out of the way.** Reading, comparing and layout run in the background, 0.35 seconds
   after the last key press. Nothing runs while the graph cannot be seen, so the level view has the
-  machine to itself. Typing into Emberbrook while it was
-  being read again and again, 99 of 100 key presses waited under 20 ms and the longest 39 ms, no
-  more than with the graph hidden (31 ms and 115 ms, on a machine busy with other builds).
+  machine to itself. Typing into Emberbrook, the largest scene, while it was being read again and
+  again, 99 of 100 key presses waited under 24 ms, against 14 ms with the graph hidden. The longest
+  waited 65 ms, against 24 ms. That was on a machine busy with other builds.
+- **It never touches the text.** Going to a line marks it and does not select it, because the next key
+  would replace a selection. A test types with real key presses while slow readings run, and checks the
+  text after every key and in the saved file.
+- **It keeps up on slow machines.** A reading that has started is finished, and what was typed
+  meanwhile is read next. The graph is then at most one reading behind.
 
 `CodeAndGraph` holds the code panel and the graph; `LiveLogicSource` opens the project once and then
 swaps in the files that changed. The rest of the editor knows nothing of either. Two costs: the

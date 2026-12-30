@@ -10,6 +10,7 @@ using GameEngine.Editor.Graph.Controls;
 using GameEngine.Editor.Graph.Runtime;
 using GameEngine.Editor.ViewModels;
 using Microsoft.CodeAnalysis;
+using ReactiveUI.Primitives;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace GameEngine.Editor.Tests;
@@ -246,10 +247,28 @@ public class LogicGraphTests
         var node = Graph.Canvas.Graph!.Nodes.First(n => n.Rows.Any(r => r.Text == "Lives +1"));
 
         Graph.Canvas.Select(node, node.Rows.First(r => r.Text == "Lives +1"));
-        Wait(() => Editor.Code.Document!.FilePath.EndsWith("Rules.cs", StringComparison.Ordinal) && Code.SelectedText == "lives++;");
+        Wait(() => Editor.Code.Document!.FilePath.EndsWith("Rules.cs", StringComparison.Ordinal) && _panel.PointedLine == 6);
 
         Assert.That(Code.TextArea.Caret.Line, Is.EqualTo(6));
         Assert.That(Graph.Scene!.Name, Is.EqualTo("HopScene"));
+    }
+
+    // Going to a line must not leave its text selected, or the next key would replace it.
+    [AvaloniaTest]
+    public void TypingAfterGoingToALineKeepsThatLine()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var node = Graph.Canvas.Graph!.Nodes.First(n => n.Rows.Any(r => r.Text == "Score = 100"));
+        Graph.Canvas.Select(node, node.Rows.First(r => r.Text == "Score = 100"));
+        Wait(() => _panel.PointedLine > 0);
+
+        Code.TextArea.Focus();
+        _window.KeyTextInput("/");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.That(Code.Text, Does.Contain("/score = 100;"));
+        Assert.That(_panel.PointedLine, Is.Zero, "the mark goes once the person works there");
     }
 
     [AvaloniaTest]
@@ -292,6 +311,67 @@ public class LogicGraphTests
         Assert.That(_window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content), Does.Not.Contain("Play and trace"));
     }
 
+    // Real key presses, while readings of 1.5 seconds each are started and overtaken.
+    [AvaloniaTest]
+    public void NothingTypedIsLostHoweverSlowTheReadingIs()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var readings = 0;
+        _panel.BeforeReading = cancel => { Interlocked.Increment(ref readings); return Task.Delay(1500, cancel); };
+        var at = Code.Text.IndexOf("score = 100;", StringComparison.Ordinal);
+        Code.TextArea.Caret.Offset = at;
+        Code.TextArea.Focus();
+        var expected = Code.Text;
+
+        const string Typed = "score += 7; lives(); score -= 2; // and a note that goes on for a while ";
+        for (var i = 0; i < Typed.Length; i++)
+        {
+            _window.KeyTextInput(Typed[i].ToString());
+            expected = expected.Insert(at + i, Typed[i].ToString());
+            for (var pause = Stopwatch.StartNew(); pause.ElapsedMilliseconds < (i % 12 == 11 ? 700 : 15);)
+            {
+                Editor.Live.Tick();
+                _panel.Tick();
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+
+            Assert.That(Code.Text, Is.EqualTo(expected), $"after key {i}");
+        }
+
+        TestContext.Out.WriteLine($"{readings} readings were started while typing");
+        Assert.That(readings, Is.GreaterThan(1));
+        Assert.That(Editor.Code.Document!.SourceCode, Is.EqualTo(expected));
+        ObservableExtensions.Subscribe(Editor.Code.Document.SaveCommand.Execute());
+        Wait(() => !Editor.Code.Document.IsDirty);
+        Assert.That(File.ReadAllText(PathOf("HopScene.cs")), Is.EqualTo(expected));
+    }
+
+    // What GitHub's machine did: a reading there takes longer than the typist's longest pause.
+    [AvaloniaTest]
+    public void TheGraphKeepsUpWithATypistWhoNeverPausesForLong()
+    {
+        Open();
+        Edit("HopScene.cs");
+        _panel.BeforeReading = cancel => Task.Delay(1500, cancel);
+        var at = Code.Text.IndexOf("score = 100;", StringComparison.Ordinal);
+        var before = Graph.Shown;
+
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 9;)
+        {
+            Code.Document.Insert(at, " ");
+            for (var pause = Stopwatch.StartNew(); pause.ElapsedMilliseconds < 600;)
+            {
+                _panel.Tick();
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+        }
+
+        Assert.That(Graph.Shown, Is.Not.SameAs(before), "nine seconds of typing never reached the graph");
+    }
+
     // The largest scene there is, typed into without a pause. Each key press has to be handled
     // about as fast as without the graph.
     [AvaloniaTest]
@@ -306,11 +386,16 @@ public class LogicGraphTests
         var at = Code.Text.IndexOf("private void Save()", StringComparison.Ordinal);
         Code.Document.Insert(at, "// \n");
         at += 3;
+        var start = Code.Text;
 
         var typed = 0;
         Type(10);
         var with = Type(50);
-        Assert.That(Graph.Shown!.Compilation.SyntaxTrees.First(tree => tree.FilePath.EndsWith("SceneEmberbrook.cs", StringComparison.Ordinal)).ToString(), Does.Contain("// aaa"), "nothing was read while typing");
+        var expected = start.Insert(at, new string('a', typed));
+        Assert.That(Code.Text == expected, "the editor holds exactly what was typed");
+        // However slow the machine is, the graph ends up at what the editor says.
+        Wait(() => _panel.IsSettled, 120);
+        Assert.That(Graph.Shown!.Compilation.SyntaxTrees.First(tree => tree.FilePath.EndsWith("SceneEmberbrook.cs", StringComparison.Ordinal)).ToString() == expected, "the graph was read from what the editor holds");
         _window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph")).IsChecked = false;
         var without = Type(50);
 
@@ -340,9 +425,9 @@ public class LogicGraphTests
                 Editor.Live.Tick();
                 _panel.Tick();
                 Dispatcher.UIThread.RunJobs();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                Dispatcher.UIThread.RunJobs();
                 took.Add(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                // Painting is not part of it: outside tests that happens on a thread of its own.
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             }
 
             took.Sort();

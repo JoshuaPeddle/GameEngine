@@ -279,7 +279,8 @@ public sealed class LogicPanel : UserControl
     private void ListScenes(string? selected)
     {
         filling = true;
-        scenes.ItemsSource = project?.Scenes.Select(s => s.Name).ToList();
+        var names = project?.Scenes.Select(s => s.Name).ToList() ?? [];
+        if (scenes.ItemsSource is not List<string> listed || !listed.SequenceEqual(names)) scenes.ItemsSource = names;
         scenes.SelectedItem = selected;
         filling = false;
     }
