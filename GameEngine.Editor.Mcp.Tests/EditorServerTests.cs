@@ -269,13 +269,14 @@ public class EditorServerTests
             """);
 
         var state = await _server.DoAsync("play_start", new { scene = "Seeded", seed = 7 });
-        var refusal = await _server.FailAsync("play_start", new { scene = "MainScene", seed = 7 });
+        var without = await _server.DoAsync("play_start", new { scene = "MainScene", seed = 7 });
         await Undo();
 
         Assert.Multiple(() =>
         {
             Assert.That(state["sceneState"]!["rolled"]!.GetValue<int>(), Is.EqualTo(new Random(7).Next()));
-            Assert.That(refusal, Does.Contain("takes no seed"));
+            Assert.That(state["notes"], Is.Null);
+            Assert.That(without["notes"]!.ToJsonString(), Does.Contain("takes no seed"));
         });
     }
 
