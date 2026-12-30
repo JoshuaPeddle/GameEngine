@@ -105,6 +105,14 @@ internal sealed class PlaySession
             var info = new SKImageInfo(request.Width, request.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
             using var surface = SKSurface.Create(info, (nint)(start + SharedLayout.Picture(counts.Length)), info.RowBytes);
             surface.Canvas.Clear(SKColors.Black);
+            // The engine clears to white, also beside the game where its shape and the preview's differ.
+            var options = engine.RenderOptions;
+            if (options.ScalingStrategy == ScalingStrategy.Letterbox)
+            {
+                float scale = Math.Min((float)request.Width / options.VirtualWidth, (float)request.Height / options.VirtualHeight);
+                float width = options.VirtualWidth * scale, height = options.VirtualHeight * scale;
+                surface.Canvas.ClipRect(SKRect.Create((request.Width - width) / 2, (request.Height - height) / 2, width, height));
+            }
             renderer.DrawEntitiesToCanvas(surface.Canvas, engine.GetRenderSnapshot(), SKRect.Create(request.Width, request.Height));
             surface.Canvas.Flush();
             releaseSnapshot?.Invoke();
