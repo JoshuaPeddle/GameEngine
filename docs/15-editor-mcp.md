@@ -31,12 +31,22 @@ startup_timeout_sec = 20
 Any other client that starts a stdio server works the same way. `--help` lists the options. Ask
 the agent to run `doctor` first: it tries out what this machine can do and says how to fix gaps.
 
+### Without MCP
+
+```bash
+dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games --project MyGame play_start '{ "steps": [{ "ticks": 60 }] }'
+```
+
+Every operation is also a command: JSON in, one JSON object out, images saved as files.
+`operations` lists them and `operations level_edit` shows one's arguments. Each command is a session
+of its own and waits until its work is done; a game continues with `"recording": "last"`.
+
 ## Shape
 
 ```
  an MCP client          a script, CI          the editor window
       |                      |                       |
- GameEngine.Editor.Mcp   (command line)       GameEngine.Editor
+ GameEngine.Editor.Mcp  GameEngine.Editor.Cli  GameEngine.Editor
       |                      |                       |
       +----------------------+-----------------------+
                              |
@@ -51,6 +61,7 @@ the agent to run `doctor` first: it tries out what this machine can do and says 
   and its effects. `OperationCatalog` lists them. A client adds nothing but its own way of
   offering them, so an operation added there reaches all of them.
 - **`GameEngine.Editor.Mcp`** translates that catalogue to MCP over stdin and stdout.
+- **`GameEngine.Editor.Cli`** offers the same catalogue to shells and scripts.
 - **`GameEngine.Editor.PlayWorker`** runs game code. It is a separate process because scene code
   can loop forever, exhaust memory or call `Environment.Exit`, and .NET has no safe way to stop
   a thread. It also ends the question of leaked load contexts: a game's assemblies go when its

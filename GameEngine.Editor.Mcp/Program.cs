@@ -8,7 +8,13 @@ using ModelContextProtocol.Server;
 
 if (args.Contains("--help"))
 {
-    Console.WriteLine(CommandLine.Usage);
+    Console.WriteLine($"""
+        GameEngine editor MCP server. Speaks the Model Context Protocol on stdin and stdout.
+
+        usage: GameEngine.Editor.Mcp --projects <folder> [options]
+
+        {SessionArguments.Usage}
+        """);
     return 0;
 }
 
@@ -23,7 +29,7 @@ using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
 
 try
 {
-    var (options, project) = CommandLine.Parse(args);
+    var (options, project) = SessionArguments.Parse(args);
     await using var session = new EditorSession(options);
     if (project != null)
         await session.OpenAsync(project);

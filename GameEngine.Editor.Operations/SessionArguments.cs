@@ -1,16 +1,13 @@
-using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
 
-namespace GameEngine.Editor.Mcp;
+namespace GameEngine.Editor.Operations;
 
-internal static class CommandLine
+// The options every client that starts from a command line takes, so that they mean the same
+// thing in all of them.
+public static class SessionArguments
 {
     public const string Usage = $"""
-        GameEngine editor MCP server. Speaks the Model Context Protocol on stdin and stdout.
-
-        usage: GameEngine.Editor.Mcp --projects <folder> [options]
-
           --projects <folder>         The folder that holds your games. Made if it does not exist.
                                       Files outside it are never read or written on request.
           --project <name>            Open this project straight away.
@@ -22,23 +19,22 @@ internal static class CommandLine
                                       keyPassword) that only you can read, outside the projects folder.
                                       release_build may sign with it, by its name. May be repeated.
           --engine-packages <folder>  Engine packages for new projects. Defaults to the ones
-                                      installed beside the server, or ${EnginePackages.FolderVariable}.
+                                      installed beside this program, or ${EnginePackages.FolderVariable}.
           --state <folder>            Where undo history and build output go. Defaults to your
                                       application data folder, or ${ProjectState.FolderVariable}.
-          --help                      Show this.
         """;
 
-    public static (EditorSessionOptions Options, string? Project) Parse(string[] arguments)
+    public static (EditorSessionOptions Options, string? Project) Parse(IReadOnlyList<string> arguments)
     {
         string? projects = null, project = null, packages = null, state = null;
         var imports = new List<string>();
         var shared = new List<string>();
         var signing = new List<string>();
 
-        for (var index = 0; index < arguments.Length; index += 2)
+        for (var index = 0; index < arguments.Count; index += 2)
         {
             var name = arguments[index];
-            var value = index + 1 < arguments.Length ? arguments[index + 1] : throw new OperationException($"{name} needs a value.");
+            var value = index + 1 < arguments.Count ? arguments[index + 1] : throw new OperationException($"{name} needs a value.");
             switch (name)
             {
                 case "--projects": projects = value; break;
