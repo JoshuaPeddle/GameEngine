@@ -366,8 +366,6 @@ string ToolProperties(string version) => $"""
         <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
         <None Include="$(MSBuildThisFileDirectory)server.json" Pack="true" PackagePath="/.mcp/" Visible="false" />
         <None Include="$(MSBuildThisFileDirectory)../../../site/assets/icon.png" Pack="true" PackagePath="/" Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)../../../LICENSE" Pack="true" PackagePath="/" Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)../../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
         <None Include="$(MSBuildThisFileDirectory)../../../licenses/*.txt" Pack="true" PackagePath="/licenses/" Visible="false" />
       </ItemGroup>
     </Project>
