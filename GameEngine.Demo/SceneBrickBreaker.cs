@@ -2,6 +2,7 @@ using GameEngine.Core;
 using GameEngine.Core.Components;
 using GameEngine.Core.Systems;
 using System;
+using System.Collections.Generic;
 
 namespace GameEngine.Demo
 {
@@ -231,18 +232,26 @@ namespace GameEngine.Demo
             var blockSpacing = 0;
             var topPadding = VirtualHeight / 20;
 
-            var random = new Random();
-
-            for (int i = 0; i < 8; i++)
+            foreach (int i in PlacesForBricks(new Random(), 8))
             {
-                if (random.Next(0, 2) == 0)
-                {
-                    var block = entityManager.CreateEntity("block");
-                    block.AddComponent(new CAnimation(Assets.GetAnimation("BrickBlock", new Vec2(blockWidth, blockHeight))));
-                    block.AddComponent(new CTransform(new Vec2(_wallThickness + (blockWidth + blockSpacing) * i, topPadding + _wallThickness + (blockHeight + blockSpacing) * row)));
-                    block.AddComponent(new CBoundingBox(new Vec2(blockWidth, blockHeight), blockVision: true, blockMove: false));
-                }
+                var block = entityManager.CreateEntity("block");
+                block.AddComponent(new CAnimation(Assets.GetAnimation("BrickBlock", new Vec2(blockWidth, blockHeight))));
+                block.AddComponent(new CTransform(new Vec2(_wallThickness + (blockWidth + blockSpacing) * i, topPadding + _wallThickness + (blockHeight + blockSpacing) * row)));
+                block.AddComponent(new CBoundingBox(new Vec2(blockWidth, blockHeight), blockVision: true, blockMove: false));
             }
+        }
+
+        // A coin toss for each place, except for one that always has a brick: a row without any
+        // would leave nothing to aim at.
+        public static List<int> PlacesForBricks(Random random, int places)
+        {
+            int always = random.Next(places);
+            var chosen = new List<int>();
+            for (int i = 0; i < places; i++)
+                if (i == always || random.Next(0, 2) == 0)
+                    chosen.Add(i);
+
+            return chosen;
         }
 
         private void MoveBlocksDown(EntityManager entityManager)
