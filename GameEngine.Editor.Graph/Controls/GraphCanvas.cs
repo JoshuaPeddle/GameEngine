@@ -192,6 +192,8 @@ public sealed class GraphCanvas : Control
         float width = (float)Bounds.Width, height = (float)Bounds.Height, right = width - now.Width - 10, bottom = height - now.Height - 10;
         var visible = SKRect.Create(-Pan.X / Zoom, -Pan.Y / Zoom, width / Zoom, height / Zoom);
         var taken = graph!.Nodes.Select(n => n.Bounds).Concat(graph.Wires.Where(w => w.Label.Count > 0).Select(GraphPainter.LabelBox)).Where(visible.IntersectsWith).Select(OnScreen).ToList();
+        // A card is found by its title, so that is the last part of it to be covered.
+        var titles = graph.Nodes.Where(n => n.HeaderHeight > 0 && visible.IntersectsWith(n.Bounds)).Select(n => OnScreen(SKRect.Create(n.Bounds.Left, n.Bounds.Top, n.Bounds.Width, n.HeaderHeight))).ToList();
         var shown = shownLast is { } last ? OnScreen(last) : SKRect.Empty;
 
         var best = new SKPoint(now.Left, now.Top);
@@ -213,7 +215,7 @@ public sealed class GraphCanvas : Control
         float Covered(SKPoint at)
         {
             var map = SKRect.Create(at.X, at.Y, now.Width, now.Height);
-            return taken.Sum(area => Shared(area, map)) + Shared(shown, map) * 20;
+            return taken.Sum(area => Shared(area, map)) + titles.Sum(area => Shared(area, map)) * 5 + Shared(shown, map) * 20;
         }
         static float Shared(SKRect a, SKRect b) => a.IntersectsWith(b) ? (Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) * (Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top)) : 0;
     }
