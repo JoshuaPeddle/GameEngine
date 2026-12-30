@@ -125,9 +125,13 @@ public sealed class GamePreview : Control, IDisposable
         pointer.Add(new PlayPointer(type, at.X, at.Y));
     }
 
+    // Done when the last game's process is gone and its folder is deleted.
+    public Task Ended { get; private set; } = Task.CompletedTask;
+
     public void Dispose()
     {
         game?.Dispose();
+        if (game != null) Ended = game.Cleanup;
         game = null;
         Heat = null;
         down.Clear();

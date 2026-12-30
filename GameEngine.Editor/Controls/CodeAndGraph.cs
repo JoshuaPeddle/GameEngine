@@ -79,7 +79,7 @@ namespace GameEngine.Editor.Controls
             DataContextChanged += (_, _) => Watch(DataContext as AssetEditorViewModel);
         }
 
-        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false, ShowsPlay = false };
+        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false };
 
         /// <summary>How a project is opened for reading. Replaced in tests, which have none to restore.</summary>
         public Func<string, CancellationToken, Task<LogicProject>>? OpenProject { get; set; }
@@ -144,7 +144,7 @@ namespace GameEngine.Editor.Controls
             var now = DateTime.UtcNow;
             if (_textChanged ? now - _typedAt >= Settle : now - _checkedAt >= DiskCheck)
                 _ = ReadAsync();
-            else if (!_textChanged)
+            else if (!_textChanged && !Graph.IsBehind)
                 FollowCaret();
         }
 
@@ -184,7 +184,8 @@ namespace GameEngine.Editor.Controls
                 _typedAt = DateTime.UtcNow;
             }
 
-            if (_editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
+            // A game that is running is not cut short for a look at another file. The graph turns once it stops.
+            if (!Graph.IsPlaying && _editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
             {
                 _textChanged = true;
                 _typedAt = default;
@@ -222,6 +223,13 @@ namespace GameEngine.Editor.Controls
                 }, cancel.Token);
                 if (cancel.IsCancellationRequested)
                     return;
+
+                if (Graph.IsPlaying)
+                {
+                    if (project != null)
+                        await Graph.UpdateAsync(_latest = project);
+                    return;
+                }
 
                 _followed = document;
                 if (project != null)

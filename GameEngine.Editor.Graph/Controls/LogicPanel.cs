@@ -61,12 +61,15 @@ public sealed class LogicPanel : UserControl
     private bool filling;
     private readonly DockPanel left = new() { Background = Brush.Parse("#1D2027") };
     private readonly DockPanel middle = new();
+    private readonly DockPanel right = new() { Background = Brush.Parse("#1D2027") };
     private readonly DockPanel bar = new() { Margin = new Thickness(12, 8), LastChildFill = true };
     private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
     // The version before the last edit, for as long as its changes are marked.
     private SceneLogic? previous;
     private readonly DispatcherTimer fading = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private DateTime changedAt;
+    // An edit that came in while the game was running.
+    private LogicProject? unread;
     private bool following;
 
     public LogicPanel() : this(new LogicWorkspace()) { }
@@ -101,7 +104,6 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(status, Dock.Bottom);
         left.Children.AddRange([scenes, status, contents]);
 
-        var right = new DockPanel { Background = Brush.Parse("#1D2027") };
         DockPanel.SetDock(previewFrame, Dock.Top);
         var whereBar = new Border { Padding = new Thickness(10, 7), Background = Brush.Parse("#262A33"), Child = where };
         DockPanel.SetDock(whereBar, Dock.Top);
@@ -129,6 +131,9 @@ public sealed class LogicPanel : UserControl
     public string Status => status.Text ?? "";
     public LogicPage Page { get; private set; } = new LogicPage.Overview();
     public bool IsPlaying => Preview.Game != null;
+
+    // The code has moved on from what is running, so its lines no longer match the graph's.
+    public bool IsBehind => unread != null;
 
     // On a system where the game would still use the player's own folders, Play stays off unless
     // the host turns this on.
@@ -164,12 +169,19 @@ public sealed class LogicPanel : UserControl
                 middle.Children.Insert(1, tools);
                 DockPanel.SetDock(status, Dock.Bottom);
                 middle.Children.Insert(2, status);
+                right.Children.Remove(previewFrame);
+                previewFrame.Height = 230;
+                DockPanel.SetDock(previewFrame, Dock.Top);
+                middle.Children.Insert(middle.Children.Count - 1, previewFrame);
             }
             else
             {
                 bar.Children.Remove(scenes);
                 middle.Children.Remove(tools);
                 middle.Children.Remove(status);
+                middle.Children.Remove(previewFrame);
+                previewFrame.Height = 270;
+                right.Children.Insert(0, previewFrame);
                 scenes.Width = double.NaN;
                 scenes.Margin = new Thickness(10, 10, 10, 6);
                 DockPanel.SetDock(scenes, Dock.Top);
@@ -257,6 +269,14 @@ public sealed class LogicPanel : UserControl
     // read all stay until the new one is ready.
     public Task UpdateAsync(LogicProject edited)
     {
+        // The counts on screen belong to the code that is running. Beside newer code they would be
+        // put on the wrong steps, so the graph waits with it.
+        if (IsPlaying || starting != null)
+        {
+            unread = edited;
+            status.Text = "The code has changed since Play started. This is the version that is running; stop it to see the new one.";
+            return Task.CompletedTask;
+        }
         string? name = scene?.Logic.Name ?? scenes.SelectedItem as string;
         project = edited;
         if (name == null || edited.Scenes.All(s => s.Name != name))
@@ -506,11 +526,16 @@ public sealed class LogicPanel : UserControl
         starting = null;
         clock.Stop();
         Preview.Dispose();
+        Stopped = Preview.Ended;
         play.Content = "Play and trace";
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
+        if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
     }
+
+    // Done when the last game's process is gone and its folder is deleted.
+    public Task Stopped { get; private set; } = Task.CompletedTask;
 
     public async Task StepAsync(double seconds)
     {
@@ -528,7 +553,8 @@ public sealed class LogicPanel : UserControl
     // The side column takes room from the graph, so it waits until there is something in it.
     private void RevealSide()
     {
-        if (grid.ColumnDefinitions[3].Width.Value > 0) return;
+        // Beside something else there is no room for a third column; the game goes above the graph.
+        if (compact || grid.ColumnDefinitions[3].Width.Value > 0) return;
         grid.ColumnDefinitions[2].Width = new GridLength(4);
         grid.ColumnDefinitions[3].Width = new GridLength(430);
     }

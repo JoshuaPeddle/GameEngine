@@ -302,13 +302,127 @@ public class LogicGraphTests
         Assert.That(_opened, Is.Zero);
     }
 
+    private Button PlayButton => _window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content is "Play and trace" or "Stop" or "Cancel");
+
+    private void Press(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    private int StartPlaying()
+    {
+        Press(PlayButton);
+        Wait(() => Graph.IsPlaying && Graph.Preview.Game != null, 60);
+        return Graph.Preview.Game!.ProcessId;
+    }
+
+    private static bool IsGone(int id)
+    {
+        try { using var process = Process.GetProcessById(id); return process.HasExited; }
+        catch (Exception over) when (over is ArgumentException or InvalidOperationException) { return true; }
+    }
+
+    private bool Counts(string row, Func<long, bool> enough) => Graph.Canvas.State.Count is { } count
+        && Graph.Canvas.Graph!.Nodes.SelectMany(n => n.Rows).FirstOrDefault(r => r.Text == row) is { } found && count(found.Site) is { } runs && enough(runs);
+
     [AvaloniaTest]
-    public void PlayIsNotOfferedYet()
+    public void PlayRunsTheGameBesideItsCodeAndCountsItsSteps()
     {
         Open();
         Edit("HopScene.cs");
+        Assert.That(_window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? ""), Has.Some.Contains("not a sandbox"), "said before the first press");
 
-        Assert.That(_window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content), Does.Not.Contain("Play and trace"));
+        var id = StartPlaying();
+        Assert.That(id, Is.Not.EqualTo(Environment.ProcessId));
+        Wait(() => Counts("Lives +1", runs => runs > 10));
+
+        Press(PlayButton);
+        Wait(() => !Graph.IsPlaying && Graph.Stopped.IsCompleted && IsGone(id));
+        Assert.That(Graph.Canvas.State.Count, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public void AnEditDuringPlayWaitsSoThatCountsStayOnTheirSteps()
+    {
+        Open();
+        Edit("HopScene.cs");
+        StartPlaying();
+
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "lives += 2;\n        lives++;"));
+        Wait(() => Graph.IsBehind);
+        Assert.That(Rows, Does.Not.Contain("Lives +2"));
+        Assert.That(Graph.Status, Does.Contain("has changed since Play started"));
+
+        Press(PlayButton);
+        Wait(() => Rows.Contains("Lives +2"));
+    }
+
+    [AvaloniaTest]
+    public void AnotherFileDoesNotCutTheGameShort()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+
+        Editor.Code.Show(PathOf("MenuScene.cs"));
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 1500; Thread.Sleep(10))
+        {
+            _panel.Tick();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.That((Graph.Scene!.Name, IsGone(id)), Is.EqualTo(("HopScene", false)));
+        Press(PlayButton);
+        Wait(() => Graph.Scene!.Name == "MenuScene");
+    }
+
+    [TestCase(false), TestCase(true)]
+    [AvaloniaTest]
+    public void LeavingTheTabOrTheEditorEndsTheGame(bool closes)
+    {
+        Open();
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+        var folder = Graph.Preview.Game!.Folder;
+
+        if (closes)
+            _window.Close();
+        else
+            Editor.SelectedTab = (int)EditorTab.Level;
+        for (var clock = Stopwatch.StartNew(); !(IsGone(id) && !Directory.Exists(folder)) && clock.Elapsed.TotalSeconds < 20; Thread.Sleep(20))
+            Dispatcher.UIThread.RunJobs();
+
+        Assert.That((IsGone(id), Directory.Exists(folder)), Is.EqualTo((true, false)));
+    }
+
+    [AvaloniaTest]
+    public void AGameThatHangsLeavesTheEditorUsable()
+    {
+        Open();
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "while (lives >= 0) { }"));
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+
+        Wait(() =>
+        {
+            var began = Stopwatch.GetTimestamp();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(Stopwatch.GetElapsedTime(began).TotalSeconds, Is.LessThan(1), "the window has to answer meanwhile");
+            return Graph.Status.Contains("never ends", StringComparison.Ordinal);
+        });
+        Wait(() => IsGone(id));
+    }
+
+    [AvaloniaTest]
+    public void WhatTheGameSavesIsNotWhereThePlayersSavesAre()
+    {
+        var name = "ge-graph-save-" + Guid.NewGuid().ToString("N");
+        var real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), name);
+        Open();
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", $"lives++; var f = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), \"{name}\"); System.IO.File.WriteAllText(f, \"played\");"));
+        Edit("HopScene.cs");
+        StartPlaying();
+
+        var folder = Graph.Preview.Game!.Folder;
+        Wait(() => Directory.EnumerateFiles(folder, name, SearchOption.AllDirectories).Any());
+        Assert.That(File.Exists(real), Is.False);
     }
 
     // Real key presses, while readings of 1.5 seconds each are started and overtaken.
