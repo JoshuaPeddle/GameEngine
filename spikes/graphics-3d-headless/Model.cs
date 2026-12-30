@@ -40,9 +40,10 @@ public sealed class Model
         foreach (var v in Vertices) (Min, Max) = (Vector3.Min(Min, v.Position), Vector3.Max(Max, v.Position));
     }
 
-    public static Model Read(string path)
+    public static Model Read(Stream stream)
     {
-        var file = JsonSerializer.Deserialize<ModelFile>(File.ReadAllText(path), Json)!;
+        using var opened = stream;
+        var file = JsonSerializer.Deserialize<ModelFile>(opened, Json)!;
         return new Model(file.Name, file.Parts);
     }
 

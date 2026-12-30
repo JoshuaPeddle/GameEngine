@@ -14,7 +14,31 @@ public sealed record Sky(string Top, string Horizon, float Ambient)
 }
 public sealed record Sun(float Heading = 140, float Height = 42, float Strength = 1);
 public sealed record Fog(float Start, float End, float Strength = 1);
-public readonly record struct Camera3D(Vector3 At, Vector3 Target, float View = 60);
+public readonly record struct Camera3D(Vector3 At, Vector3 Target, float View = 60)
+{
+    public (Vector3 Right, Vector3 Up, Vector3 Ahead) Axes()
+    {
+        var ahead = Vector3.Normalize(Target - At);
+        var right = MathF.Abs(ahead.Y) > 0.999f ? Vector3.UnitX : Vector3.Normalize(Vector3.Cross(ahead, Vector3.UnitY));
+        return (right, Vector3.Cross(right, ahead), ahead);
+    }
+
+    // Across the picture from 0 to 1, left to right and top to bottom.
+    public Vector2? Project(Vector3 point, float aspect)
+    {
+        var (right, up, ahead) = Axes();
+        var to = point - At;
+        float depth = Vector3.Dot(to, ahead), reach = depth * MathF.Tan(View * MathF.PI / 360);
+        return depth <= 0.05f ? null : new Vector2(0.5f + 0.5f * Vector3.Dot(to, right) / (reach * aspect), 0.5f - 0.5f * Vector3.Dot(to, up) / reach);
+    }
+
+    public Vector3 Through(Vector2 place, float aspect)
+    {
+        var (right, up, ahead) = Axes();
+        float reach = MathF.Tan(View * MathF.PI / 360);
+        return Vector3.Normalize(ahead + right * ((place.X * 2 - 1) * reach * aspect) + up * ((1 - place.Y * 2) * reach));
+    }
+}
 
 public sealed class Lamp(Vector3 at, float reach, string color, float strength = 1)
 {
@@ -36,8 +60,20 @@ public sealed class Thing(string name, Model model)
     public bool Solid { get; init; }
     public bool Floats { get; init; }
     public float Checker { get; init; }
+    public Vector3 Tint { get; set; } = Vector3.One;
+    private (Vector3, float, float, float, float) _placed;
+    private Matrix4x4 _placing;
     public Vector3 Ahead => Vector3.TransformNormal(-Vector3.UnitZ, Model.Turned(Heading, Pitch, Roll));
-    public Matrix4x4 Placing => Matrix4x4.CreateScale(Scale) * Model.Turned(Heading, Pitch, Roll) * Matrix4x4.CreateTranslation(At);
+
+    public Matrix4x4 Placing
+    {
+        get
+        {
+            var now = (At, Heading, Pitch, Roll, Scale);
+            if (now != _placed) (_placed, _placing) = (now, Matrix4x4.CreateScale(Scale) * Model.Turned(Heading, Pitch, Roll) * Matrix4x4.CreateTranslation(At));
+            return _placing;
+        }
+    }
 
     public (Vector3 Min, Vector3 Max) Bounds()
     {
@@ -133,6 +169,22 @@ public sealed class World3D
         return found;
     }
 
+    public Thing? Pick(Vector3 from, Vector3 along)
+    {
+        Thing? nearest = null;
+        float best = float.MaxValue;
+        foreach (var thing in Things)
+        {
+            if (thing.Name == "ground") continue;
+            var (min, max) = thing.Bounds();
+            var inverse = new Vector3(1 / along.X, 1 / along.Y, 1 / along.Z);
+            Vector3 a = (min - from) * inverse, b = (max - from) * inverse, near = Vector3.Min(a, b), far = Vector3.Max(a, b);
+            float enter = MathF.Max(near.X, MathF.Max(near.Y, near.Z)), leave = MathF.Min(far.X, MathF.Min(far.Y, far.Z));
+            if (leave >= MathF.Max(enter, 0) && enter < best) (nearest, best) = (thing, enter);
+        }
+        return nearest;
+    }
+
     private static bool Rests(Vector3 min, Vector3 max, (Vector3 Min, Vector3 Max) under) =>
         under.Min.X < max.X && under.Max.X > min.X && under.Min.Z < max.Z && under.Max.Z > min.Z && under.Max.Y > min.Y - 0.05f && under.Min.Y < min.Y;
 }
@@ -143,6 +195,8 @@ public abstract class Scene3D : Scene
     // Set by whoever can draw 3D. Without one, as in a test of the rules, the scene runs and nothing is drawn.
     public static Action<World3D, SKCanvas, SKSize>? Painter { get; set; }
 
+    private static readonly RuntimeShader Nothing = new("half4 main(float2 p) { return half4(0); }", SKColors.Transparent);
+
     public World3D World { get; private set; } = new();
     protected abstract void Build(World3D world);
     protected abstract void Step(World3D world, float seconds);
@@ -152,11 +206,11 @@ public abstract class Scene3D : Scene
         World = new World3D();
         Engine!.RenderOptions.DrawFps = false;
         Engine.RenderOptions.DrawBoundingBoxes = false;
-        Engine.RenderOptions.Effects = new RenderEffects { BackgroundLayers = [new EffectLayer((canvas, frame) => Painter?.Invoke(World, canvas, frame.Resolution))] };
+        Engine.RenderOptions.Effects = new RenderEffects { Background = Nothing, BackgroundScale = 0, BackgroundLayers = [new EffectLayer((canvas, frame) => Painter?.Invoke(World, canvas, frame.Resolution))] };
         Build(World);
     }
 
     public sealed override void Update(EntityManager entityManager, SystemContainer systems, double deltaSeconds) => Step(World, (float)deltaSeconds);
 
-    protected static Model Load(string name) => Model.Read(Path.Combine(AppContext.BaseDirectory, "models", name + ".json"));
+    protected Model Load(string name) => Model.Read(AssetSource.Open($"models/{name}.json"));
 }

@@ -10,24 +10,32 @@ public sealed class Gpu
 {
     private static readonly FeatureName[] SharingFeatures = [(FeatureName)DawnNative.FeatureSharedTextureMemoryIOSurface, (FeatureName)DawnNative.FeatureSharedFenceMTLSharedEvent];
 
+    // Dawn's numbers for sharing an Android hardware buffer and for fences that are file descriptors.
+    private static readonly FeatureName[] BufferFeatures = [(FeatureName)0x5001e, (FeatureName)0x50027];
+
     public Instance Instance { get; }
+    public bool CanShareBuffers { get; }
     public Device Device { get; }
     public Queue Queue { get; }
     public string AdapterName { get; }
     public bool HasTimestamps { get; }
     public bool CanShareSurfaces { get; }
     public List<string> Errors { get; } = [];
+    public Adapter Adapter { get; }
+    public event Action<string>? Lost;
 
-    public Gpu()
+    public Gpu(Func<Instance, Surface?>? createSurface = null)
     {
         Instance = WebGPU.CreateInstance(new InstanceDescriptor { RequiredFeatures = [InstanceFeatureName.TimedWaitAny] })
             ?? throw new InvalidOperationException("WebGPU is not available.");
-        var adapter = Instance.RequestAdapterSync(new RequestAdapterOptions { CompatibleSurface = null!, PowerPreference = PowerPreference.HighPerformance });
+        var adapter = Adapter = Instance.RequestAdapterSync(new RequestAdapterOptions { CompatibleSurface = createSurface?.Invoke(Instance)!, PowerPreference = PowerPreference.HighPerformance });
         var info = adapter.GetInfo();
         AdapterName = $"{info.Device} ({info.BackendType})";
         HasTimestamps = adapter.HasFeature(FeatureName.TimestampQuery);
         CanShareSurfaces = SharingFeatures.All(adapter.HasFeature);
+        CanShareBuffers = OperatingSystem.IsAndroid() && BufferFeatures.All(adapter.HasFeature);
         var features = new List<FeatureName>();
+        if (CanShareBuffers) features.AddRange(BufferFeatures);
         if (HasTimestamps) features.Add(FeatureName.TimestampQuery);
         if (CanShareSurfaces) features.AddRange(SharingFeatures);
         Device = adapter.RequestDeviceSync(new DeviceDescriptor
@@ -37,6 +45,7 @@ public sealed class Gpu
             {
                 if (reason == DeviceLostReason.Destroyed) return;
                 string text = $"Device lost, {reason}: {Encoding.UTF8.GetString(message)}";
+                Lost?.Invoke(text);
                 lock (Errors) Errors.Add(text);
                 Console.Error.WriteLine(text);
             },

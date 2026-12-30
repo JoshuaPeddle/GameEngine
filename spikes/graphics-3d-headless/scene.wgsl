@@ -10,12 +10,18 @@ struct Frame {
     fog: vec4f,
     lights: array<vec4f, 16>,
 }
-struct Instance { model: mat4x4f, tint: vec4f, info: vec4f }
+struct Instance {
+    @location(3) x: vec4f,
+    @location(4) y: vec4f,
+    @location(5) z: vec4f,
+    @location(6) at: vec4f,
+    @location(7) tint: vec4f,
+    @location(8) info: vec4f,
+}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
-@group(0) @binding(1) var<storage, read> instances: array<Instance>;
-@group(0) @binding(2) var shadowMap: texture_depth_2d;
-@group(0) @binding(3) var shadowSampler: sampler_comparison;
+@group(0) @binding(1) var shadowMap: texture_depth_2d;
+@group(0) @binding(2) var shadowSampler: sampler_comparison;
 
 struct Varying {
     @builtin(position) position: vec4f,
@@ -25,20 +31,20 @@ struct Varying {
     @location(3) @interpolate(flat) info: vec4f,
 }
 
-@vertex fn sceneVertex(@location(0) position: vec3f, @location(1) normal: vec3f, @location(2) color: vec4f, @builtin(instance_index) index: u32) -> Varying {
-    let instance = instances[index];
-    let world = instance.model * vec4f(position, 1);
+@vertex fn sceneVertex(@location(0) position: vec3f, @location(1) normal: vec3f, @location(2) color: vec4f, instance: Instance) -> Varying {
+    let model = mat4x4f(instance.x, instance.y, instance.z, instance.at);
+    let world = model * vec4f(position, 1);
     var out: Varying;
     out.position = frame.view * world;
     out.world = world.xyz;
-    out.normal = (instance.model * vec4f(normal, 0)).xyz;
+    out.normal = (model * vec4f(normal, 0)).xyz;
     out.color = vec4f(color.rgb * instance.tint.rgb, color.a);
     out.info = instance.info;
     return out;
 }
 
-@vertex fn shadowVertex(@location(0) position: vec3f, @builtin(instance_index) index: u32) -> @builtin(position) vec4f {
-    return frame.shadow * instances[index].model * vec4f(position, 1);
+@vertex fn shadowVertex(@location(0) position: vec3f, instance: Instance) -> @builtin(position) vec4f {
+    return frame.shadow * mat4x4f(instance.x, instance.y, instance.z, instance.at) * vec4f(position, 1);
 }
 
 fn linear(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); }
@@ -116,4 +122,22 @@ struct SkyFrame { right: vec4f, up: vec4f, forward: vec4f }
     let ray = normalize(look.forward.xyz + look.right.xyz * in.ndc.x + look.up.xyz * in.ndc.y);
     let disc = smoothstep(0.9994, 0.9997, dot(ray, frame.sun.xyz)) * frame.sunColor.a;
     return vec4f(display(skyAt(ray.y) + frame.sunColor.rgb * disc), 1);
+}
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smoothly: sampler;
+@group(0) @binding(2) var layer: texture_2d<f32>;
+
+struct Cover { @builtin(position) position: vec4f, @location(0) uv: vec2f }
+
+@vertex fn coverVertex(@builtin(vertex_index) index: u32) -> Cover {
+    let corner = vec2f(f32(index & 1) * 4 - 1, f32(index >> 1) * 4 - 1);
+    return Cover(vec4f(corner, 0, 1), corner * vec2f(0.5, -0.5) + 0.5);
+}
+
+@fragment fn layerFragment(in: Cover) -> @location(0) vec4f { return textureSampleLevel(picture, smoothly, in.uv, 0); }
+
+@fragment fn joinFragment(in: Cover) -> @location(0) vec4f {
+    let over = textureSampleLevel(layer, smoothly, in.uv, 0);
+    return vec4f(textureSampleLevel(picture, smoothly, in.uv, 0).rgb * (1 - over.a) + over.rgb, 1);
 }

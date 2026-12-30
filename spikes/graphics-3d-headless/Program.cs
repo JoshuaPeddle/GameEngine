@@ -26,7 +26,7 @@ if (mode is "all") Physics();
 return 0;
 
 static double Since(long from) => Stopwatch.GetElapsedTime(from).TotalMilliseconds;
-static Model Load(string name) => Model.Read(Path.Combine(AppContext.BaseDirectory, "models", name + ".json"));
+static Model Load(string name) => Model.Read(File.OpenRead(Path.Combine(AppContext.BaseDirectory, "models", name + ".json")));
 
 static SKBitmap Bitmap(Picture picture)
 {
@@ -173,7 +173,7 @@ void Play()
         canvas.DrawBitmap(picture, SKRect.Create(size), SKSamplingOptions.Default);
     };
     var scene = new CourtyardScene();
-    using var engine = new Engine(audioEnabled: false);
+    using var engine = new Engine(audioEnabled: false, assetSource: new FileAssetSource(AppContext.BaseDirectory));
     engine.SizeChanged(scene.VirtualWidth, scene.VirtualHeight);
     engine.ChangeScene(scene);
     engine.Tick(0);
