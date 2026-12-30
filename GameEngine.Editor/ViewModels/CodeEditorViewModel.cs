@@ -1,5 +1,6 @@
 ﻿using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
+using ReactiveUI.Binding;
 using System;
 using System.Collections.Generic;
 using System.IO;
