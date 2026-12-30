@@ -24,6 +24,7 @@ namespace GameEngine.Editor.Controls
     {
         private Engine? _gameEngine;
         private bool _started;
+        private bool _hasRunGame;
         private bool _isOnScreen;
         private LevelEditorViewModel? _vm;
         private Window? _window;
@@ -284,6 +285,7 @@ namespace GameEngine.Editor.Controls
             var engine = _gameEngine;
             _gameEngine = null;
             _started = false;
+            _hasRunGame = false;
 
             if (engine == null)
                 return;
@@ -324,6 +326,11 @@ namespace GameEngine.Editor.Controls
             {
                 if (_wantedPreview != scene || _vm?.IsShowingLevel != true)
                     return;
+
+                // An engine that has run the game may hold on to its code, and the next build has
+                // to be able to put that away.
+                if (_hasRunGame)
+                    DisposeEngine();
 
                 var engine = EnsurePreviewEngine();
                 if (engine == null)
@@ -382,6 +389,7 @@ namespace GameEngine.Editor.Controls
                     return;
 
                 var sceneInstance = (Scene)Activator.CreateInstance(sceneType)!;
+                _hasRunGame = true;
                 engine.ChangeScene(sceneInstance);
                 InvalidateVisual();
                 Focus();

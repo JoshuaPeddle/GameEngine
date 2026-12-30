@@ -38,8 +38,6 @@ public class EditorLookTests
     [SetUp]
     public void MakeGame()
     {
-        File.Delete(Path.Combine(EditorSettings.Current.Folder, "layout.json"));
-        EditorSettings.Current = new EditorSettings(EditorSettings.Current.Folder);
         _folder = Directory.CreateTempSubdirectory("ge-look-").FullName;
         Write("Hop.csproj", "<Project />");
         Write("HopScene.cs", "public class HopScene\n{\n    private int score;\n}\n");
