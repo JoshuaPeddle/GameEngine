@@ -42,7 +42,10 @@ dotnet tool exec GameEngine.Tool@0.2.0-trial --source ~/.gameengine/feed --yes -
 **Updates.** `dotnet tool update` changes the program and no game. A game keeps the engine it was made
 with, in its `engine-packages` folder. `project_open` says when the two differ, and
 `project_configure` with `updateEngine` moves the game, in one step that `undo` takes back. New games get
-the engine of the installed version.
+the engine of the installed version. A game builds, tests and packages with whatever engine it has.
+Playing it here needs an engine from 29 December 2026 or newer; `play_start` says so when a game's is
+older, and how to move it. `project_create` warns when NuGet has kept another build under the version
+number of the installed one, because it would use that.
 
 **A folder in place of a tool** works as before: `dotnet publish GameEngine.Editor.Mcp -c Release -o
 ~/.gameengine/mcp`, and `dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll` where the examples say

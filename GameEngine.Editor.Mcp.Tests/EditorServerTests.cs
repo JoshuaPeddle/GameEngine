@@ -616,6 +616,7 @@ public class EditorServerTests
         await File.WriteAllLinesAsync(versions, (await File.ReadAllLinesAsync(versions)).Where(line => !line.Contains("Audio.Sdl")).Select(line => line.Replace(ours, old)));
 
         var opened = await server.DoAsync("project_open", new { name = "Older" });
+        var tooOld = await server.FailAsync("play_start", new { });
         var moved = await server.DoAsync("project_configure", new { updateEngine = true });
         var tested = await server.DoAsync("tests_run", new { });
         await server.DoAsync("undo", new { });
@@ -631,6 +632,8 @@ public class EditorServerTests
         Assert.Multiple(() =>
         {
             Assert.That(opened["summary"]!.GetValue<string>(), Does.Contain("built with engine 0.0.9").And.Contain("updateEngine"));
+            Assert.That(tooOld, Is.EqualTo("Older has engine 0.0.9, and playing needs " + Operations.Projects.EngineUpgrade.OldestPlayable
+                + " or newer: call project_configure with {\"updateEngine\":true} to move it to " + ours + ", which undo takes back."));
             Assert.That(moved["engine"]!.GetValue<string>(), Is.EqualTo(ours));
             Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain($"moved from engine 0.0.9 to {ours}").And.Contain("Directory.Packages.props").And.Not.Contain("Warning"));
             Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));

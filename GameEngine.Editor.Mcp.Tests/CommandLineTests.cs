@@ -304,6 +304,25 @@ public class CommandLineTests
         Assert.That(File.GetUnixFileMode(real), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
     }
 
+    [Test]
+    public void AnotherBuildUnderTheSameVersionIsNoticed()
+    {
+        var packages = EnginePackages.Find(_packages)!;
+        var ours = packages.ForProjects.First();
+        var name = Path.GetFileName(ours)[..^$".{packages.Version}.nupkg".Length].ToLowerInvariant();
+        var cache = Path.Combine(_temporary.Path, "cache");
+        var checksum = $"cache/{name}/{packages.Version}/{name}.{packages.Version}.nupkg.sha512";
+
+        var empty = packages.Overshadowed(cache);
+        _temporary.Write(checksum, Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(File.ReadAllBytes(ours))));
+        var same = packages.Overshadowed(cache);
+        _temporary.Write(checksum, "another build");
+        var other = packages.Overshadowed(cache);
+
+        Assert.That((empty, same), Is.EqualTo(((string?)null, (string?)null)));
+        Assert.That(other, Does.Contain($"another build of engine {packages.Version}").And.Contain(Path.Combine(cache, name)));
+    }
+
     [TestCase("1.0.0", "1.0.1", true)]
     [TestCase("1.9.0", "1.10.0", true)]
     [TestCase("1.0.0-beta.2", "1.0.0-beta.10", true)]

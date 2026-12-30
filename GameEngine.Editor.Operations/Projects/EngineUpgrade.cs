@@ -11,6 +11,23 @@ public static partial class EngineUpgrade
 {
     private const string VersionsFile = "Directory.Packages.props";
 
+    /// <summary>
+    /// The oldest engine whose games can be played. Raise it when playing comes to need something that
+    /// engines did not have before; CI plays a game with exactly this one.
+    /// </summary>
+    public const string OldestPlayable = "0.1.0-local.20261229234225";
+
+    /// <summary>Refuses to play what cannot be played, before anything is built for it.</summary>
+    public static void RequirePlayable(OpenProject project, EnginePackages? ours)
+    {
+        if (VersionOf(project) is not { } version || version == ours?.Version || !IsOlder(version, OldestPlayable))
+            return;
+
+        throw new OperationException($"{project.Game.Name} has engine {version}, and playing needs {OldestPlayable} or newer: "
+            + (ours == null ? "change its package versions, because this server has no engine to move it to."
+                : $"call project_configure with {{\"updateEngine\":true}} to move it to {ours.Version}, which undo takes back."));
+    }
+
     /// <summary>The engine a game is built with, or null when it does not say so in the usual place.</summary>
     public static string? VersionOf(OpenProject project)
     {

@@ -44,7 +44,7 @@ internal sealed class ProjectOperations(EditorSession session)
         foreach (var file in project.Files.Files())
             project.Journal.Seen[file] = Workspace.ChangeJournal.RevisionOf(file)!;
 
-        return OperationResult.Of($"Created {name} with engine {packages.Version} and opened it.", Describe(project));
+        return OperationResult.Of($"Created {name} with engine {packages.Version} and opened it.{Warning(packages)}", Describe(project));
     }
 
     [Operation("project_open", "Open a project", Idempotent = true)]
@@ -107,18 +107,22 @@ internal sealed class ProjectOperations(EditorSession session)
             changes = Combine(changes, AppIcon.Change(project, await File.ReadAllBytesAsync(FileOperations.Existing(project, icon), cancellation), changes));
 
         var engineBefore = EngineUpgrade.VersionOf(project);
+        var warning = string.Empty;
         if (updateEngine == true)
         {
             var packages = session.Packages ?? throw new OperationException("This server has no engine packages to update to. The doctor operation says how to add them.");
             changes = [.. changes, .. EngineUpgrade.Change(project, packages)];
+            warning = Warning(packages);
         }
 
         var changed = await project.Journal.CommitAsync(updateEngine == true ? "update the engine" : "change project settings", changes, cancellation);
         return OperationResult.Of(
             changed.Count == 0 ? "The settings already had those values."
-                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.",
+                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.{warning}",
             new { settings = settings.Read(), engine = EngineUpgrade.VersionOf(project), changed });
     }
+
+    private static string Warning(EnginePackages packages) => packages.Overshadowed() is { } problem ? " Warning: " + problem : string.Empty;
 
     private static string Moved(string? from, string? to) =>
         from == to || from == null || to == null ? string.Empty

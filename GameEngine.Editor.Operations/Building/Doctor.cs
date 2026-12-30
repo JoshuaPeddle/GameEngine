@@ -68,7 +68,9 @@ public static class Doctor
     }
 
     private static DoctorCheck Packages(EditorSession session) => session.Packages is { } packages
-        ? new DoctorCheck("engine-packages", true, $"Engine {packages.Version}, copied into each new project.", "making projects")
+        ? packages.Overshadowed() is { } problem
+            ? new DoctorCheck("engine-packages", false, problem, "making projects")
+            : new DoctorCheck("engine-packages", true, $"Engine {packages.Version}, copied into each new project.", "making projects")
         : new DoctorCheck("engine-packages", false, "The engine's NuGet packages were not found beside this server.", "making projects",
             "Install this program as a tool, or with 'dotnet publish', which both include them, or point --engine-packages at a folder that has them.");
 

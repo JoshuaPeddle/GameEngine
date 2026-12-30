@@ -51,7 +51,7 @@ jobs:
       # The version before is only there to be updated from, and is not kept.
       - name: Pack
         run: |
-          for version in 0.0.1-before "$VERSION"; do
+          for version in 0.1.0-local.before "$VERSION"; do
             dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=$version -p:PackEveryPlatform=true -o try
           done
           mkdir packages && cp try/*."$VERSION".nupkg packages/
@@ -63,7 +63,7 @@ jobs:
       - name: Install it from these packages alone and make a game
         run: |
           read -r id command < <(dotnet msbuild GameEngine.Editor.Mcp -getProperty:PackageId -getProperty:ToolCommandName | jq -r '.Properties | "\(.PackageId) \(.ToolCommandName)"')
-          tools/try-tool.sh try "$id" "$command" 0.0.1-before "$VERSION"
+          tools/try-tool.sh try "$id" "$command" 0.1.0-local.before "$VERSION"
 
       - uses: actions/upload-artifact@v7
         with:
