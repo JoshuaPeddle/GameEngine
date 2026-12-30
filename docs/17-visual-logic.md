@@ -263,7 +263,11 @@ swaps in the files that changed. The rest of the editor knows nothing of either.
 project is opened a second time beside the scene compiler, which takes memory, and changes in other
 projects that the game references show only after the project is opened again.
 
-**Next: Play.** Set `ShowsPlay = true` and ship the worker beside the editor.
+**Play, beside the code.** "Play and trace" runs the scene above the graph and counts its steps, in a
+program of its own as described above. It ends on Stop, on leaving the Code tab, on closing the
+editor, and when a frame never ends. An edit that comes in while the game runs waits until it stops,
+because the counts belong to the code that is running; the panel says so. For the same reason a look
+at another file does not turn the graph while a game runs.
 
 **Later: show a slow-script report on the graph.** A [script report](19-script-reports.md) names what
 made a frame slow as a `Method` and a `Line`. The graph knows the source of every step, so it can
