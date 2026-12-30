@@ -43,7 +43,10 @@ jobs:
       - name: Check files, links and claims
         run: dotnet run site/build.cs -- check
 
+      # Links to files of this repository are checked above, everywhere. These two ask other sites, and
+      # one of those being down is no fault of master, so they only judge pull requests.
       - name: Try every link in the README and llms.txt
+        if: github.event_name == 'pull_request'
         run: dotnet run site/build.cs -- links README.md llms.txt
 
       # The registry tells clients how to start the packed tool. So pack it, install it from its
@@ -62,6 +65,7 @@ jobs:
           dotnet run site/build.cs -- start "$RUNNER_TEMP/tools/$(jq -r .command site/product.json)"
 
       - name: Compare server.json with the registry's schema
+        if: github.event_name == 'pull_request'
         run: |
           dotnet run site/build.cs -- records 0.0.0-trial
           pipx run check-jsonschema --schemafile "$(jq -r '."$schema"' artifacts/packaging/tool/server.json)" artifacts/packaging/tool/server.json
