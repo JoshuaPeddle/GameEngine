@@ -34,7 +34,8 @@ public static class Judge
             var agrees = independent.FirstOrDefault(i => m.Confidence(package, i) < 0.5 && m.Confidence(origin!, i) > 0.5);
             double confidence = agrees is null ? processed : processed * 0.4;
             if (origin!.Alone) found.Add(Make(m, package, origin, Cause.Unclear, Lonely, processed * 0.5, false));
-            else if (confidence > Sure || agrees is null)
+            else if (agrees is not null) found.Add(Make(m, package, origin, Cause.Unclear, $"The package differs from {origin.Layer}, the data it was built from, but {agrees.Layer} agrees with the package.", processed * 0.5, false));
+            else
                 found.Add(Make(m, package, origin!, Cause.Processing, $"The package differs from {origin!.Layer}, the data it was built from." + (capture is not null && m.Confidence(capture, origin) < 0.5 ? " The drawing already corrects this." : ""), confidence, false));
         }
 
@@ -44,7 +45,7 @@ public static class Judge
         var supporting = independent.Where(i => i.Layer != against[0].Layer && m.Confidence(package, i) < 0.5).ToArray();
         var best = against[0];
         // A height or picture layer saw the place itself; a map is somebody's reading of a picture.
-        if (!best.Direct && m.Readings.FirstOrDefault(r => r.Direct && r.Stage != Stage.Package && r.Layer != best.Layer && m.Confidence(package, r) < 0.5 && (m.Quantity == "presence" || r.Sigma < 1.3 * best.Sigma)) is not null) return found;
+        if (Outvoted(m, package, best)) return found;
         double sure = m.Confidence(package, best) * (supporting.Length == 0 ? 1 : 0.5) * (against.Length > 1 ? 1 : 0.95);
         bool dataAlreadyBlamed = processed > Sure && origin is not null && m.Confidence(origin, best) < 0.5;
         if (dataAlreadyBlamed) return found;
@@ -58,10 +59,15 @@ public static class Judge
         return found;
     }
 
+    private static bool Outvoted(Measurement m, Reading package, Reading best) => !best.Direct &&
+        m.Readings.Any(r => r.Direct && r.Stage != Stage.Package && r.Layer != best.Layer && m.Confidence(package, r) < 0.5 && (m.Quantity == "presence" || r.Sigma < 1.3 * best.Sigma));
+
+    public static bool Settled(Measurement m) => m.Of(Stage.Package) is { } package && m.Readings.Any(r => r is { Stage: Stage.Evidence, Independent: true } && m.Confidence(package, r) > Sure && Outvoted(m, package, r));
+
     private static (Cause, string) Blame(Measurement m, Reading package, Reading? origin, Reading best, int against, int supporting)
     {
-        double dataYear = Math.Max(origin?.YearTo ?? double.NaN, package.YearTo), evidenceYear = best.YearTo;
-        if (m.Quantity is "position" or "offset" or "size" or "rotation" && origin is not null && origin.Accuracy < 0.7 * best.Accuracy && m.Confidence(package, origin) < 0.5) return (Cause.Unclear, $"{best.Layer} disagrees, but {origin.Layer} is the more exact measurement and agrees with the game.");
+        double dataYear = new[] { origin?.YearTo ?? double.NaN, package.YearTo }.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Max(), evidenceYear = best.YearTo;
+        if (m.Quantity is "position" or "offset" or "size" or "rotation" && origin is not null && origin.Accuracy < 0.7 * best.Accuracy && m.Confidence(package, origin) < 0.5 && Math.Abs(m.Difference(package, best)) < m.Tolerance + best.Sigma) return (Cause.Unclear, $"{best.Layer} disagrees, but {origin.Layer} is the more exact measurement and agrees with the game.");
         if (supporting > 0) return (Cause.Unclear, $"{best.Layer} disagrees with the package, but other independent evidence supports it.");
         bool mayChange = m.Quantity is "presence" or "size" or "width" or "surface" or "height";
         if (mayChange && double.IsFinite(dataYear) && double.IsFinite(evidenceYear))
@@ -162,7 +168,8 @@ public static class Judge
         foreach (var g in findings.GroupBy(f => (f.Theme, f.Quantity, f.Kind, f.Problem, f.Cause, f.Evidence)))
         {
             var k = g.Key;
-            int measured = totals[(k.Theme, k.Quantity, k.Kind)].Count(m => m.Readings.Any(r => r.Layer == k.Evidence));
+            if (!totals.TryGetValue((k.Theme, k.Quantity, k.Kind), out var all)) continue;
+            int measured = all.Count(m => m.Readings.Any(r => r.Layer == k.Evidence));
             int wrong = g.Select(f => f.Subject).Distinct().Count();
             if (wrong < least || wrong < share * measured && wrong < 50) continue;
             var errors = g.Select(f => f.Error).ToArray();
@@ -222,7 +229,7 @@ public static class Judge
         return result;
     }
 
-    public static List<Score> Scores(IReadOnlyList<Measurement> measurements, IReadOnlyDictionary<string, Layer> layers, Func<Layer, string, double> coverage)
+    public static List<Score> Scores(IReadOnlyList<Measurement> measurements, IReadOnlyDictionary<string, Layer> layers, Func<Layer, string, double> coverage, IReadOnlyDictionary<string, P2>? shifts = null)
     {
         var scores = new List<Score>();
         foreach (var g in measurements.GroupBy(m => (m.Subject.Theme, m.Quantity)).OrderBy(g => g.Key.Theme, StringComparer.Ordinal).ThenBy(g => g.Key.Quantity, StringComparer.Ordinal))
@@ -249,16 +256,20 @@ public static class Judge
                 // Tiles are drawn more often from rare kinds of street, so each counts for as much of the town as it stands for.
                 double Weigh(Measurement m) => m.Weight * (from == Stage.Capture ? m.SampleWeight : 1);
                 double weight = list.Sum(l => Weigh(l.M)), squares = list.Sum(l => Weigh(l.M) * Weigh(l.M)), effective = weight * weight / Math.Max(squares, 1e-12);
-                var differences = list.Select(l => l.M.Difference(l.A, l.B)).ToArray();
+                // Scores show the difference as it is. A constant offset is only left out when single places are judged.
+                var differences = list.Select(l => l.M.Difference(l.A, l.B.Raw)).ToArray();
+                bool moved = list.Any(l => l.B.Removed != default);
                 double within = list.Zip(differences).Where(p => Math.Abs(p.Second) <= p.First.M.Tolerance).Sum(p => Weigh(p.First.M)) / weight;
                 var (low, high) = Statistics.Wilson(within, effective);
                 var (biasLow, biasHigh) = Statistics.MedianInterval(differences);
                 layers.TryGetValue(layer, out var info);
+                var removed = shifts?.GetValueOrDefault(layer) ?? default;
                 scores.Add(new Score
                 {
                     Theme = g.Key.Theme, Quantity = g.Key.Quantity, Compared = from.ToString().ToLowerInvariant(), Against = layer, Independent = independent,
                     Proves = to == Stage.Package ? "drawing" : independent ? "realism" : "processing", Samples = list.Count, EffectiveSamples = Math.Round(effective, 1), Tolerance = list[0].M.Tolerance, Unit = list[0].M.Unit,
-                    Within = Math.Round(within, 3), WithinLow = Math.Round(low, 3), WithinHigh = Math.Round(high, 3), Bias = Math.Round(Statistics.Median(differences), 3), BiasLow = Math.Round(biasLow, 3), BiasHigh = Math.Round(biasHigh, 3),
+                    Within = Math.Round(within, 3), WithinLow = Math.Round(low, 3), WithinHigh = Math.Round(high, 3), RemovedEast = moved ? Math.Round(removed.X, 2) : 0, RemovedNorth = moved ? Math.Round(removed.Y, 2) : 0,
+                    WithinAfterRemoval = moved ? Math.Round(list.Where(l => Math.Abs(l.M.Difference(l.A, l.B)) <= l.M.Tolerance).Sum(l => Weigh(l.M)) / weight, 3) : null, Bias = Math.Round(Statistics.Median(differences), 3), BiasLow = Math.Round(biasLow, 3), BiasHigh = Math.Round(biasHigh, 3),
                     P90 = Math.Round(Statistics.Quantile(differences.Select(Math.Abs), 0.9), 3), MeasuringError = Math.Round(Statistics.Median(list.Select(l => Math.Sqrt(l.A.Sigma * l.A.Sigma + l.B.Sigma * l.B.Sigma))), 3),
                     Coverage = info is null ? 1 : Math.Round(coverage(info, g.Key.Theme), 3), Date = info?.Info.Date ?? ""
                 });

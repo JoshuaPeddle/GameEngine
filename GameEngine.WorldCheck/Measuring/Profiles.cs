@@ -96,7 +96,7 @@ public static class Profiles
 
     private static (Edges Edges, bool Kerbed)? Band(IReadOnlyList<Station> stations, Raster ground)
     {
-        const double Step = 0.5, Half = 17, Rough = 0.015;
+        const double Step = 0.5, Half = 17;
         int n = (int)(2 * Half / Step) + 1;
         double O(int i) => -Half + i * Step;
         var lines = stations.Select(s => Enumerable.Range(0, n).Select(i => ground.Sample(s.Point + s.Direction.Right * O(i))).ToArray()).Where(z => z.All(double.IsFinite)).ToArray();
@@ -104,6 +104,10 @@ public static class Profiles
         foreach (var z in lines) { double level = z[(n / 2 - 6)..(n / 2 + 7)].Average(); for (int i = 0; i < n; i++) z[i] -= level; }
         var profile = Enumerable.Range(0, n).Select(i => Statistics.Median(lines.Select(z => z[i]))).ToArray();
 
+        // How far the middle profile itself can be trusted, from how much the single lines scatter around it.
+        double noise = Statistics.Median(Enumerable.Range(2, n - 4).Select(i => 1.4826 * Statistics.Median(lines.Select(z => Math.Abs(z[i] - profile[i]))))) * 1.2533 / Math.Sqrt(lines.Length);
+        if (noise > 0.018) return null;
+        double rough = Math.Max(0.015, 1.5 * noise), sharp = Math.Max(0.05, 4 * noise);
         double best = double.MaxValue;
         (int L, int R, double[] K, double Peak) at = default;
         for (int l = 2; l < n - 12; l++)
@@ -115,7 +119,7 @@ public static class Profiles
                 {
                     double peak = middle + shift;
                     if (Crowned(profile, l, r, peak, Step, Half) is not { } k || k.C > 0.004 || k.C < -0.06 || Math.Abs(k.B) > 0.06) continue;
-                    double cost = Rough * Rough * (n - (r - l + 1)) + Math.Abs(shift) * 1e-5;
+                    double cost = rough * rough * (n - (r - l + 1)) + Math.Abs(shift) * 1e-5;
                     for (int i = l; i <= r && cost < best; i++) cost += Math.Pow(profile[i] - k.A - k.B * O(i) - k.C * Math.Abs(O(i) - peak), 2);
                     if (cost < best) (best, at) = (cost, (l, r, [k.A, k.B, k.C], peak));
                 }
@@ -123,7 +127,7 @@ public static class Profiles
         if (at.K is null) return null;
         double Beyond(int i) => i < 0 || i >= n ? 0 : profile[i] - at.K[0] - at.K[1] * O(i) - at.K[2] * Math.Abs(O(i) - at.Peak);
         double left = Beyond(at.L - 3), right = Beyond(at.R + 3);
-        if (Math.Abs(left) < 0.05 || Math.Abs(right) < 0.05) return null;
+        if (Math.Abs(left) < sharp || Math.Abs(right) < sharp) return null;
         if (left < 0 || right < 0) return (new Edges(-O(at.L) + Step / 2, O(at.R) + Step / 2, 0.5, lines.Length), false);
         // With kerbs the pavement ends in the gutter, the lowest point near each edge; the lawn behind it often carries on the slope.
         int l0 = at.L, r0 = at.R;

@@ -11,6 +11,7 @@ public sealed class CheckConfig
     public string? Sources { get; init; }
     public string[] References { get; init; } = [];
     public string[]? CaptureCommand { get; init; }
+    public int CaptureTimeoutS { get; init; } = 1800;
     public double[]? Area { get; init; }
     public NamedArea[] NamedAreas { get; init; } = [];
     public int Seed { get; init; } = 1;
@@ -19,12 +20,12 @@ public sealed class CheckConfig
 
     public static CheckConfig Load(string path)
     {
-        var config = JsonSerializer.Deserialize<CheckConfig>(File.ReadAllBytes(path), Json.Options) ?? throw new InvalidDataException($"{path} is empty.");
+        var config = JsonSerializer.Deserialize<CheckConfig>(File.ReadAllBytes(path), Json.Strict) ?? throw new InvalidDataException($"{path} is empty.");
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string At(string p) => Path.GetFullPath(Path.Combine(folder, p));
         return new CheckConfig
         {
-            Name = config.Name, Package = At(config.Package), Sources = config.Sources is { } s ? At(s) : null, References = [.. config.References.Select(At)], CaptureCommand = config.CaptureCommand, Area = config.Area, NamedAreas = config.NamedAreas,
+            Name = config.Name, Package = At(config.Package), Sources = config.Sources is { } s ? At(s) : null, References = [.. config.References.Select(At)], CaptureCommand = config.CaptureCommand, CaptureTimeoutS = config.CaptureTimeoutS, Area = config.Area, NamedAreas = config.NamedAreas,
             Seed = config.Seed, QuickTiles = config.QuickTiles, FullTiles = config.FullTiles
         };
     }
@@ -35,23 +36,32 @@ public sealed class CheckConfig
 
 public static class WorldChecker
 {
+    public static IReadOnlyCollection<string> Themes { get; } =
+        ["roads", "road_surface", "paint", "sidewalks", "parking", "buildings", "trees", "water", "terrain", "surface_height", "canopy", "poles", "signs", "barriers", "airfield", "areas", "places", "image", "intensity", "landcover", "photos"];
+
     public static IReadOnlyList<IWorldCheck> Checks { get; } =
         [new RoadCheck(), new JunctionCheck(), new PaintCheck(), new BuildingCheck(), new TreeCheck(), new WireCheck(), new LotCheck(), new WaterCheck(), new TerrainCheck(), new PointCheck("poles", 10, 4), new PointCheck("signs", 15, 6), new SeamCheck(), new SurfaceCheck(), new StreetCheck()];
 
-    public static void Capture(string[] command, string requests, string output)
+    public static void Capture(string[] command, string requests, string output, TimeSpan? limit = null, bool pass = true)
     {
         Directory.CreateDirectory(output);
         var start = new ProcessStartInfo(command[0]) { WorkingDirectory = Path.GetDirectoryName(command[0]) is { Length: > 0 } d ? d : Environment.CurrentDirectory, RedirectStandardOutput = true };
-        foreach (string a in command[1..].Concat(["--requests", Path.GetFullPath(requests), "--out", Path.GetFullPath(output)])) start.ArgumentList.Add(a);
+        foreach (string a in pass ? command[1..].Concat(["--requests", Path.GetFullPath(requests), "--out", Path.GetFullPath(output)]) : command[1..]) start.ArgumentList.Add(a);
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"{command[0]} did not start.");
-        process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
+        process.OutputDataReceived += (_, _) => { };
+        process.BeginOutputReadLine();
+        var time = limit ?? TimeSpan.FromMinutes(30);
+        if (!process.WaitForExit(time))
+        {
+            process.Kill(true);
+            throw new InvalidOperationException($"The capture command did not finish within {time.TotalSeconds:0} seconds and was stopped.");
+        }
         if (process.ExitCode != 0) throw new InvalidOperationException($"The capture command ended with code {process.ExitCode}.");
     }
 
     public static void LoadTops(CheckContext c, RequestFile requests, string folder)
     {
-        var loaded = requests.Requests.Where(r => r.Kind == "top").AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(r => { var notes = new List<string>(); return (Frame: CaptureFrame.Load(folder, r, notes), Notes: notes); }).ToArray();
+        var loaded = LayerSet.Together(() => requests.Requests.Where(r => r.Kind == "top").AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(r => { var notes = new List<string>(); return (Frame: CaptureFrame.Load(folder, r, notes), Notes: notes); }).ToArray());
         c.Tops = [.. loaded.Select(l => l.Frame).OfType<CaptureFrame>()];
         c.Notes.AddRange(loaded.SelectMany(l => l.Notes));
         c.Views = requests.Requests.Where(r => r.Kind == "view").Select(r => (r.Id, View: LoadView(folder, r, c))).Where(v => v.View is not null).ToDictionary(v => v.Id, v => v.View!);
@@ -75,13 +85,13 @@ public static class WorldChecker
 
     public static Report Run(CheckContext c, string name, Action<IReadOnlyList<Measurement>>? inspect = null)
     {
-        Registration.Estimate(c);
+        LayerSet.Together(() => { Registration.Estimate(c); return true; });
         var measurements = new List<Measurement>();
         var seconds = new Dictionary<string, double>();
         foreach (var check in Checks.Where(k => c.Options.Only.Count == 0 || c.Options.Only.Contains(k.Theme)))
         {
             long start = Stopwatch.GetTimestamp();
-            measurements.AddRange(check.Run(c));
+            measurements.AddRange(LayerSet.Together(() => check.Run(c).ToList()));
             seconds[check.Theme] = Math.Round(Stopwatch.GetElapsedTime(start).TotalSeconds, 1);
         }
         inspect?.Invoke(measurements);

@@ -121,6 +121,8 @@ public sealed class LayerSet
 {
     public string Name { get; init; } = "";
     public string Projection { get; init; } = "";
+    public string Datum { get; init; } = "";
+    public string HeightDatum { get; init; } = "";
     public IReadOnlyList<Layer> Layers { get; init; } = [];
     public IReadOnlyList<Fact> Facts { get; init; } = [];
 
@@ -133,7 +135,14 @@ public sealed class LayerSet
         var file = JsonSerializer.Deserialize<SetFile>(File.ReadAllBytes(path), Json.Options) ?? throw new InvalidDataException($"{path} is empty.");
         if (file.Format != "world-check-layers") throw new InvalidDataException($"{path}: format is \"{file.Format}\", expected \"world-check-layers\".");
         if (file.Version != 1) throw new InvalidDataException($"{path}: version {file.Version} is not supported, only 1 is.");
-        return new LayerSet { Name = file.Name, Projection = file.Projection, Facts = file.Facts, Layers = [.. file.Layers.AsParallel().AsOrdered().Select(i => LoadLayer(folder, i))] };
+        return new LayerSet { Name = file.Name, Projection = file.Projection, Datum = file.Datum, HeightDatum = file.HeightDatum, Facts = file.Facts, Layers = Together(() => file.Layers.AsParallel().AsOrdered().Select(i => LoadLayer(folder, i)).ToArray()) };
+    }
+
+    // Work done side by side wraps its errors; the caller wants the first one itself.
+    internal static T Together<T>(Func<T> work)
+    {
+        try { return work(); }
+        catch (AggregateException e) { throw e.Flatten().InnerExceptions[0]; }
     }
 
     private static Layer LoadLayer(string folder, LayerInfo info)
@@ -144,9 +153,18 @@ public sealed class LayerSet
         return info.Type switch
         {
             "raster" => new Layer(info, raster: Raster.Open(info, file), folder: folder),
-            "polygons" or "lines" or "points" or "photos" => new Layer(info, GeoJson.Read(File.ReadAllBytes(file), info), folder: Path.GetDirectoryName(file)!),
+            "polygons" or "lines" or "points" or "photos" => new Layer(info, Features(file, info), folder: Path.GetDirectoryName(file)!),
             _ => throw new InvalidDataException($"Layer \"{info.Id}\": type \"{info.Type}\" is not one of raster, polygons, lines, points, photos.")
         };
+    }
+
+    private static List<Feature> Features(string file, LayerInfo info)
+    {
+        try { return GeoJson.Read(File.ReadAllBytes(file), info); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+        {
+            throw new InvalidDataException($"Layer \"{info.Id}\": {info.File} is not valid GeoJSON. {e.Message}");
+        }
     }
 
     private sealed class SetFile
@@ -155,6 +173,8 @@ public sealed class LayerSet
         public int Version { get; set; }
         public string Name { get; set; } = "";
         public string Projection { get; set; } = "";
+        public string Datum { get; set; } = "";
+        public string HeightDatum { get; set; } = "";
         public LayerInfo[] Layers { get; set; } = [];
         public Fact[] Facts { get; set; } = [];
     }
@@ -170,6 +190,9 @@ public static class Json
         WriteIndented = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+
+    // Settings that a person types are refused when a name is unknown; a silent typing error would look like a passed test.
+    public static readonly JsonSerializerOptions Strict = new(Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 }
 
 public static class GeoJson

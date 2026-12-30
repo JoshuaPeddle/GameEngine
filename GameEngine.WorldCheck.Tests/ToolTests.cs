@@ -147,7 +147,7 @@ public class ToolTests
         SmallWorld();
         Write("package.json", """{"format":"world-check-layers","version":1,"layers":[{"id":"h","theme":"terrain","type":"raster","file":"h.u16","format":"u16","width":10,"height":10,"spacing":1}]}""");
         File.WriteAllBytes(Path.Combine(_folder, "h.u16"), Encoding.ASCII.GetBytes("short"));
-        Assert.That(() => LayerSet.Load(Path.Combine(_folder, "package.json")), Throws.InnerException.TypeOf<InvalidDataException>().With.InnerException.Message.Contains("needs 200"));
+        Assert.That(() => LayerSet.Load(Path.Combine(_folder, "package.json")), Throws.TypeOf<InvalidDataException>().With.Message.Contains("needs 200"));
     }
 
     [Test]

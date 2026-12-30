@@ -22,6 +22,15 @@ public sealed class CaptureRequest
     public string? Stratum { get; init; }
     public double? Weight { get; init; }
 
+    public (int Width, int Height) Size() => Pixels switch
+    {
+        int n => (n, n),
+        int[] p => (p[0], p[1]),
+        System.Text.Json.JsonElement { ValueKind: JsonValueKind.Array } e => (e[0].GetInt32(), e[1].GetInt32()),
+        System.Text.Json.JsonElement e => (e.GetInt32(), e.GetInt32()),
+        _ => throw new InvalidDataException($"Request {Id}: pixels must be a number or a pair.")
+    };
+
     public static CaptureRequest Top(string id, P2 centre, double size, int pixels, int[]? hide = null) =>
         new() { Id = id, Center = [Math.Round(centre.X, 2), Math.Round(centre.Y, 2)], SizeM = size, Pixels = pixels, Hide = hide };
 
@@ -99,8 +108,8 @@ public sealed class CaptureFrame
             notes.Add($"Capture {request.Id}: {(File.Exists(At(".json")) ? Error(At(".json")) : "nothing was written")}");
             return null;
         }
-        using var bitmap = SKBitmap.Decode(At(".class.png"));
-        if (bitmap is null) { notes.Add($"Capture {request.Id}: the class picture cannot be read."); return null; }
+        using var bitmap = Picture(At(".class.png"), request, notes);
+        if (bitmap is null) return null;
         int w = bitmap.Width, h = bitmap.Height;
         var cls = new byte[w * h];
         if (bitmap.ColorType == SKColorType.Gray8) for (int r = 0; r < h; r++) Marshal.Copy(bitmap.GetPixels() + r * bitmap.RowBytes, cls, r * w, w);
@@ -111,6 +120,20 @@ public sealed class CaptureFrame
             Id = request.Id, Centre = request.Center is { } c0 ? new P2(c0[0], c0[1]) : default, Size = request.SizeM ?? 0, Width = w, Height = h,
             ColourPath = File.Exists(At(".color.png")) ? At(".color.png") : null, Weight = request.Weight ?? 1, Stratum = request.Stratum ?? "", TreesHidden = request.Hide?.Contains(Classes.Tree) == true
         };
+    }
+
+    // The size is checked before anything is unpacked, so a wrong or hostile file costs nothing.
+    private static SKBitmap? Picture(string path, CaptureRequest request, List<string> notes)
+    {
+        using var codec = SKCodec.Create(path);
+        if (codec is null) { notes.Add($"Capture {request.Id}: the class picture cannot be read."); return null; }
+        var (w, h) = request.Size();
+        if (codec.Info.Width != w || codec.Info.Height != h) { notes.Add($"Capture {request.Id}: the class picture is {codec.Info.Width} x {codec.Info.Height}, {w} x {h} was asked for."); return null; }
+        var bitmap = new SKBitmap(codec.Info);
+        if (codec.GetPixels(codec.Info, bitmap.GetPixels()) == SKCodecResult.Success) return bitmap;
+        bitmap.Dispose();
+        notes.Add($"Capture {request.Id}: the class picture is cut short or damaged.");
+        return null;
     }
 
     private static string Error(string path)
@@ -126,9 +149,9 @@ public sealed class CaptureFrame
         else if (File.Exists(path + ".gz"))
         {
             using var zip = new GZipStream(File.OpenRead(path + ".gz"), CompressionMode.Decompress);
-            using var memory = new MemoryStream();
-            zip.CopyTo(memory);
-            bytes = memory.ToArray();
+            var room = new byte[count * Marshal.SizeOf<T>() + 1];
+            int read = zip.ReadAtLeast(room, room.Length, false);
+            bytes = room[..read];
         }
         else return null;
         if (bytes.Length == count * Marshal.SizeOf<T>()) return MemoryMarshal.Cast<byte, T>(bytes).ToArray();

@@ -38,6 +38,7 @@ public static class CheckRun
     {
         string At(string name) => Path.Combine(options.Output, name);
         void Say(string text) => options.Progress?.Invoke(text);
+        if (options.Only.FirstOrDefault(o => WorldChecker.Checks.All(k => k.Theme != o)) is { } unknown) throw new ArgumentException($"\"{unknown}\" is not a check. There are: {string.Join(", ", WorldChecker.Checks.Select(k => k.Theme))}.");
         Directory.CreateDirectory(options.Output);
         var context = config.Open(options.Quick, options.Seed, options.Only);
         string? captures = options.Captures;
@@ -47,7 +48,7 @@ public static class CheckRun
             plan.Save(At("requests.json"));
             captures = At("captures");
             Say($"Asking the game for {plan.Requests.Length} captures");
-            WorldChecker.Capture(command, At("requests.json"), captures);
+            WorldChecker.Capture(command, At("requests.json"), captures, TimeSpan.FromSeconds(config.CaptureTimeoutS));
         }
         if (captures is not null)
         {

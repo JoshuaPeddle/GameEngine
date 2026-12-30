@@ -103,20 +103,18 @@ public sealed class SurfaceCheck : IWorldCheck
     private static IEnumerable<Measurement> Mouths(CheckContext c, CaptureFrame t)
     {
         foreach (var j in c.Net.Junctions.Where(j => t.Bounds.Grow(-14).Contains(j.Point)))
-            foreach (int i in j.Roads.Distinct())
+            foreach (var (arm, line) in c.Net.ArmsOf(j))
             {
-                var arm = c.Net.Roads[i];
-                var line = (arm.Line[0] - j.Point).Length < 1 ? arm.Line : [.. arm.Line.Reverse()];
                 if (Lines.Stations(line, 1).FirstOrDefault(s => s.Along > 9) is not { Along: > 0 } inside) continue;
                 var into = (inside.Point - j.Point).Unit;
-                var through = j.Roads.Where(o => o != i).Select(o => c.Net.Roads[o]).Where(o => o.Driven && RoadNet.Traffic(o.Class) >= RoadNet.Traffic(arm.Class)).ToArray();
+                var through = c.Net.ArmsOf(j).Where(o => o.Line != line && o.Road.Driven && RoadNet.Traffic(o.Road.Class) >= RoadNet.Traffic(arm.Class)).ToArray();
                 if (through.Length < 2 || !arm.Driven) continue;
-                var ways = through.Select(o => ((o.Line[0] - j.Point).Length < 1 ? o.Line : o.Line.Reverse().ToArray()) is var l && Lines.Stations(l, 1).FirstOrDefault(s => s.Along > 9) is { Along: > 0 } s ? (s.Point - j.Point).Unit : default).ToArray();
+                var ways = through.Select(o => Lines.Stations(o.Line, 1).FirstOrDefault(s => s.Along > 9) is { Along: > 0 } s ? (s.Point - j.Point).Unit : default).ToArray();
                 if (!ways.Any(a => ways.Any(b => a.Dot(b) < -0.9))) continue;
                 var major = ways.First(a => ways.Any(b => a.Dot(b) < -0.9));
                 double slant = Math.Abs(into.Cross(major));
                 if (slant < 0.35) continue;
-                double edge = through.Max(o => o.Width) / 2, half = arm.Width / 2 * 0.8 / slant, worst = 0;
+                double edge = through.Max(o => o.Road.Width) / 2, half = arm.Width / 2 * 0.8 / slant, worst = 0;
                 for (double d = edge - 1; d <= edge + 0.8; d += t.Step)
                 {
                     var middle = j.Point + into * (d / slant);

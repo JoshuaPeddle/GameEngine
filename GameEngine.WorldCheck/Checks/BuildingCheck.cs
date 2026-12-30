@@ -56,7 +56,7 @@ public sealed class BuildingCheck : IWorldCheck
         var presence = New("presence", 0.5, "").Add(c.FromPackage("buildings", 1));
         var position = New("position", 1.5).Add(c.FromPackage("buildings", 0));
         var rotation = New("rotation", 10, "degrees", side * Math.PI / 360, 90).Add(c.FromPackage("buildings", 0));
-        var size = New("size", Math.Max(12, 0.25 * shape.Area), "m2", 1 / side).Add(c.FromPackage("buildings", shape.Area));
+        var size = New("size", Math.Max(10, 0.16 * shape.Area), "m2", 1 / side).Add(c.FromPackage("buildings", shape.Area));
         var tall = New("height", Math.Max(0.9, 0.15 * height)).Add(c.FromPackage("buildings", height));
         var rise = New("roof_rise", 0.45, visible: 1.5).Add(c.FromPackage("buildings", model.Roof == "flat" ? 0 : height - model.Eave));
         var roof = New("roof", 0.5, "", 0.25).Add(c.FromPackage("buildings", 0, 0.05, text: Word(model.Roof)));
@@ -82,11 +82,13 @@ public sealed class BuildingCheck : IWorldCheck
             // Where two outlines disagree, the height picture says which one sits on the building.
             var judge = surfaces.FirstOrDefault(s => s.Covers(f.Centre));
             double doubt = judge is not null && !c.IsSource(layer) && Support(judge, shape) > Support(judge, twin.Transform(p => p - shift)) + 0.02 ? 3 : 1;
-            double sigma = Math.Sqrt(Math.Pow(layer.Accuracy, 2) + fit.Residual * fit.Residual) * doubt;
-            position.Add(Tag(c.Read(layer, "position", fit.Shift.X - shift.X, sigma, fit.Shift.Y - shift.Y, feature: twins[0]), layer));
+            // A copy can be compared exactly with what it was copied from, however inexact both are against the real place.
+            bool copied = c.IsSource(layer) && layer.Built("position");
+            double exact = copied ? 0.2 : layer.Accuracy, sigma = Math.Sqrt(exact * exact + fit.Residual * fit.Residual) * doubt;
+            position.Add(Tag(c.Read(layer, "position", fit.Shift.X - shift.X, sigma, fit.Shift.Y - shift.Y, feature: twins[0]) with { Removed = shift }, layer));
             var (a, b) = (shape.MinimumRect(), twin.MinimumRect());
             if (a.Length > 1.15 * a.Width && b.Length > 1.15 * b.Width || shape.Rings[0].Length == 4) rotation.Add(Tag(c.Read(layer, "rotation", fit.Rotation, Math.Max(1.5, Math.Atan2(sigma, side) * 60), feature: twins[0]), layer));
-            size.Add(Tag(c.Read(layer, "size", twin.Area, 4 * side * Math.Min(layer.Accuracy, 1) * 0.35 * doubt * doubt, feature: twins[0]), layer));
+            size.Add(Tag(c.Read(layer, "size", twin.Area, 4 * side * Math.Min(exact, 1) * 0.35 * doubt * doubt, feature: twins[0]), layer));
             if (double.IsFinite(twins[0].Number("height")) && !twins[0].Estimated("height")) tall.Add(Tag(c.Read(layer, "height", twins[0].Number("height"), layer.Info.HeightAccuracyM, feature: twins[0]), layer));
         }
 
@@ -95,18 +97,22 @@ public sealed class BuildingCheck : IWorldCheck
             if (!layer.Covers(f.Centre)) continue;
             double floor = Floor(c, shape, model.Base);
             double Above(P2 p) => layer.Raster!.Sample(p) - floor;
-            var inner = Inside(shape, 0.8).Select(Above).Where(double.IsFinite).ToArray();
+            var inner = Inside(shape, 0.8).Select(p => Above(p + c.RasterShift.GetValueOrDefault(layer.Id))).Where(double.IsFinite).ToArray();
             if (inner.Length < 4) continue;
             double middle = Statistics.Median(inner);
             presence.Add(c.Read(layer, "presence", middle > 1.5 ? 1 : 0, Math.Abs(middle - 1.5) < 0.4 ? 0.6 : 0.2));
             if (middle < 1.5) continue;
-            if (shape.Area > 25 && Alignment.Slide(shape, Above, middle) is { } slide) position.Add(c.Read(layer, "position", slide.Shift.X, Math.Sqrt(slide.Sigma * slide.Sigma + layer.Accuracy * layer.Accuracy), slide.Shift.Y));
+            var slid = shape.Area > 25 ? Alignment.Slide(shape, Above, middle) : null;
+            // From here on the building is looked at where the picture has it, or a small sideways error would read as a wrong roof.
+            var aside = slid?.Shift ?? c.RasterShift.GetValueOrDefault(layer.Id);
+            double There(P2 p) => Above(p + aside);
+            if (slid is { } slide) position.Add(c.Read(layer, "position", slide.Shift.X, Math.Sqrt(slide.Sigma * slide.Sigma + layer.Accuracy * layer.Accuracy), slide.Shift.Y));
             if (shape.Area >= 250 && form.Readings.Count == 0)
             {
-                AddForm(c.FromPackage("buildings", 0), model.RoofAt, layer.Raster!.Sample);
+                AddForm(c.FromPackage("buildings", 0), model.RoofAt, p => layer.Raster!.Sample(p + aside));
                 form.Add(c.Read(layer, "roof", 0, 0.1));
             }
-            AddRoof(Roofs.Fit(shape, Above, layer.Raster!.Spacing), 0, (q, x, s, text) => c.Read(layer, q, x, Math.Max(s, 0.1), text: text));
+            AddRoof(Roofs.Fit(shape, There, layer.Raster!.Spacing), 0, (q, x, s, text) => c.Read(layer, q, x, Math.Max(s, 0.1), text: text));
         }
 
         foreach (var frame in c.Tops.Where(t => t.Bounds.Contains(new P2(shape.Bounds.X0, shape.Bounds.Y0)) && t.Bounds.Contains(new P2(shape.Bounds.X1, shape.Bounds.Y1))).OrderByDescending(t => t.TreesHidden).Take(1))
@@ -134,7 +140,7 @@ public sealed class BuildingCheck : IWorldCheck
 
         void Capture(CaptureFrame frame)
         {
-            foreach (var m in new[] { presence, position, size, tall, rise, roof, ridge, form }) m.SampleWeight = frame.Weight;
+            foreach (var m in new[] { presence, position, rotation, size, tall, rise, roof, ridge, form }) m.SampleWeight = frame.Weight;
             uint id = Classes.ObjectId(Classes.Building, f.Index);
             var box = shape.Bounds.Grow(8);
             var drawn = Mask.Over(box, Math.Max(frame.Step, 0.2));
@@ -147,10 +153,16 @@ public sealed class BuildingCheck : IWorldCheck
             double overhang = Math.Min(shape.SampleEdge(0.5).Count * 0.5 * 0.6, Math.Max(0, area - shape.Area));
             size.Add(new Reading(Stage.Capture, "capture", area - overhang, side * frame.Step + 1));
             double Inside01(P2 p) => frame.Pixel(p) is >= 0 and var k && (frame.HasObjects ? frame.ObjectAt(k) == id : frame.Class[k] == Classes.Building) ? 1 : 0;
-            if (Alignment.Slide(shape, Inside01, 1) is { } slide) position.Add(new Reading(Stage.Capture, "capture", slide.Shift.X, 0.2, slide.Shift.Y));
-            if (frame.HasHeights && form.Readings.Count > 0 && surfaces.FirstOrDefault(l => l.Covers(f.Centre)) is { } seen) AddForm(new Reading(Stage.Capture, "capture", 0, 0), frame.HeightAt, seen.Raster!.Sample);
+            P2 aside = default;
+            if (Alignment.Slide(shape, Inside01, 1) is { } slide)
+            {
+                position.Add(new Reading(Stage.Capture, "capture", slide.Shift.X, 0.2, slide.Shift.Y));
+                if (slide.Shift.Length > 0.3) aside = slide.Shift;
+            }
+            if (Turned(drawn, shape) is { } turn) rotation.Add(new Reading(Stage.Capture, "capture", turn, 1.5));
+            if (frame.HasHeights && form.Readings.Count > 0 && surfaces.FirstOrDefault(l => l.Covers(f.Centre)) is { } seen) AddForm(new Reading(Stage.Capture, "capture", 0, 0), p => frame.HeightAt(p + aside), p => seen.Raster!.Sample(p + c.RasterShift.GetValueOrDefault(seen.Id)));
             if (frame.HasHeights)
-                AddRoof(Roofs.Fit(shape, p => Inside01(p) > 0 ? frame.HeightAt(p) : double.NaN, frame.Step), model.Base, (_, x, s, text) => new Reading(Stage.Capture, "capture", x, s, 0, text));
+                AddRoof(Roofs.Fit(shape, p => Inside01(p + aside) > 0 ? frame.HeightAt(p + aside) : double.NaN, frame.Step), model.Base, (_, x, s, text) => new Reading(Stage.Capture, "capture", x, s, 0, text));
         }
     }
 
@@ -161,6 +173,17 @@ public sealed class BuildingCheck : IWorldCheck
         double Share(IEnumerable<P2> points) => points.Select(p => Math.Clamp((surface.Raster!.Sample(p) - low) / Math.Max(1, high - low), 0, 1)).DefaultIfEmpty(0).Average();
         var edge = shape.SampleEdge(1);
         return Share(Inside(shape, 0.2)) + Share(edge.Select(p => p - (p - shape.Centroid).Unit * 0.7)) - 2 * Share(edge.Select(p => p + (p - shape.Centroid).Unit * 1));
+    }
+
+    // How far the drawn outline is turned against the stored one, from the smallest box around each.
+    private static double? Turned(Mask drawn, Polygon shape)
+    {
+        var cells = Enumerable.Range(0, drawn.Cells.Length).Where(i => drawn.Cells[i]).Select(i => drawn.At(i % drawn.Width, i / drawn.Width)).ToArray();
+        if (cells.Length < 60) return null;
+        var (seen, stored) = (new Polygon([cells]).MinimumRect(), shape.MinimumRect());
+        if (seen.Length * seen.Width > 1.35 * cells.Length * drawn.Step * drawn.Step || stored.Length * stored.Width > 1.25 * shape.Area) return null;
+        double turn = seen.Axis.Bearing - stored.Axis.Bearing;
+        return turn - 90 * Math.Round(turn / 90);
     }
 
     private static string Word(string roof) => roof switch { "flat" => "flat", "shed" => "one slope", _ => "ridged" };

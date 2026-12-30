@@ -11,6 +11,7 @@ public readonly record struct P2(double X, double Y)
     public P2 Unit => Length is > 1e-12 and var l ? new P2(X / l, Y / l) : new P2(1, 0);
     public P2 Right => new(Y, -X);
     public double Bearing => (Math.Atan2(X, Y) * 180 / Math.PI + 360) % 360;
+    public override string ToString() => FormattableString.Invariant($"({X}, {Y})");
     public static P2 FromBearing(double degrees) => new(Math.Sin(degrees * Math.PI / 180), Math.Cos(degrees * Math.PI / 180));
 }
 

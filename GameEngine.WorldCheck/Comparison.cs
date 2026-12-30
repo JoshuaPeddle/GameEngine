@@ -84,7 +84,7 @@ public sealed class Thresholds
     public Limit[] Limits { get; init; } = [];
     public int? NewFindingsAtMost { get; init; }
 
-    public static Thresholds Load(string path) => JsonSerializer.Deserialize<Thresholds>(File.ReadAllBytes(path), Json.Options) ?? new();
+    public static Thresholds Load(string path) => JsonSerializer.Deserialize<Thresholds>(File.ReadAllBytes(path), Json.Strict) is { } t && (t.Limits.Length > 0 || t.NewFindingsAtMost is not null) ? t : throw new InvalidDataException($"{path} sets no limits.");
 
     // A limit fails only when the whole uncertainty range is below it, and a limit without enough samples fails too: unknown is not good.
     public List<string> Failures(Report report, Comparison? comparison)

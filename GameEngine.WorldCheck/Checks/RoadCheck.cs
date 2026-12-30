@@ -81,11 +81,12 @@ public sealed class RoadCheck : IWorldCheck
             if (matched < 0.5) continue;
             var laterals = hits.Select(h => (h.Hit!.Value.Point - shift - h.S.Point).Dot(h.S.Direction.Right)).ToArray();
             double sigma = c.IsSource(layer) ? 0.3 : layer.Accuracy;
-            offset.Add(c.Read(layer, "position", Statistics.Median(laterals), Math.Sqrt(sigma * sigma + Math.Pow(Statistics.MedianError(laterals, 0.1), 2))));
+            var across = stations[stations.Count / 2].Direction.Right;
+            offset.Add(c.Read(layer, "position", Statistics.Median(laterals), Math.Sqrt(sigma * sigma + Math.Pow(Statistics.MedianError(laterals, 0.1), 2))) with { Removed = new P2(shift.Dot(across), 0) });
             var other = hits.GroupBy(h => h.Hit!.Value.Road).MaxBy(g => g.Count())!.Key;
             if (other.Feature.Text("surface") is { Length: > 0 } text) surface.Add(c.Read(layer, "surface", 0, 0.1, text: text));
             if (double.IsFinite(other.Feature.Number("lanes"))) lanes.Add(c.Read(layer, "lanes", other.Feature.Number("lanes"), 0.2));
-            if (double.IsFinite(other.Width) && !other.Feature.Estimated("width")) width.Add(c.Read(layer, "width", other.Width, 0.5));
+            if (double.IsFinite(other.Width) && !other.Feature.Estimated("width")) width.Add(c.Read(layer, "width", other.Width, layer.Built("width") ? 0.05 : 0.5));
         }
 
         foreach (var layer in c.Others("road_surface").Concat(c.Others("landcover").Where(l => l.Raster?.Spacing <= 1)))
@@ -115,7 +116,8 @@ public sealed class RoadCheck : IWorldCheck
             offset.Add(new Reading(Stage.Capture, "capture", d.Edges.Offset, d.Edges.Sigma));
             var height = New("height", 0.15).Add(c.FromPackage("roads", 0, 0.03)).Add(new Reading(Stage.Capture, "capture", d.Lift, 0.03));
             height.SampleWeight = d.Weight;
-            Keep(height);
+            // The deck of a bridge is not on the ground, and neither is a road that is seen under one.
+            if (!road.Bridge && !open.Any(s => c.Net.Nearest(s.Point, 20, r => r.Bridge) is not null)) Keep(height);
         }
         else if (open.Count >= 4 && Frames(c, open) is { Count: >= 4 } seen && seen.Count(s => s.Frame.ClassAt(s.At.Point) is Classes.Road or Classes.Paint) < seen.Count * 0.3)
             presence.Add(new Reading(Stage.Capture, "capture", 0, 0.1));

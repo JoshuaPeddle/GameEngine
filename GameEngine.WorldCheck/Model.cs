@@ -4,7 +4,11 @@ public enum Stage { Source, Package, Capture, Evidence }
 
 public enum Cause { Processing, Drawing, Data, Change, Unclear }
 
-public sealed record Reading(Stage Stage, string Layer, double X, double Sigma, double Y = 0, string? Text = null, bool Independent = false, double YearFrom = double.NaN, double YearTo = double.NaN, double Accuracy = 0, bool Direct = false, bool Alone = false);
+public sealed record Reading(Stage Stage, string Layer, double X, double Sigma, double Y = 0, string? Text = null, bool Independent = false, double YearFrom = double.NaN, double YearTo = double.NaN, double Accuracy = 0, bool Direct = false, bool Alone = false, P2 Removed = default)
+{
+    // The value before a constant offset of the whole map was taken out.
+    public Reading Raw => Removed == default ? this : this with { X = X + Removed.X, Y = Y + Removed.Y, Removed = default };
+}
 
 public sealed class Subject
 {
@@ -128,6 +132,9 @@ public sealed class Score
     public double Within { get; init; }
     public double WithinLow { get; init; }
     public double WithinHigh { get; init; }
+    public double RemovedEast { get; init; }
+    public double RemovedNorth { get; init; }
+    public double? WithinAfterRemoval { get; init; }
     public double Bias { get; init; }
     public double BiasLow { get; init; }
     public double BiasHigh { get; init; }

@@ -22,8 +22,15 @@ string Positional(int i) => args.Length > i && !args[i].StartsWith("--", StringC
 int? Whole(string name) => Option(name) is { } v ? int.Parse(v) : null;
 void Print(object o) => Console.WriteLine(JsonSerializer.Serialize(o, Report.JsonOptions));
 
+var flags = new Dictionary<string, string[]>
+{
+    ["run"] = ["out", "quick", "captures", "no-capture", "only", "seed", "top", "before", "answers", "table", "keep-captures"], ["plan"] = ["out", "quick", "seed"], ["compare"] = ["out"], ["test"] = ["limits", "before"], ["prove"] = ["out", "seed", "towns"]
+};
+
 try
 {
+    if (args.Length > 0 && flags.TryGetValue(args[0], out var known) && args.Skip(1).FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !known.Contains(a[2..])) is { } wrong)
+        throw new ArgumentException($"{wrong} is not a flag of \"{args[0]}\". There are: {string.Join(", ", known.Select(k => "--" + k))}.");
     switch (args.FirstOrDefault())
     {
         case "run":

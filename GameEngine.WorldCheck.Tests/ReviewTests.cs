@@ -27,7 +27,7 @@ public class ReviewTests
     }
 
     private static Score Score(CheckContext c, List<Measurement> m, string theme, string quantity, string against) =>
-        Judge.Scores(m, c.Sources.Layers.Concat(c.References).ToDictionary(l => l.Id), (_, _) => 1).Single(s => s.Theme == theme && s.Quantity == quantity && s.Against == against && s.Compared == "package");
+        Judge.Scores(m, c.Sources.Layers.Concat(c.References).ToDictionary(l => l.Id), (_, _) => 1, c.Registration).Single(s => s.Theme == theme && s.Quantity == quantity && s.Against == against && s.Compared == "package");
 
     [Test]
     public void AShiftAgainstItsOwnSourceIsAProcessingErrorAndNeverTakenOut()

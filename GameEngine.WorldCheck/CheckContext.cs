@@ -6,6 +6,7 @@ public sealed record Road(int Index, P2[] Line, string Class, string Name, doubl
     public bool Driven => Class is not ("track" or "path" or "footway" or "cycleway" or "steps");
 }
 
+// A road that passes through counts twice, once for each arm.
 public sealed record Junction(P2 Point, int[] Roads);
 
 public sealed class RoadNet
@@ -25,11 +26,62 @@ public sealed class RoadNet
                 var key = ((long)Math.Round(p.X * 4), (long)Math.Round(p.Y * 4));
                 (ends.TryGetValue(key, out var e) ? e : ends[key] = (p, [])).Roads.Add(i);
             }
+        AddCrossings(ends);
         Junctions = [.. ends.Values.Where(e => e.Roads.Count >= 3).OrderBy(e => e.At.X).ThenBy(e => e.At.Y).Select(e => new Junction(e.At, [.. e.Roads]))];
     }
 
     public Road[] Roads { get; }
     public Junction[] Junctions { get; }
+
+    // Maps do not always split a road where another one meets or crosses it.
+    private void AddCrossings(Dictionary<(long, long), (P2 At, List<int> Roads)> ends)
+    {
+        (P2 At, List<int> Roads) Spot(P2 p)
+        {
+            var (x, y) = ((long)Math.Round(p.X * 4), (long)Math.Round(p.Y * 4));
+            for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) if (ends.TryGetValue((x + dx, y + dy), out var near)) return near;
+            return ends[(x, y)] = (p, []);
+        }
+        bool Tip(int road, P2 p) => (Roads[road].Line[0] - p).Length < 0.6 || (Roads[road].Line[^1] - p).Length < 0.6;
+        var done = new HashSet<(int, long, long)>();
+        void Pass(P2 at, int road) { var s = Spot(at); if (done.Add((road, (long)Math.Round(s.At.X * 2), (long)Math.Round(s.At.Y * 2)))) { s.Roads.Add(road); s.Roads.Add(road); } }
+        foreach (var e in ends.Values.ToArray())
+            foreach (int i in _index.Query(Box.Around(e.At, 0.6)))
+                if (!Tip(_segments[i].Road, e.At) && !Roads[_segments[i].Road].Bridge && !e.Roads.Any(r => Roads[r].Bridge) && (Lines.Nearest(e.At, _segments[i].A, _segments[i].B) - e.At).Length < 0.6) Pass(e.At, _segments[i].Road);
+        for (int i = 0; i < _segments.Length; i++)
+        {
+            var s = _segments[i];
+            foreach (int k in _index.Query(Box.Of([s.A, s.B])))
+            {
+                var o = _segments[k];
+                if (k <= i || o.Road == s.Road || Roads[s.Road].Bridge || Roads[o.Road].Bridge) continue;
+                P2 u = s.B - s.A, v = o.B - o.A;
+                double d = u.Cross(v);
+                if (Math.Abs(d) < 1e-9) continue;
+                double a = (o.A - s.A).Cross(v) / d, b = (o.A - s.A).Cross(u) / d;
+                if (a is < 0 or > 1 || b is < 0 or > 1 || s.A + u * a is var at && (Tip(s.Road, at) || Tip(o.Road, at))) continue;
+                Pass(at, s.Road);
+                Pass(at, o.Road);
+            }
+        }
+    }
+
+    // The roads leaving a junction, each drawn away from it.
+    public IReadOnlyList<(Road Road, P2[] Line)> ArmsOf(Junction j)
+    {
+        var arms = new List<(Road, P2[])>();
+        foreach (int i in j.Roads.Distinct())
+        {
+            var line = Roads[i].Line;
+            if ((line[0] - j.Point).Length < 0.6) arms.Add((Roads[i], line));
+            if ((line[^1] - j.Point).Length < 0.6) arms.Add((Roads[i], [.. line.Reverse()]));
+            if (arms.Any(a => a.Item1 == Roads[i])) continue;
+            int at = Enumerable.Range(1, line.Length - 1).MinBy(k => (Lines.Nearest(j.Point, line[k - 1], line[k]) - j.Point).Length);
+            arms.Add((Roads[i], [j.Point, .. line[at..].SkipWhile(p => (p - j.Point).Length < 0.1)]));
+            arms.Add((Roads[i], [j.Point, .. line[..at].Reverse().SkipWhile(p => (p - j.Point).Length < 0.1)]));
+        }
+        return arms;
+    }
 
     public readonly record struct Hit(Road Road, P2 Point, P2 Direction, double Distance);
 
@@ -84,9 +136,11 @@ public sealed class CheckContext
     public CheckContext(LayerSet package, LayerSet? sources, IEnumerable<LayerSet> references, CheckOptions options)
     {
         (Package, Sources, Options) = (package, sources ?? new LayerSet(), options);
-        references = [.. references];
+        LayerSet[] referenceSets = [.. references];
+        references = referenceSets;
         References = [.. references.SelectMany(r => r.Layers)];
         _sources = [.. Sources.Layers];
+        CompareFrames([package, Sources, .. referenceSets]);
         Facts = [.. references.SelectMany(r => r.Facts)];
         Net = new RoadNet(package.First("roads"));
         _buildingFeatures = [.. package.First("buildings")?.Features ?? []];
@@ -96,6 +150,23 @@ public sealed class CheckContext
         _areaIndex = new SpatialIndex(_areas.Select(a => a.Bounds), 200);
         Area = options.Area ?? Net.Roads.Aggregate(Box.Empty, (b, r) => r.Line.Aggregate(b, (c, p) => c.Include(p))).Grow(50);
         Terrain = package.Of("terrain").Where(t => t.Raster is not null).OrderBy(t => t.Raster!.Spacing).ToArray();
+    }
+
+    // Coordinates in another projection are plain nonsense here. Another datum is only a metre or two, so it is said and not refused.
+    private void CompareFrames(LayerSet[] sets)
+    {
+        static string Plain(string p) => string.Join(' ', p.Replace("+no_defs", "").Replace("+type=crs", "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal));
+        var stated = sets.Where(s => s.Projection.Length > 0).ToArray();
+        if (stated.FirstOrDefault(s => Plain(s.Projection) != Plain(stated[0].Projection)) is { } other)
+            throw new InvalidDataException($"\"{other.Name}\" uses another projection than \"{stated[0].Name}\": {other.Projection} against {stated[0].Projection}.");
+        foreach (var (what, get) in new (string, Func<LayerSet, string>)[] { ("datum", s => s.Datum), ("height datum", s => s.HeightDatum) })
+        {
+            var named = sets.Where(s => get(s).Length > 0).ToArray();
+            foreach (var s in named.Where(s => !get(s).Equals(get(named[0]), StringComparison.OrdinalIgnoreCase)))
+                Notes.Add($"\"{s.Name}\" states the {what} {get(s)}, \"{named[0].Name}\" states {get(named[0])}. Nothing is converted here, so constant differences between them are to be expected.");
+        }
+        var known = WorldChecker.Themes;
+        foreach (var l in sets.SelectMany(s => s.Layers).Where(l => !known.Contains(l.Theme)).DistinctBy(l => l.Id)) Notes.Add($"Layer \"{l.Id}\" has the theme \"{l.Theme}\", which no check uses. Known themes: {string.Join(", ", known)}.");
     }
 
     public LayerSet Package { get; }
@@ -110,6 +181,8 @@ public sealed class CheckContext
     public IReadOnlyDictionary<string, ViewFrame> Views { get; set; } = new Dictionary<string, ViewFrame>();
     public IReadOnlyDictionary<string, string> ViewPictures { get; set; } = new Dictionary<string, string>();
     public Dictionary<string, P2> Registration { get; } = [];
+    public Dictionary<string, P2> RasterShift { get; } = [];
+    public List<(string Layer, string Family, P2 Shift, int Samples)> WholeShifts { get; } = [];
     public List<string> Notes { get; } = [];
     public string Build { get; set; } = "";
 

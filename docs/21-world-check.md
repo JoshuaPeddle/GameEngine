@@ -50,7 +50,7 @@ call or a missing file.
   "area": [-3000, -3000, 3000, 3000],
   "named_areas": [{ "name": "Model street", "box": [100, 200, 500, 600] }],
   "capture_command": ["/path/to/game", "capture"],
-  "seed": 1, "quick_tiles": 40, "full_tiles": 240
+  "capture_timeout_s": 1800, "seed": 1, "quick_tiles": 40, "full_tiles": 240
 }
 ```
 
@@ -64,6 +64,12 @@ Named areas are captured whole in every run and get their own section, so progre
 
 A run writes `report.html`, `report.json`, `heat.png`, `pictures/`, `questions.json` and, with `--table`, every single measurement in
 `measurements.csv`. Captures are deleted afterwards unless `--keep-captures` is given.
+
+## What a project file may do
+
+`capture_command` is executed as it stands, with your rights, and paths in `check.json` and in layer files may lead outside their folder. Run only
+project files you trust, as you would a makefile. The command is stopped after `capture_timeout_s` seconds (1800 unless set). Pictures of another size
+than asked for, or cut short, are left out with a note. Unknown flags, settings and checks end the call with code 2; a theme no check uses is noted in the report.
 
 ## Layer sets
 
@@ -108,18 +114,23 @@ Without a capture command the checker still compares package, sources and eviden
 | seams | things lined up along the map grid, steps in rasters; needs no evidence |
 | views | skyline against photos, after estimating and removing the photo's own pose error |
 
-Constant offsets between maps are measured first and removed when they are within the map's stated accuracy. If one move would
+Constant offsets between maps are measured first. Single places are judged without them when they are within twice the map's stated accuracy, but
+the scores still contain them, and a map the game took its positions from is never moved. When two maps of different origin show the same offset,
+the report says that the whole game lies elsewhere: either its map is shifted, or the data uses another datum. Nothing converts datums here.
+State `datum` and `height_datum` in every set, and convert first: in Canada, for example, positions from GPS and web maps (ITRF, WGS84) and
+from survey data (NAD83(CSRS)) differ by one to two metres. Sets in different projections are refused. If one move would
 bring many places right, the report says so once. If the same mistake occurs often, it is one pattern with a count.
 A map that misses many buildings which height data shows standing is not used as proof of absence.
 
 ## How far to trust it
 
-`worldcheck prove` answers this for invented towns, per kind of error: how many planted errors were found, with the right cause, how far the measured
+`worldcheck prove` answers this for invented towns (drawn with this library's own renderer, so it cannot show mistakes that renderer and checker share; the tests
+add a capture painted by other means, hand-computed camera numbers, and an outside reviewer's own errors), per kind of error: how many planted errors were found, with the right cause, how far the measured
 size was off, and how often an untouched place raised an alarm. `GameEngine.WorldCheck.Tests` keeps those numbers from slipping. Real places are messier than
 invented ones, so treat the result as a best case, and look at the pictures before acting on a single place.
 
 Roads mapped far from the real one are looked for up to about 20 m to both sides. A shift of more than 6 m counts as certain only if a stretch nearby
-shows the same one; alone it is reported as unclear, because on real ground about half of the lone ones were yards or paths.
+shows the same one; alone it is reported as unclear. That rule rests on one real town, where 4 of 8 such shifts were yards or paths and all four of these stood alone.
 
 It cannot judge colours, materials, textures, signs' wording, or anything the evidence does not show. Confidence is the chance that the error is
 larger than the tolerance, given the stated accuracy of the evidence; if that accuracy is wrong, so is the confidence.

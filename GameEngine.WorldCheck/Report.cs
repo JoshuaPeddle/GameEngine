@@ -52,10 +52,10 @@ public sealed class Report
 
     public static Report From(CheckContext c, string name, List<Measurement> measurements, Dictionary<string, double> seconds)
     {
-        var findings = Judge.Rank(measurements.SelectMany(Judge.Findings));
+        var findings = Judge.Rank(measurements.SelectMany(Judge.Findings).Concat(Checks.Registration.WholeMap(c) is { } whole ? [whole] : []));
         var patterns = Judge.Patterns(measurements, findings);
         var layers = c.Sources.Layers.Concat(c.References).GroupBy(l => l.Id).ToDictionary(g => g.Key, g => g.First());
-        var scores = Judge.Scores(measurements, layers, (l, _) => c.Coverage(l));
+        var scores = Judge.Scores(measurements, layers, (l, _) => c.Coverage(l), c.Registration);
         AreaResult In(NamedArea area)
         {
             var here = findings.Where(f => area.Bounds.Contains(new P2(f.X, f.Y))).ToList();
@@ -63,18 +63,24 @@ public sealed class Report
             return new AreaResult
             {
                 Name = area.Name, Box = area.Box, Findings = here.Count, Notice = Math.Round(here.Sum(f => f.Notice), 1), Totals = Count(here), Worst = [.. here.Take(8).Select(f => FormattableString.Invariant($"{f.Cause}: {f.What} ({f.Street}, {f.X:0}, {f.Y:0})"))],
-                Scores = [.. Judge.Scores([.. measurements.Where(m => area.Bounds.Contains(m.Subject.Position))], layers, (l, _) => c.Coverage(l))]
+                Scores = [.. Judge.Scores([.. measurements.Where(m => area.Bounds.Contains(m.Subject.Position))], layers, (l, _) => c.Coverage(l), c.Registration)]
             };
         }
         return new Report
         {
             NamedAreas = [.. c.Options.NamedAreas.Select(In)],
             Name = name, Build = c.Build, Seed = c.Options.Seed, Mode = c.Options.Quick ? "quick" : "full", Area = [Math.Round(c.Area.X0), Math.Round(c.Area.Y0), Math.Round(c.Area.X1), Math.Round(c.Area.Y1)], Captures = c.Tops.Count, Tiles = [.. c.Tops.Select(t => new[] { t.Centre.X, t.Centre.Y, t.Size }).DistinctBy(t => (t[0], t[1]))],
-            Measurements = measurements.Count, Checked = [.. scores.Select(s => $"{s.Theme} {s.Quantity}").Distinct()], NotChecked = Gaps(c, scores), Notes = [.. c.Notes], Facts = [.. PackageTotals(c).Concat(c.Facts.Select(f => $"Published: {f.Theme}, {f.What}: {f.Value} {f.Unit} ({f.Source})"))],
+            Measurements = measurements.Count, Checked = [.. scores.Select(s => $"{s.Theme} {s.Quantity}").Distinct()], NotChecked = Gaps(c, scores), Notes = [.. c.Notes, .. Settled(measurements)], Facts = [.. PackageTotals(c).Concat(c.Facts.Select(f => $"Published: {f.Theme}, {f.What}: {f.Value} {f.Unit} ({f.Source})"))],
             Layers = [.. layers.Values.Select(l => new LayerUse { Id = l.Id, Theme = l.Theme, Role = c.IsSource(l) ? "source" : "evidence", Date = l.Info.Date ?? "unknown", AccuracyM = l.Accuracy, Coverage = Math.Round(c.Coverage(l), 3), Licence = l.Info.Licence, Note = l.Info.Note, UsedToBuild = l.Info.UsedToBuild.ValueKind == JsonValueKind.Undefined ? "not stated" : l.Info.UsedToBuild.ToString() })],
             Scores = [.. scores], Totals = Count(findings),
             Shifts = [.. Judge.Shifts(measurements)], Patterns = [.. patterns], FindingCount = findings.Count, Findings = [.. findings], Seconds = seconds
         };
+    }
+
+    private static IEnumerable<string> Settled(List<Measurement> measurements)
+    {
+        foreach (var g in measurements.Where(Judge.Settled).GroupBy(m => (m.Subject.Theme, m.Quantity)).OrderByDescending(g => g.Count()))
+            yield return $"{g.Key.Theme} {g.Key.Quantity}: at {g.Count()} places a map disagrees with the game but a direct measurement sides with the game. They are not listed as errors; the scores against that map still count them.";
     }
 
     // Published totals rarely cover exactly the checked area, so they stand next to each other without a verdict.

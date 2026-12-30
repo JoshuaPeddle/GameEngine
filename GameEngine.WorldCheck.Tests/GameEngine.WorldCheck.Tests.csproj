@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.WorldCheck\GameEngine.WorldCheck.csproj" />
+    <ProjectReference Include="..\GameEngine.WorldCheck.Cli\GameEngine.WorldCheck.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="NUnit.Framework" />
