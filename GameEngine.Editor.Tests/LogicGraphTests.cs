@@ -539,18 +539,35 @@ public class LogicGraphTests
 
         var typed = 0;
         Type(10);
-        var with = Type(50);
+        // In turns, so that other work on the machine meets both alike. It can only add to a wait,
+        // so the calmest round of each says what the graph itself costs.
+        var (with, without) = (new List<List<double>>(), new List<List<double>>());
+        for (var round = 0; round < 4; round++)
+        {
+            Shown(true);
+            with.Add(Type(20));
+            Shown(false);
+            without.Add(Type(20));
+        }
+
+        Shown(true);
         var expected = start.Insert(at, new string('a', typed));
         Assert.That(Code.Text == expected, "the editor holds exactly what was typed");
         // However slow the machine is, the graph ends up at what the editor says.
         Wait(() => _panel.IsSettled, 120);
         Assert.That(Graph.Shown!.Compilation.SyntaxTrees.First(tree => tree.FilePath.EndsWith("SceneEmberbrook.cs", StringComparison.Ordinal)).ToString() == expected, "the graph was read from what the editor holds");
-        _window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph")).IsChecked = false;
-        var without = Type(50);
 
-        TestContext.Out.WriteLine($"key presses wait, in ms, middle / 99th of 100 / longest: {Told(with)} with the graph, {Told(without)} without");
-        // Other work on the machine can hold up any one key press, so the slowest is only reported.
-        Assert.That(with[with.Count * 99 / 100], Is.LessThan(Math.Max(50, without[without.Count * 99 / 100] * 3)));
+        foreach (var (name, rounds) in new[] { ("with the graph", with), ("without", without) })
+            TestContext.Out.WriteLine($"key presses wait {name}, in ms, middle / 99th of 100 / longest, by round: {string.Join(", ", rounds.Select(Told))}");
+        Assert.That(with.Min(Slow), Is.LessThan(Math.Max(50, without.Min(Slow) * 3)));
+
+        void Shown(bool shown)
+        {
+            _window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph")).IsChecked = shown;
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        static double Slow(List<double> took) => took[took.Count * 99 / 100];
 
         // Bursts of keys with pauses for a reading to run in. Whatever the window does in one go,
         // a key pressed at that moment has to wait for, so all of it is measured.

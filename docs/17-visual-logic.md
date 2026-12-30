@@ -240,8 +240,9 @@ The graph sits beside the code editor, on the Code tab. The **Graph** button bel
 - **It keeps out of the way.** Reading, comparing and layout run in the background, 0.35 seconds
   after the last key press. Nothing runs while the graph cannot be seen, so the level view has the
   machine to itself. Typing into Emberbrook, the largest scene, while it was being read again and
-  again, 99 of 100 key presses waited under 24 ms, against 14 ms with the graph hidden. The longest
-  waited 65 ms, against 24 ms. That was on a machine busy with other builds.
+  again, 99 of 100 key presses waited under 41 ms, against 29 ms with the graph hidden. The longest
+  waited 83 ms, against 49 ms. That was on a machine busy with other builds, in four rounds each,
+  taken in turns.
 - **It never touches the text.** Going to a line marks it and does not select it, because the next key
   would replace a selection. A test types with real key presses while slow readings run, and checks the
   text after every key and in the saved file.
