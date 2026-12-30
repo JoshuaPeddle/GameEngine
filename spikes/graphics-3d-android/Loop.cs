@@ -13,7 +13,7 @@ using Texture = WebGpuSharp.Texture;
 
 namespace Proof3D;
 
-public sealed record Settings(float Scale = 1, float LayerScale = 1, uint Samples = 4, int Shadow = 1024, bool Early = true, bool Hint = true);
+public sealed record Settings(float Scale = 1, float LayerScale = 1, uint Samples = 4, int Shadow = 1024, bool Early = true, bool Hint = true, bool TwoD = true, bool Skip = false, int Hold = 0, bool Shared = true);
 
 // One thread, one loop: wait for the screen, tick the engine, paint 2D and record 3D from that same tick, show both at once.
 public sealed class Loop
@@ -37,7 +37,11 @@ public sealed class Loop
     private Settings _settings = new();
     private Thread? _thread;
     private long _asked, _at;
-    private bool _ready;
+    private bool _ready, _painting;
+    private int _picture, _painted;
+    private double _waited;
+    private readonly List<double> _counted = [];
+    private int _held, _skipped;
     private double _interval;
     private Hint? _hint;
 
@@ -155,6 +159,7 @@ public sealed class Loop
                 _engine.NotifyFirstPresent();
                 if (_asked != 0) { _log($"SHOWN {Stopwatch.GetElapsedTime(_asked).TotalMilliseconds:0} ms after asking, tick {_scene.Ticks}"); _asked = 0; }
                 _intervals.Add(interval * 1000);
+                _counted.Add(interval * 1000);
                 if (Stopwatch.GetElapsedTime(report).TotalSeconds < 10) continue;
                 report = Stopwatch.GetTimestamp();
                 Report();
@@ -188,9 +193,34 @@ public sealed class Loop
     // Drops a frame that was prepared and will not be shown.
     private void Discard()
     {
+        Settle();
+        _ready = false;
+    }
+
+    // Waits for a picture that is still being painted and will not be shown.
+    private void Settle()
+    {
+        if (!_painting) return;
         _sheet!.Wait();
         _engine.ReleaseRenderSnapshot();
-        _ready = false;
+        (_painting, _painted) = (false, 0);
+    }
+
+    // What the 2D layer would look like, as one number.
+    private static int Look(RenderSnapshot snapshot)
+    {
+        var look = new HashCode();
+        look.Add(snapshot.ActiveCamera);
+        foreach (ref readonly var entry in snapshot.Entries)
+        {
+            look.Add(entry.Layer);
+            look.Add(entry.Transform.Position);
+            look.Add(entry.Transform.Scale);
+            look.Add(entry.Transform.Rotation);
+            if (entry.Animation is { } animation) { look.Add(animation.Texture); look.Add(animation.SourceRect); look.Add(animation.ShouldDraw); }
+            if (entry.Text is { } text) { look.Add(text.Text); look.Add(text.Size); look.Add(text.Paint.Color); look.Add(text.ShouldDraw); }
+        }
+        return look.ToHashCode() | 1;
     }
 
     private void Step(string name)
@@ -210,23 +240,51 @@ public sealed class Loop
     private void Prepare(int width, int height)
     {
         int w = (int)(width * _settings.LayerScale), h = (int)(height * _settings.LayerScale);
-        if ((width, height) != _size || _sheet is null || _sheet.Width != w)
+        Settle();
+        if ((width, height) != _size || _sheet is null || _sheet.Width != w || _sheet.Shared != (_settings.Shared && _gpu!.CanShareBuffers))
         {
             _size = (width, height);
             _scene.Aspect = (float)width / height;
             _engine.SizeChanged(width, height);
             _gpu!.Queue.OnSubmittedWorkSync();
             _sheet?.Dispose();
-            _sheet = new LayerSheet(_gpu, _renderer!, w, h);
+            _sheet = new LayerSheet(_gpu, _renderer!, w, h, _settings.Shared);
+            _painted = 0;
+            _renderer!.ChooseLayer = Choose;
             _hint?.Dispose();
             _hint = new Hint(16_000_000, Android.OS.Process.MyTid(), _sheet.Thread);
         }
         int ticks = Math.Clamp((int)Math.Round(_interval * 60), 1, 4);
         for (int i = 0; i < ticks; i++) _engine.Tick(1 / 60.0);
-        _snapshot = _engine.GetRenderSnapshot();
-        _sheet.Start(_paint);
+        if (_settings.TwoD)
+        {
+            _snapshot = _engine.GetRenderSnapshot();
+            _picture = _settings.Skip ? Look(_snapshot) : 0;
+            if (_picture != 0 && _picture == _painted) { _engine.ReleaseRenderSnapshot(); _skipped++; }
+            else { _sheet.Start(_paint); _painting = true; }
+        }
         _ready = true;
         Step("tick");
+    }
+
+    private Renderer.Front? Choose()
+    {
+        if (!_settings.TwoD) return null;
+        long from = Stopwatch.GetTimestamp();
+        if (_painting)
+        {
+            if (_sheet!.Wait(_settings.Hold > 0 && _sheet.Any ? _settings.Hold : Timeout.Infinite))
+            {
+                _engine.ReleaseRenderSnapshot();
+                _sheet.Accept();
+                (_painting, _painted) = (false, _picture);
+                Note("(beside: paint 2D", _sheet.PaintMilliseconds);
+                Note("lock and unlock)", _sheet.LockMilliseconds);
+            }
+            else _held++;
+        }
+        _waited = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+        return _sheet!.Front;
     }
 
     private void Frame(Texture screen, int width, int height, double interval)
@@ -236,21 +294,18 @@ public sealed class Loop
         long start = _at;
         if (!_ready) Prepare(width, height);
         _ready = false;
-        _renderer!.Layer = _sheet!.Front;
         var view = screen.CreateView();
         var encoder = _gpu!.Device.CreateCommandEncoder();
-        _renderer.Draw(encoder, _scene.World, _scene.World.Camera, view, width, height, _settings.Scale);
-        Step("record 3D");
-        _sheet.Wait();
-        _engine.ReleaseRenderSnapshot();
-        Step("wait for 2D");
-        _sheet.Lend();
+        _waited = 0;
+        _renderer!.Draw(encoder, _scene.World, _scene.World.Camera, view, width, height, _settings.Scale);
+        long recorded = Stopwatch.GetTimestamp();
+        Note("record 3D", (recorded - _at) * 1000.0 / Stopwatch.Frequency - _waited);
+        Note("wait for 2D", _waited);
+        _at = recorded;
         _gpu.Submit(encoder);
-        _sheet.TakeBack();
+        _sheet!.Submitted();
         Lifetime.Free(view);
-        Step("lend 2D and submit");
-        Note("(beside: paint 2D", _sheet.PaintMilliseconds);
-        Note("lock and unlock)", _sheet.LockMilliseconds);
+        Step("submit");
         double all = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         Note("all after the screen", all);
         if (_settings.Hint) _hint!.Report((long)((all + _sheet.PaintMilliseconds) * 1e6));
@@ -279,6 +334,20 @@ public sealed class Loop
         switch (words[0])
         {
             case "loss": Expect(); wgpuDeviceForceLoss((nuint)WebGPUMarshal.GetHandle(_gpu!.Device), 1, default); break;
+            case "zero": _counted.Clear(); (_held, _skipped) = (0, 0); break;
+            case "count":
+                _counted.Sort();
+                double minutes = _counted.Sum() / 60000;
+                _log(string.Create(CultureInfo.InvariantCulture, $"TOTAL {minutes:0.00} min, {_counted.Count} frames, median {At(_counted, 0.5):0.0}, p95 {At(_counted, 0.95):0.0}, p99 {At(_counted, 0.99):0.0}, longest {At(_counted, 1):0.0} ms, late a minute {_counted.Count(i => i > 25) / minutes:0.0}, over 33 ms a minute {_counted.Count(i => i > 33.4) / minutes:0.0}, held {_held}, skipped {_skipped}; {_settings}"));
+                break;
+            case "2d": _settings = _settings with { TwoD = Value() > 0 }; break;
+            case "skip": _settings = _settings with { Skip = Value() > 0 }; break;
+            case "hold": _settings = _settings with { Hold = (int)Value() }; break;
+            case "shared": _settings = _settings with { Shared = Value() > 0 }; break;
+            case "calm": _scene.Calm = Value() > 0; break;
+            case "priority":
+                foreach (int thread in new[] { Android.OS.Process.MyTid(), _sheet!.Thread }) Android.OS.Process.SetThreadPriority(thread, Value() > 0 ? Android.OS.ThreadPriority.Display : Android.OS.ThreadPriority.Default);
+                break;
             case "early": _settings = _settings with { Early = Value() > 0 }; break;
             case "hint": _settings = _settings with { Hint = Value() > 0 }; break;
             case "scale": _settings = _settings with { Scale = Value() }; break;

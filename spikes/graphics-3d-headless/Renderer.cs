@@ -56,6 +56,9 @@ public sealed class Renderer : IDisposable
     }
 
     public Front? Layer { get; set; }
+
+    // Asked for the layer at the last moment, when everything under it is recorded.
+    public Func<Front?>? ChooseLayer { get; set; }
     private readonly List<Front> _fronts = [];
 
     public int Draws => _draws.Count;
@@ -260,6 +263,7 @@ public sealed class Renderer : IDisposable
             main.SetBindGroup(1, _lookGroup);
             main.Draw(3);
         }
+        if (ChooseLayer is not null && !judge) Layer = ChooseLayer();
         if (Layer is not null && !judge && !small)
         {
             main.SetPipeline(_layer);

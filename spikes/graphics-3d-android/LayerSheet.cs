@@ -11,6 +11,7 @@ namespace Proof3D;
 
 // The 2D layer as a picture that the processor and the GPU share: Skia paints into it on a second thread and the
 // GPU reads the same memory. Four of them take turns, and a fence says when the GPU has finished with one.
+// Where a phone cannot share pictures, Skia paints into ordinary memory and the frame's thread copies it.
 public sealed unsafe class LayerSheet : IDisposable
 {
     private const int Count = 4, Ok = 1, General = 1;
@@ -44,6 +45,7 @@ public sealed unsafe class LayerSheet : IDisposable
 
     private sealed class Slot
     {
+        public SKBitmap? Plain;
         public nint Buffer, Memory;
         public int Stride, Fence = -1, Old = General, New = General;
         public required Texture Texture;
@@ -56,7 +58,9 @@ public sealed unsafe class LayerSheet : IDisposable
     private readonly SemaphoreSlim _wanted = new(0), _done = new(0);
     private Exception? _problem;
     private bool _closing;
+    private readonly Gpu _gpu;
     private Slot _slot;
+    private Slot? _shown, _fresh;
     private int _next;
     private Action<SKCanvas>? _paint;
 
@@ -65,13 +69,19 @@ public sealed unsafe class LayerSheet : IDisposable
     public int Height { get; }
     public double PaintMilliseconds { get; private set; }
     public double LockMilliseconds { get; private set; }
-    public Renderer.Front Front => _slot.Front;
+    public bool Shared { get; }
+    public bool Any => _shown is not null;
+    public Renderer.Front Front => (_fresh ?? _shown)!.Front;
 
-    public LayerSheet(Gpu gpu, Renderer renderer, int width, int height)
+    public LayerSheet(Gpu gpu, Renderer renderer, int width, int height, bool shared)
     {
-        if (!gpu.CanShareBuffers) throw new NotSupportedException("This phone's driver cannot share pictures with the processor.");
-        (_renderer, Width, Height) = (renderer, width, height);
-        for (int i = 0; i < Count; i++)
+        (_gpu, _renderer, Width, Height, Shared) = (gpu, renderer, width, height, shared && gpu.CanShareBuffers);
+        if (!Shared)
+        {
+            var texture = gpu.Texture(width, height, TextureFormat.RGBA8Unorm, TextureUsage.TextureBinding | TextureUsage.CopyDst);
+            _slots.Add(new Slot { Texture = texture, Front = renderer.MakeFront(texture), Plain = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul)) });
+        }
+        for (int i = 0; i < Count && Shared; i++)
         {
             var wanted = new Description { Width = (uint)width, Height = (uint)height, Layers = 1, Format = 1, Usage = ReadOften | WriteOften | Sampled };
             nint buffer;
@@ -107,7 +117,7 @@ public sealed unsafe class LayerSheet : IDisposable
     public void Start(Action<SKCanvas> paint)
     {
         _slot = _slots[_next];
-        _next = (_next + 1) % Count;
+        _next = (_next + 1) % _slots.Count;
         _paint = paint;
         _wanted.Release();
     }
@@ -115,6 +125,12 @@ public sealed unsafe class LayerSheet : IDisposable
     private void Work()
     {
         long at = Stopwatch.GetTimestamp();
+        if (_slot.Plain is { } plain)
+        {
+            using (var canvas = new SKCanvas(plain)) _paint!(canvas);
+            PaintMilliseconds = Stopwatch.GetElapsedTime(at).TotalMilliseconds;
+            return;
+        }
         void* pixels;
         int fence = _slot.Fence;
         _slot.Fence = -1;
@@ -128,32 +144,49 @@ public sealed unsafe class LayerSheet : IDisposable
         LockMilliseconds = locking + Stopwatch.GetElapsedTime(at).TotalMilliseconds;
     }
 
-    public void Wait()
+    // False when the picture is not finished in time.
+    public bool Wait(int milliseconds = Timeout.Infinite)
     {
-        _done.Wait();
+        if (!_done.Wait(milliseconds)) return false;
         if (_problem is not null) throw new InvalidOperationException("Painting 2D failed.", _problem);
+        return true;
     }
 
-    public void Lend()
+    // The picture just painted is the one to show from this frame on.
+    public void Accept()
     {
+        _fresh = _slot;
+        if (_slot.Plain is { } plain)
+        {
+            _gpu.Queue.WriteTexture(new TexelCopyTextureInfo { Texture = _slot.Texture }, (ReadOnlySpan<byte>)plain.GetPixelSpan(), new TexelCopyBufferLayout { BytesPerRow = (uint)plain.RowBytes, RowsPerImage = (uint)Height }, new Extent3D((uint)Width, (uint)Height));
+            return;
+        }
         var layouts = new Layouts { Chain = { Type = LayoutBegin }, Old = _slot.Old, New = _slot.New };
         var begin = new Begin { Next = &layouts.Chain, Initialized = 1 };
         if (wgpuSharedTextureMemoryBeginAccess(_slot.Memory, (nuint)WebGPUMarshal.GetHandle(_slot.Texture), &begin) != Ok) throw new InvalidOperationException("The GPU did not accept the shared picture.");
     }
 
-    public void TakeBack()
+    // After the frame is submitted, the picture before this one goes back to the processor.
+    public void Submitted()
+    {
+        if (_fresh is null) return;
+        if (_shown is { Plain: null } old) TakeBack(old);
+        (_shown, _fresh) = (_fresh, null);
+    }
+
+    private static void TakeBack(Slot slot)
     {
         var layouts = new Layouts { Chain = { Type = LayoutEnd } };
         var end = new End { Next = &layouts.Chain };
         // This fails only when the device is lost, and then there is nothing to wait for.
-        if (wgpuSharedTextureMemoryEndAccess(_slot.Memory, (nuint)WebGPUMarshal.GetHandle(_slot.Texture), &end) != Ok) return;
-        (_slot.Old, _slot.New) = (layouts.Old, layouts.New);
+        if (wgpuSharedTextureMemoryEndAccess(slot.Memory, (nuint)WebGPUMarshal.GetHandle(slot.Texture), &end) != Ok) return;
+        (slot.Old, slot.New) = (layouts.Old, layouts.New);
         if (end.FenceCount > 0)
         {
             var file = new FenceFile { Chain = { Type = FenceExport }, File = -1 };
             var info = new FenceInfo { Next = &file.Chain };
             wgpuSharedFenceExportInfo(end.Fences[0], &info);
-            _slot.Fence = file.File < 0 ? -1 : dup(file.File);
+            slot.Fence = file.File < 0 ? -1 : dup(file.File);
         }
         wgpuSharedTextureMemoryEndAccessStateFreeMembers(end);
     }
@@ -163,13 +196,15 @@ public sealed unsafe class LayerSheet : IDisposable
         _closing = true;
         _wanted.Release();
         _painter.Join();
+        foreach (var lent in new[] { _shown, _fresh }) if (lent is { Plain: null }) TakeBack(lent);
         foreach (var slot in _slots)
         {
+            slot.Plain?.Dispose();
             _renderer.DropFront(slot.Front);
             slot.Texture.Destroy();
             Lifetime.Free(slot.Texture);
-            wgpuSharedTextureMemoryRelease(slot.Memory);
-            AHardwareBuffer_release(slot.Buffer);
+            if (slot.Memory != 0) wgpuSharedTextureMemoryRelease(slot.Memory);
+            if (slot.Buffer != 0) AHardwareBuffer_release(slot.Buffer);
             if (slot.Fence >= 0) close(slot.Fence);
         }
         _slots.Clear();

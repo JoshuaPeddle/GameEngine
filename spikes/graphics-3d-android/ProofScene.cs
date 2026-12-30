@@ -34,6 +34,8 @@ public sealed class ProofScene : Scene3D
     public int Taps2D { get; private set; }
     public int Taps3D { get; private set; }
     public string LastTap { get; private set; } = "";
+    // Like most games: the 2D layer changes once a second, not in every frame.
+    public bool Calm { get; set; }
     public string Status { set => _status.Text = value; }
     public event Action<string>? Tapped;
 
@@ -162,7 +164,12 @@ public sealed class ProofScene : Scene3D
             bool on = (Ticks >> i & 1) == 1;
             _marks3D[i].At = at + ahead * 1.2f + right * ((i - 3.5f) * 0.065f) - up * 0.36f;
             (_marks3D[i].Heading, _marks3D[i].Pitch, _marks3D[i].Tint) = (heading, pitch, on ? Vector3.One : Vector3.Zero);
-            _marks2D[i].Animation = _marksTop[i].Animation = on ? _white : _black;
+            if (!Calm) _marks2D[i].Animation = _marksTop[i].Animation = on ? _white : _black;
+        }
+        if (Calm)
+        {
+            if (Ticks % 60 == 0) _text.Text = $"Second {Ticks / 60}   2D {Taps2D}   3D {Taps3D}";
+            return;
         }
         for (int i = 0; i < _sprites.Count; i++) _sprites[i].Position = new Vec2(640 + 560 * Math.Sin(_time * 0.9 + i * 0.314), 190 + 60 * Math.Sin(_time * 2.1 + i * 0.6));
         if (world.Camera.Project(_ball.At, Aspect) is { } seen) _ring.Position = ToLayer(seen);
