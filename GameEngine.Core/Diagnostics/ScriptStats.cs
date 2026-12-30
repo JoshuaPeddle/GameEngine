@@ -176,7 +176,8 @@ public sealed partial class ScriptStats
         }
 
         ownTicks += now - entered;
-        open[depth] = new OpenScope(scope, serial, bytes, pause, compile, now - ownTicks);
+        bool runs = scope != parent || (scope >= 0 && scopes[scope].Matches(scopes[scope].Parent, key, kind));
+        open[depth] = new OpenScope(scope, serial, bytes, pause, compile, now - ownTicks, runs);
         return depth++;
     }
 
@@ -197,7 +198,11 @@ public sealed partial class ScriptStats
     {
         operationDepth = 0;
         ChargeLookups(ended.Scope);
-        if (ended.Scope < 0 || ended.Scope == CurrentScope) return;
+        Add(Metric.Readings, 1);
+        if (ended.Scope < 0) return;
+        frame.Scope(ended.Scope)[(int)Metric.Readings]++;
+        if (ended.Runs) frame.Scope(ended.Scope)[(int)Metric.Calls]++;
+        if (ended.Scope == CurrentScope) return;
 
         long pause = PauseTicks() - ended.PauseTicks, compile = CompileTicks() - ended.CompileTicks;
         var values = frame.Scope(ended.Scope);
@@ -205,7 +210,6 @@ public sealed partial class ScriptStats
         values[(int)Metric.Bytes] += Bytes() - ended.Bytes;
         values[(int)Metric.PauseTicks] += pause;
         values[(int)Metric.CompileTicks] += compile;
-        values[(int)Metric.Calls]++;
         Exclude(now - ended.Ticks - pause - compile);
     }
 

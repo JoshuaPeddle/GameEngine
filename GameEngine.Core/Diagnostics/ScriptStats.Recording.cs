@@ -10,6 +10,9 @@ internal enum Metric
     PauseTicks,
     CompileTicks,
     Calls,
+
+    /// <summary>Times the clock was read for a scope opened or closed here, which is time measuring cannot leave out.</summary>
+    Readings,
     Lookups,
     Created,
     ComponentChanges,
@@ -45,7 +48,7 @@ public sealed partial class ScriptStats
 {
     private static readonly double SecondsPerTick = 1.0 / Stopwatch.Frequency;
 
-    private record struct OpenScope(int Scope, long Serial, long Bytes, long PauseTicks, long CompileTicks, long Ticks, long Excluded = 0);
+    private record struct OpenScope(int Scope, long Serial, long Bytes, long PauseTicks, long CompileTicks, long Ticks, bool Runs, long Excluded = 0);
 
     // The boxes of the frame that tested the most pairs, which is the one worth explaining.
     private readonly record struct Crowd(long Pairs, int Colliders, double Largest, double NextLargest, double Average, string LargestTag);

@@ -1,8 +1,5 @@
 <Project>
   <!-- For a game that references GameEngine.Core as a project. The package brings this by itself. -->
-  <PropertyGroup>
-    <GameEngineRules>$(MSBuildThisFileDirectory)bin/$(Configuration)/netstandard2.0/GameEngine.Analyzers.dll</GameEngineRules>
-  </PropertyGroup>
   <Import Project="../GameEngine.Core/build/GameEngine.Core.targets" />
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)GameEngine.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

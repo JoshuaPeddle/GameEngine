@@ -93,8 +93,8 @@ BadScene asked for too much in one frame.
 - **Measuring has a cost, and nearly all of it is left out.** Each `Measure()` costs about 0.1 us
   while stats are on. The time it takes is taken off what is reported, except for reading the clock.
   In a method that runs thousands of times a frame that remainder shows. The report gives the number
-  of `calls`, says when a quarter or more of a time is the cost of measuring it, and then says where
-  to take `Measure()` out.
+  of `calls` and says when a tenth or more of a time is the cost of measuring it. From a quarter up,
+  its `fix` is to take `Measure()` out.
 - Compilation by .NET is left out of a frame's time, and garbage collection is reported as its own
   culprit with the scope that allocated the most.
 - Loading a scene is not a frame. Neither are the render snapshot and drawing, which

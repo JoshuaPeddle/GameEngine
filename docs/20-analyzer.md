@@ -27,20 +27,16 @@ It needs the .NET 10 SDK or later. Nothing is added to the built game.
 | GAME001, GAME003, GAME005 | Fail the build |
 | GAME002, GAME004, GAME006, GAME007 | Stay warnings |
 
-The second group has only met this repository's games and one other. They never fail a build
-unasked, wherever the engine is used, until they have proved themselves on more. To the compiler
-they are suggestions, which `dotnet build` does not print, and a step in `GameEngine.Core.targets`
-raises each to a warning when that cannot fail the build:
+The second group has only met this repository's games and one other. A project that treats warnings
+as errors does not fail on them unasked, wherever the engine is used, until they have proved
+themselves on more. `GameEngine.Core.targets` sees to that, whatever `WarningsNotAsErrors` is set to.
 
-- **`-p:WarningsNotAsErrors=...`** on the command line does not change that.
-- **`-warnaserror`** on the command line turns every warning into an error, so under it they stay
-  suggestions and are not printed. Build once without it to see them.
-- **A build large enough for MSBuild to share between processes** may compile the game in one that
-  is not told about `-warnaserror`. There too they are not printed. Building the game's own project
-  always prints them.
-- **A severity in `.editorconfig` wins:** `dotnet_diagnostic.GAME002.severity = error` makes that rule
-  fail the build, and `none` turns it off. With `TreatWarningsAsErrors`, `warning` fails it too. The
-  same goes for a rule named in `WarningsAsErrors`.
+- **To make one fail the build**, set `dotnet_diagnostic.GAME002.severity = error` in `.editorconfig`, or
+  name it in `WarningsAsErrors`. Set for some files only, the rule fails in those and is not shown
+  in the rest.
+- **`dotnet build -warnaserror` fails on all of them.** MSBuild applies that switch after the
+  compiler has finished, and does not tell a project about it. Add `-p:GameEngineSoftRules=false`,
+  which leaves the four as suggestions that are not printed.
 
 Turn any rule off with `<NoWarn>$(NoWarn);GAME004</NoWarn>`, with
 `dotnet_diagnostic.GAME004.severity = none` in `.editorconfig`, or for one place with
@@ -112,7 +108,7 @@ Within the same frame it does take the removal back, and on an entity just creat
 is not reported where the same class may have done either first: in the method, in one it calls, or
 in one that calls it. Nor is it reported for an entity handed to a method that other classes can
 call. One doubt is left: an entity that a system of the game removes earlier in the frame. Suppress
-the rule at a line that relies on that.
+the rule at a line that relies on that, with `#pragma warning disable GAME005`.
 
 ### GAME006
 
@@ -124,7 +120,7 @@ to another scene.
 ### GAME007
 
 `GetEntities()` walked in every frame with a filter that `GetEntitiesWithTag` or
-`GetEntitiesWithComponents<T>` answers from a cache. A walk inside a loop is not reported, because
+`GetEntitiesWithComponents<T>` answers from a cache, in a `foreach`, a `for` over the index or a LINQ call. A walk inside a loop is not reported, because
 the game may need every pair; the script report counts those.
 
 ### What counts as every frame

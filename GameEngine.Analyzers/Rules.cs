@@ -9,8 +9,8 @@ internal static class Rules
     private const string Category = "GameEngine";
     private const string HelpFile = "https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md";
 
-    // These can still be wrong about unusual code. As suggestions nothing turns them into errors
-    // unasked, and SoftRules shows them as warnings where that is safe.
+    // These can still be wrong about unusual code. The compiler is given them as suggestions, and
+    // GameEngine.Core.targets shows them as warnings that TreatWarningsAsErrors does not fail on.
     public static readonly string[] Soft = ["GAME002", "GAME004", "GAME006", "GAME007"];
 
     public static readonly DiagnosticDescriptor UnknownAsset = Rule("GAME001", "The manifest has no such asset",
@@ -30,7 +30,9 @@ internal static class Rules
 
     public static readonly DiagnosticDescriptor CannotRevive = Rule("GAME005", "A destroyed entity cannot be brought back",
         "Setting Active to true does not bring an entity back: once Active is false the entity is removed for good at the "
-        + "end of the frame. Create a new entity, or hide this one with ShouldDraw instead of destroying it.");
+        + "end of the frame. Create a new entity, or hide this one with ShouldDraw instead of destroying it. "
+        + "Only taking back a removal from earlier in the same frame works: if that is what this does, put "
+        + "'#pragma warning disable GAME005' above it.");
 
     public static readonly DiagnosticDescriptor LoadsEveryFrame = Rule("GAME006", "Loading in every frame",
         "{0} loads the same thing again in every frame, because {1} calls it unconditionally. Do it in Initialize and keep the result in a field.");

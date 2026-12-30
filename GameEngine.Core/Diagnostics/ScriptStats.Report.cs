@@ -8,8 +8,8 @@ public sealed partial class ScriptStats
 {
     private const int MaxCulprits = 5;
     private const double SmallestShare = 0.1;
-    private const long ManyCalls = 1_000;
-    private const double ShareWorthAdmitting = 0.25;
+    private const double ShareWorthAdmitting = 0.1;
+    private const double ShareWorthAvoiding = 0.25;
     private const long ManyLookups = 10_000;
 
     // Above this a loop does real work for each entity, and the work is what costs, not the walk.
@@ -210,7 +210,11 @@ public sealed partial class ScriptStats
                 if (widest < 0 || recorded.Operation(i)[(int)Cost.Visited] > recorded.Operation(widest)[(int)Cost.Visited]) widest = i;
             }
 
-            if (DescribeMeasuring(index, message, seconds) is var (admitted, advised)) return (admitted, advised, null, false);
+            if (DescribeMeasuring(index, seconds) is var (admitted, advised))
+            {
+                message += admitted;
+                if (advised != null) return (message, advised, null, false);
+            }
 
             Operation? loop = null;
             if (widest >= 0 && Explains(recorded.Operation(widest)[(int)Cost.LoopTicks] * SecondsPerTick))
@@ -246,21 +250,23 @@ public sealed partial class ScriptStats
             bool Explains(double leastSeconds) => leastSeconds >= seconds * ShareThatExplains;
         }
 
-        // Reading the clock is the part of measuring that cannot be left out. It falls half on the
-        // scope that is measured and half on the one around it, at least one reading each.
-        (string, string)? DescribeMeasuring(int index, string message, double seconds)
+        // Reading the clock is the part of measuring that cannot be left out, so this is the least
+        // that measuring can have added.
+        (string, string?)? DescribeMeasuring(int index, double seconds)
         {
             if (clockReadings == 0) return null;
+            double least = recorded.Scope(index)[(int)Metric.Readings] * ((double)clockTicks / clockReadings) * SecondsPerTick;
+            if (least < seconds * ShareWorthAdmitting) return null;
+
             int busiest = scopes[index].Kind == ScriptScopeKind.Measured ? index : -1;
             for (int i = 0; i < scopes.Count; i++)
                 if (scopes[i].Parent == index && scopes[i].Kind == ScriptScopeKind.Measured && (busiest < 0 || CallsOf(i) > CallsOf(busiest))) busiest = i;
-            if (busiest < 0 || PerFrame(CallsOf(busiest)) < ManyCalls) return null;
+            if (busiest < 0) return null;
 
-            double least = CallsOf(busiest) * ((double)clockTicks / clockReadings) * SecondsPerTick;
-            if (least < seconds * ShareWorthAdmitting) return null;
             string amount = least * 2 > seconds ? "Most of that" : $"At least {Milliseconds(Round(least / frameCount))} of that";
-            return ($"{message} {amount} is the cost of measuring {PathOf(busiest)}, which ran {Number(PerFrame(CallsOf(busiest)))} times a frame.",
-                $"Take Measure() out of {scopes[busiest].Name} and put it in the method that calls it.");
+            return ($" {amount} is the cost of measuring {PathOf(busiest)}, which ran {Number(PerFrame(CallsOf(busiest)))} times a frame.",
+                least < seconds * ShareWorthAvoiding ? null
+                    : $"Take Measure() out of {scopes[busiest].Name} and put it in the method that calls it.");
         }
 
         long CallsOf(int index) => recorded.Scope(index)[(int)Metric.Calls];
