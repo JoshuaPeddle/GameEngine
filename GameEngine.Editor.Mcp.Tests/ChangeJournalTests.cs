@@ -147,6 +147,20 @@ public class ChangeJournalTests
     }
 
     [Test]
+    public void ManyCanClearTheSameOldResultsAway()
+    {
+        for (var round = 0; round < 40; round++)
+        {
+            for (var file = 0; file < 20; file++)
+                _temporary.Write($"state/projects/project-old/jobs/{file}.json", "{}");
+            var folder = Path.Combine(_temporary.Path, "state", "projects", "project-old");
+
+            Assert.That(() => Parallel.For(0, 8, _ => ProjectState.DeleteOldResults(folder)), Throws.Nothing);
+            Assert.That(Directory.Exists(Path.Combine(folder, "jobs")), Is.False);
+        }
+    }
+
+    [Test]
     public async Task WhatASessionThatWasKilledLeftBehindIsRemovedAtTheNextStart()
     {
         var left = Path.Combine(_temporary.Path, "state", "projects", "other-project", "sessions", "dead-1234", "release-abc");

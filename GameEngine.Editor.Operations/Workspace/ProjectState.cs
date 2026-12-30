@@ -22,9 +22,21 @@ public sealed class ProjectState
     // Results once kept what a build printed as it was, passwords included.
     internal static void DeleteOldResults(string folder)
     {
+        // Opening a project and the clearing up of a new session can both be at this, and each
+        // then finds files gone that it had just seen.
+        const int patience = 50;
         var old = Path.Combine(folder, "jobs");
-        if (Directory.Exists(old))
-            Directory.Delete(old, recursive: true);
+        for (var attempt = 1; Directory.Exists(old); attempt++)
+        {
+            try
+            {
+                Directory.Delete(old, recursive: true);
+            }
+            catch (IOException) when (attempt < patience)
+            {
+                Thread.Sleep(10);
+            }
+        }
     }
 
     public string Folder { get; }
