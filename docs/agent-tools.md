@@ -307,7 +307,7 @@ Arguments:
     - `to` (object, required)
       - `x` (number, required): Horizontal position in the scene's virtual pixels.
       - `y` (number, required): Vertical position in the scene's virtual pixels, down from the top.
-  - `screenshot` (boolean): Take a screenshot when this step ends. At most 4 per call.
+  - `screenshot` (boolean): Take a screenshot when this step ends. Only the first 4 of a call are taken, and one of how it ends.
 - `seed` (integer): Set on the scene's 'public int Seed { get; set; }' before it starts, for repeatable randomness.
 - `recording` (string): A recording made by play_save to run again instead, as a path in the project, or 'last' for the most recent game played in this project. Any steps given are played after it.
 - `tickRate` (integer): Simulated ticks per second, 10 to 240. Defaults to 60.
@@ -342,7 +342,7 @@ Arguments:
     - `to` (object, required)
       - `x` (number, required): Horizontal position in the scene's virtual pixels.
       - `y` (number, required): Vertical position in the scene's virtual pixels, down from the top.
-  - `screenshot` (boolean): Take a screenshot when this step ends. At most 4 per call.
+  - `screenshot` (boolean): Take a screenshot when this step ends. Only the first 4 of a call are taken, and one of how it ends.
 - `view` (object)
   - `tags` (list of strings): Entity tags to describe in full. Omit for every tag that has at most 3 entities.
   - `limit` (integer): Most entities to describe in full. Defaults to 20, at most 200.

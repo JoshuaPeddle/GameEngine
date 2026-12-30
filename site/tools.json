@@ -502,7 +502,16 @@
                             "items": {
                               "type": "object"
                             },
-                            "description": "Its components, without a CTransform: the cell gives the position."
+                            "description": "Its components. The cell gives the position, so a CTransform is only needed for a layer, scale, rotation or velocity."
+                          },
+                          "align": {
+                            "enum": [
+                              "center",
+                              "bottom",
+                              "topLeft"
+                            ],
+                            "type": "string",
+                            "description": "Where a box that is not the size of a cell goes: center (the default) puts its middle on the middle of the cell, bottom stands it on the cell's lower edge, topLeft starts it at the cell's top left corner, from where it covers cells to the right and below."
                           }
                         },
                         "required": [
@@ -718,11 +727,11 @@
                       },
                       "x": {
                         "type": "number",
-                        "description": "Left edge. For text, its horizontal centre."
+                        "description": "Left edge. For a circle or text, its centre."
                       },
                       "y": {
                         "type": "number",
-                        "description": "Top edge. For text, its baseline."
+                        "description": "Top edge. For a circle, its centre. For text, its baseline."
                       },
                       "width": {
                         "type": "number"
@@ -1030,7 +1039,7 @@
                 },
                 "screenshot": {
                   "type": "boolean",
-                  "description": "Take a screenshot when this step ends. At most 4 per call."
+                  "description": "Take a screenshot when this step ends. Only the first 4 of a call are taken, and one of how it ends."
                 }
               },
               "additionalProperties": false
@@ -1192,7 +1201,7 @@
                 },
                 "screenshot": {
                   "type": "boolean",
-                  "description": "Take a screenshot when this step ends. At most 4 per call."
+                  "description": "Take a screenshot when this step ends. Only the first 4 of a call are taken, and one of how it ends."
                 }
               },
               "additionalProperties": false

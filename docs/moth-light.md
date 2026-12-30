@@ -35,7 +35,7 @@ Both looked at their own screenshots and changed things. The second assistant's 
 - Neither could hear the sounds it made, or run the finished package.
 - On a Mac both games are silent without a separate sound library. That has changed since: games made now need no extra library.
 - The Mac package is signed for local use only, so another Mac warns about it.
-- The desktop window has the engine's own title and icon. A game cannot change those yet.
+- The desktop window has the engine's own title and icon. That has changed since, too: a game's window now shows its own.
 
 ## A second experiment
 
