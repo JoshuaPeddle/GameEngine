@@ -191,6 +191,17 @@ public class DecisionTests
     }
 
     [Test]
+    public async Task PlaySavesWhatWasEditedSoThatItIsInTheGame()
+    {
+        EditLevel();
+
+        await _editor.Game.PlayAsync();
+
+        Assert.That(File.ReadAllText(LevelFile("Hop", "level1")), Does.Contain("entity1"));
+        Assert.That(Level.CanUndo, Is.True, "and can still be taken back");
+    }
+
+    [Test]
     public void AddingComponentsGoesThroughWhatMostThingsNeed()
     {
         EditLevel();

@@ -83,7 +83,7 @@ namespace GameEngine.Editor.ViewModels
             private set => this.RaiseAndSetIfChanged(ref _canPlay, value);
         }
 
-        /// <summary>Starts the chosen scene, building the game first when its code is newer. Pauses and resumes it after that.</summary>
+        /// <summary>Starts the chosen scene. Saves what was edited and builds the game first when its code is newer. Pauses and resumes it after that.</summary>
         public ReactiveCommand<Unit, Unit> PlayCommand { get; }
 
         public ReactiveCommand<Unit, Unit> BuildCommand { get; }
@@ -110,6 +110,9 @@ namespace GameEngine.Editor.ViewModels
 
         public async Task PlayAsync()
         {
+            // Whoever changes something and presses Play wants to see the change. Undo still takes it back.
+            var isAllSaved = !_editor.HasUnsavedWork || await _editor.SaveAllAsync();
+
             // The view may just have begun to build the game by itself.
             while (Scenes.IsBusy)
                 await Task.Delay(50);
@@ -119,8 +122,8 @@ namespace GameEngine.Editor.ViewModels
 
             if (Scenes.IsBuilt && !Scenes.HasErrors)
                 Level.PlayScene();
-            if (Level.IsShowingGame && _editor.Code.Unsaved is [var first, ..])
-                Level.Status.Message = $"Running {Scenes.SelectedScene} as it was last saved. {System.IO.Path.GetFileName(first.FilePath)} has edits that are not in it.";
+            if (Level.IsShowingGame && !isAllSaved)
+                Level.Status.Message = $"Running {Scenes.SelectedScene} without your latest edits. {_editor.UnsavedSummary}, because somebody else changed it too.";
         }
 
         private void Look(object? sender, PropertyChangedEventArgs? change)

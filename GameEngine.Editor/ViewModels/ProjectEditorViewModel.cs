@@ -54,6 +54,9 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>The finished little games on the first screen.</summary>
         public IReadOnlyList<SampleGame> Samples => SampleGames.All;
 
+        // A sample that waits for a decision about unsaved work is played once it is open.
+        private bool _playsWhenOpened;
+
         private bool _isPreparing;
         public bool IsPreparing
         {
@@ -78,7 +81,8 @@ namespace GameEngine.Editor.ViewModels
                     return;
 
                 await OpenAsync(projectFile);
-                if (WaitingProject != null)
+                _playsWhenOpened = WaitingProject != null;
+                if (_playsWhenOpened)
                     _parentViewModel.LevelEditor.Status.Message = $"{sample.Title} opens once you have decided about your unsaved work.";
                 else
                     await _parentViewModel.Game.PlayAsync();
@@ -235,6 +239,7 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>Opens a game, unless that would drop unsaved work in this one.</summary>
         public async Task OpenAsync(string projectFile)
         {
+            _playsWhenOpened = false;
             _parentViewModel.LookForUnsavedWork();
             if (_parentViewModel.HasUnsavedWork)
             {
@@ -266,6 +271,8 @@ namespace GameEngine.Editor.ViewModels
             await LoadProjectInternal(projectFile);
             AddRecent(projectFile);
             _parentViewModel.SelectedTab = (int)EditorTab.Level;
+            if (_playsWhenOpened)
+                await _parentViewModel.Game.PlayAsync();
         }
 
         private async Task LoadProjectInternal(string filePath)
