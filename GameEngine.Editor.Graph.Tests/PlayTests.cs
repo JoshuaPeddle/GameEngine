@@ -77,6 +77,16 @@ public class PlayTests
         Assert.That(game.Problem, Does.Contain("Deeper").And.Contain("calls itself").And.Not.Contain("   at ").And.Not.Contain("----"));
     }
 
+    // The game's own words are not .NET's.
+    [Test]
+    public async Task AGameThatOnlyTalksAboutAnOverflowIsBelieved()
+    {
+        using var game = await Start("System.Console.OpenStandardError().Write(System.Text.Encoding.UTF8.GetBytes(\"Stack overflow.\\nhow deep can it go\\n\")); System.Threading.Thread.Sleep(50); Environment.Exit(1);");
+        await Tick(game);
+
+        Assert.That(game.Problem, Does.StartWith("The game closed by itself").And.Contain("how deep can it go"));
+    }
+
     // What the panel tells people on Windows. Should this ever fail, Play can be offered there.
     [Test, Platform("Win")]
     public async Task OnWindowsPlayRefusesByItself()

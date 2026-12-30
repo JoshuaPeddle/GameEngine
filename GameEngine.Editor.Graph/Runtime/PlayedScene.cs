@@ -150,12 +150,14 @@ public sealed class PlayedScene : IDisposable
     {
         if (string.IsNullOrWhiteSpace(line)) return;
         // .NET's last words when a method calls itself without end: thousands of lines, of which
-        // one says it all.
-        if (line.StartsWith("Stack overflow", StringComparison.Ordinal)) { overflow = ""; return; }
-        if (overflow != null)
+        // one says it all. A game can print those words too, so they count only when nothing but
+        // the list of calls follows, and only once the process has ended.
+        if (line.StartsWith("Stack overflow", StringComparison.Ordinal)) overflow = "";
+        else if (overflow != null)
         {
-            if (overflow.Length == 0 && line.StartsWith("   at ", StringComparison.Ordinal)) overflow = line[6..].Split('(')[0];
-            return;
+            bool isCall = line.StartsWith("   at ", StringComparison.Ordinal);
+            if (!isCall && !line.StartsWith("Repeat", StringComparison.Ordinal) && !line.StartsWith("---", StringComparison.Ordinal)) overflow = null;
+            else if (isCall && overflow.Length == 0) overflow = line[6..].Split('(')[0];
         }
         printed.Enqueue(line.Length <= PlayOutput.KeptOfALine ? line : line[..PlayOutput.KeptOfALine]);
         while (printed.Count > 20) printed.TryDequeue(out _);
@@ -214,6 +216,7 @@ public sealed class PlayedScene : IDisposable
                 : "The game closed by itself. That happens when it calls Environment.Exit, overflows the stack or runs out of memory." + (said.Length > 0 ? "\n" + said : "");
             return null;
         }
+        overflow = null;
         foreach (var line in answer.Log) Remember(line);
         if (answer.WouldUseRealFiles) { Kill(); Problem = "Play is off here, because this system would give the game your real saves."; return null; }
         (playing, watched) = (answer.Scene, answer.Watched);

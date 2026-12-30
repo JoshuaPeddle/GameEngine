@@ -332,6 +332,7 @@ public sealed class LogicPanel : UserControl
         status.Text = opened.Compilation.GetTypeByMetadataName("GameEngine.Core.Scene") == null
             ? "The engine could not be found from this project. Build it once, and its scenes appear here."
             : "This project has no scenes.";
+        Say("There is nothing to show yet", status.Text);
         return Task.CompletedTask;
     }
 
@@ -467,7 +468,37 @@ public sealed class LogicPanel : UserControl
     private static string Errors(int count) => count == 1 ? "1 error" : $"{count} errors";
 
     // For a host to say why there is nothing newer to show.
-    public void Tell(string message) => status.Text = message;
+    // With nothing drawn yet it stands in the middle, where somebody looks for the graph.
+    public void Tell(string message)
+    {
+        status.Text = message;
+        if (Canvas.Graph == null) Say("There is nothing to show yet", message);
+    }
+
+    // Another game is being opened. The first reading takes seconds, more on a busy machine, and
+    // the last game's graph must not stand there meanwhile.
+    public void BeginReading()
+    {
+        StopPlaying();
+        reading?.Cancel();
+        (project, shown, scene, previous, unread) = (null, null, null, null, null);
+        history.Clear();
+        toggled.Clear();
+        back.IsEnabled = false;
+        heading.Text = "";
+        ListScenes(null);
+        contents.Items.Clear();
+        Canvas.Clear();
+        list.Show(null);
+        status.Text = "";
+        Say("Reading the game's code\u2026", "The first time takes a few seconds.");
+    }
+
+    private void Say(string what, string how)
+    {
+        (nothingHere.Text, howToGetIt.Text) = (what, how);
+        nothing.IsVisible = true;
+    }
 
     private void Tell(Exception problem) => status.Text = "The graph could not be drawn: " + problem.Message;
 

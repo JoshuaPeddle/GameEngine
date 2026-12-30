@@ -18,6 +18,7 @@ public sealed class GraphCanvas : Control
     public const float MinimumZoom = 0.05f;
     public const float MaximumZoom = 2.5f;
 
+    private static readonly IBrush Nothing = Brush.Parse(GraphPainter.Background.ToString());
     private static readonly IPen FocusPen = new Pen(Brush.Parse("#7FB2FF"), 2);
 
     private GraphView? graph;
@@ -69,6 +70,15 @@ public sealed class GraphCanvas : Control
         if (keepPlace) { SettleMap(); InvalidateVisual(); }
         else if (littleRoom) Start();
         else Fit();
+    }
+
+    // Nothing to show for now, because another game is being read.
+    public void Clear()
+    {
+        gliding++;
+        (graph, start, shownLast, mapAt) = (null, null, null, null);
+        State = new PaintState();
+        InvalidateVisual();
     }
 
     private GraphNode? start;
@@ -405,7 +415,7 @@ public sealed class GraphCanvas : Control
     public override void Render(DrawingContext context)
     {
         if (graph != null) context.Custom(new Draw(new Rect(Bounds.Size), graph, state, Pan, Zoom, MapPlace, MapIsFaint));
-        else context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        else context.FillRectangle(Nothing, new Rect(Bounds.Size));
         if (IsFocused) context.DrawRectangle(FocusPen, new Rect(Bounds.Size).Deflate(1));
     }
 

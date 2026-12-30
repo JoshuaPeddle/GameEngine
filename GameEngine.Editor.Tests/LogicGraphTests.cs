@@ -618,6 +618,27 @@ public class LogicGraphTests
         Assert.That(canvas.MapPlace, Is.Null, "nothing to show when all of it is on screen");
     }
 
+    [AvaloniaTest]
+    public void WhileAGameIsReadItSaysSoAndShowsNoOther()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var go = new TaskCompletionSource();
+        _panel.OpenProject = async (project, _) => { await go.Task; return LogicProject.From(project, Compile()); };
+        File.WriteAllText(PathOf("Other.csproj"), "<Project />");
+        Editor.ProjectEditor.ProjectFolderPath = PathOf("Other.csproj");
+        Pump(300);
+
+        string Said() => string.Join('\n', _panel.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+        Assert.That(Said(), Does.Contain("Reading the game's code"));
+        Assert.That((Graph.Canvas.Graph, Graph.Scene), Is.EqualTo(((object?)null, (object?)null)), "not the last game's graph");
+
+        go.SetResult();
+        Wait(() => Graph.Scene?.Name == "HopScene");
+        Assert.That(Said(), Does.Not.Contain("Reading the game's code"));
+        Assert.That(Rows, Does.Contain("Score = 100"));
+    }
+
     // A game that was just cloned: nothing has fetched the engine yet.
     [AvaloniaTest]
     public void AProjectThatWasNeverBuiltSaysSoAndAppearsAfterTheBuild()
