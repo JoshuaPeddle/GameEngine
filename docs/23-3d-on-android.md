@@ -6,7 +6,8 @@ engine's ordinary 2D drawing over it. The code is in [`spikes/graphics-3d-androi
 ## Verdict
 
 **The two layers work together on one strong phone, reliably. That is not yet enough to build on.**
-Two of [four proofs](#the-four-proofs) are done. A weaker phone, and a full game on a warm phone without a charger, are missing.
+Three of [four proofs](#the-four-proofs) are done, one of them with a change. A weaker phone is missing, and none is at hand, so
+[3D on Android can only be called experimental](18-3d-graphics.md#which-phones).
 
 - Both layers show the same tick, touches reach the right one, and the app survives rotation, leaving, locking the screen
   and the loss of the GPU, 20 times each. Three faults had to be repaired for that.
@@ -14,6 +15,12 @@ Two of [four proofs](#the-four-proofs) are done. A weaker phone, and a full game
   processor time, not 2 ms. A second thread now does it while the game waits for the screen, which was not one of the
   changes allowed beforehand. The price is part of a second core, and in the slowest 1 % of frames the game's thread still
   waits 10 to 12 ms.
+- **A full game must paint its 2D layer smaller or less often.** With 3D filling most of each frame on a warm phone, 28 % of
+  pictures came late with a heavy 2D layer at full size, 1.8 % at three quarters and none at half size.
+
+**Android's power saving mode was on for every measurement on the phone.** The phone's settings history shows it on since
+21 December 2026, before the first of these tests. During proof c it held the processor at 70 to 79 % of its top speed. So frame
+times may be better in the normal mode, and battery use may be higher. Neither was measured.
 
 ![The proof on the phone](graphics-3d/phone.jpg)
 
@@ -21,28 +28,30 @@ Two of [four proofs](#the-four-proofs) are done. A weaker phone, and a full game
 |---|---|---|
 | Together | The same tick in all 1,193 frames of a recording, at the top and bottom of 2D and in 3D | Met |
 | Smooth | 16.6 ms at the median. The app counts 3 to 5 late frames a minute (0.1 %), Android's compositor none | Met |
-| After 10 minutes | The same, but the phone stayed at 30 C | Met, heat not tested |
+| After 10 minutes | The same, but the phone stayed at 30 C | Met. For a warm phone see [proof c](#proof-c-a-full-frame-on-a-warm-phone-without-a-charger) |
 | Cost of 2D, limit 2 ms | 8.5 ms as designed. 0 ms at the median on the game's thread and 7 to 8 ms on a second one after the change | **Failed as designed**, met after changing the approach |
 | Touch, one finger | 40 of 40 reached the right layer, none reached both | Met |
 | Interruptions | 20 of 20 pauses, rotations, returns and screen locks, with the same tick | Met after a repair |
 | Device loss | 20 of 20 recovered in at most 0.2 s, 17 of them inside a frame, state kept | Met after a repair |
 | Memory | 279 MB before all of that, 289 MB after. 281 MB throughout the 11 minutes | Met after a repair |
-| Battery | | Not measured |
+| Full frame, warm phone, 2D at full size | 588 of 2,071 pictures late, 28 % | **Failed**, met at half size |
+| Heat | 37.1 C and thermal status 1 at most, in 16 minutes without a charger | Met |
+| Battery, power saving on | 12.1 % of a full battery an hour | Met |
 
 Two more limits of these results:
 
 - The app is **a bare Android activity**. The plan asked for our normal app, which uses Avalonia. That is not done, and a 3D
   game on a phone would need a host of its own with sound and lifecycle.
 - The 2D layer covers the screen but is **light**: one screen of text, 20 sprites and a button. 3D leaves about half of
-  each frame free.
+  each frame free. Only proof c used a heavier scene and layer.
 
 ## The four proofs
 
 | | What | Limit, set before | State |
 |---|---|---|---|
 | a | Recording, touch, rotation, leaving, locking the screen and device loss on the final build | 20 of 20 each. A loss in the middle of a frame, and any other fault, must recover too | **Passed** |
-| b | A second, weaker phone. Whether Dawn starts there comes first | The layers agree, nothing crashes, and at the low level at least 30 pictures a second | Open |
-| c | A scene that needs most of each frame under a heavy full-screen 2D layer, on a warm phone without its charger | It is known at which load and at which 2D size pictures begin to come late, and what an hour costs in battery | Open |
+| b | A second, weaker phone. Whether Dawn starts there comes first | The layers agree, nothing crashes, and at the low level at least 30 pictures a second | **Open.** No such phone at hand. [Ways to get one](18-3d-graphics.md#which-phones) |
+| c | A scene that needs most of each frame under a heavy full-screen 2D layer, on a warm phone without its charger | It is known at which load and at which 2D size pictures begin to come late, and what an hour costs in battery | **Passed with a change:** 2D at half size |
 | d | The binding and Dawn's Android library from the same version | Built from the same commit, and a passes with it | **Passed** |
 
 ### Proof c: what counts, written before the run
@@ -63,6 +72,35 @@ then become the package's rule. **If half size fails too**, painting 2D on the p
 thing to try is painting it on the GPU.
 
 If the phone does not reach 34 C, heat stays untested and the document says so.
+
+### Proof c: a full frame on a warm phone without a charger
+
+**Passed with a change**, with power saving on. 3D drew 2.2 million triangles. The battery was at 36.7 to 37.1 C during the counts,
+which are Android's own, 40 seconds each:
+
+| 2D layer | Late on the screen | Median between frames | Painting 2D, second thread | |
+|---|---|---|---|---|
+| Full size, changing in every frame | 588 of 2,071 (28 %) | 21.9 ms | 18.5 ms | Failed |
+| Three quarters | 47 of 2,621 (1.8 %) | 16.7 ms | 11.1 ms | Failed |
+| **Half size** | **0 of 2,659** | 16.6 ms | 6.1 ms | **Passed** |
+| Full size, changing once a second | 0 of 2,669 | 16.6 ms | | Passed |
+| None | 0 of 2,655 | 16.6 ms | | |
+
+| Heat and battery | Measured | Limit |
+|---|---|---|
+| Battery temperature | 37.1 C at most | 42 C |
+| Thermal status | 1 at most, 0 after a minute of the ordinary scene | 1 |
+| An hour of the ordinary scene | 601 mA, 12.1 % of a full battery | 25 % |
+| An hour of the full frame with 2D at full size | 1,147 mA, 23.3 % | None set |
+
+- **The rule for the package:** under a full frame, 2D that changes in every frame is painted at half size. 2D that changes
+  seldom is painted only then and may stay at full size.
+- Painting the heavy layer at full size takes longer than a whole frame, so a second thread cannot hide it. Three quarters fits on
+  average and still misses. The app's own count showed no late frame there, so only Android's count can be trusted for this.
+- In a trial on the charger three quarters had 0 late. It is on the edge, which is one more reason for half size.
+- Whether full size passes with power saving off is not known.
+- The battery gauge moves in steps of 4.9 mAh, and the ordinary scene used ten of them, so its figure is good to about a tenth.
+  The full frame drew about 50 pictures a second and not 60. The screen was at brightness 72 of 255.
 
 ### Proof a: the final build, 20 times
 
@@ -137,7 +175,7 @@ Skipping the painting when nothing in 2D changed removes even those, and most ga
 the package. Showing the last 2D picture when a new one is not ready was considered as a last resort and dropped: it
 is not needed, and it would give up the agreement between the layers.
 
-A game that uses much more of its 16.7 ms has less room to hide this. A test scene with a full frame is part of step 6.
+A game that uses much more of its 16.7 ms has less room to hide this. [Proof c](#proof-c-a-full-frame-on-a-warm-phone-without-a-charger) shows how much.
 
 ## From a touch to the screen
 
@@ -189,7 +227,7 @@ Eleven minutes at full resolution, with all of the 2D layer changing in every fr
 
 The phone did not get warm, so this says nothing about a warm one. It was connected to a charger that was not
 charging. Drawing 3D at 0.75 or 0.6 of the resolution changed no frame time, because the screen's 60 Hz is the limit.
-What it saves in power is part of the battery test.
+What it saves in power was not measured.
 
 ## One version of Dawn
 
@@ -217,6 +255,7 @@ hour on two old cores. The package needs that build in its own CI, and a check t
 ## Not tested
 
 - Any other phone, and Android versions other than 17.
+- The phone without its power saving mode, and more than 16 minutes without a charger.
 - Two fingers at once: `adb` sends one.
 - .NET 11 with the final code. An earlier build of this app ran on it for 17 minutes: 40 touches, 20 pauses, rotations, returns
   and screen locks, and a recording of 1,200 frames, all right. It builds with nothing changed but the target, needs Java 21, and the package grows
@@ -231,7 +270,7 @@ dotnet build -c Release spikes/graphics-3d-android
 INSTALL=1 spikes/graphics-3d-android/test/record.sh mine
 ```
 
-[`test`](../spikes/graphics-3d-android/test) also has `endure.sh`, `late.sh`, `ten.sh` and `delay.sh`. The app takes single orders
+[`test`](../spikes/graphics-3d-android/test) also has `endure.sh`, `late.sh`, `ten.sh`, `delay.sh` and `full.sh`. The app takes single orders
 too: `adb shell am broadcast -a proof3d.do -p dev.gameengine.proof3d --es do loss`.
 
 ## What counts, written before the first measurement

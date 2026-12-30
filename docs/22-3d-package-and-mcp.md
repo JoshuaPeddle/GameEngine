@@ -16,7 +16,8 @@ and imported models, shadows, sky and physics, on desktop and one phone.
   display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
 - **No change to the engine was needed** for 3D to appear in its own headless capture.
 - **The phone is half answered.** On one strong phone the 2D and 3D layers work together, but not in the way designed
-  at first, and [two of four proofs are still missing](23-3d-on-android.md#the-four-proofs).
+  at first: under a full frame, 2D that keeps changing is painted at half size. [Three of four proofs](23-3d-on-android.md#the-four-proofs)
+  have passed. No weaker phone has run it, so 3D on Android would start as [experimental](18-3d-graphics.md#which-phones).
 - **18 to 28 agent sessions** to something that can be announced, without an iPhone. The browser comes after, and seven
   rules keep the way to it open.
 
@@ -427,7 +428,7 @@ pull request. Effort is judgement. Waiting for review and devices will take long
 
 | Step | What it delivers | Sessions | Stop and choose again if |
 |---|---|---|---|
-| 1. Phone | 3D and the 2D layer together on Android phones: the four proofs that are left | 1 to 2 | The layers disagree, or a phone of 2019 with Vulkan 1.1 cannot run the scene at 30 pictures a second at the low level |
+| 1. Phone | 3D and the 2D layer together on Android phones. Left: the proof on a weaker phone | 1 to 2 | The layers disagree, or a phone of 2019 with Vulkan 1.1 cannot run the scene at 30 pictures a second at the low level |
 | 2. Core | World, shapes, strict formats with schemas, renderer, releasing, picture tests in CI on SwiftShader | 3 to 4 | A change to the engine's own classes turns out to be needed that breaks 2D games |
 | 3. Android host | A 3D game from the template on a phone: sound, lifecycle, Back, rotation, 2D touch, packaging | 2 to 3 | A game cannot use the engine's sound and lifecycle without Avalonia |
 | 4. Server | The eight tools without import, then **both trial games again** | 3 to 4 | Either game needs more than half the calls of its first run, or its agent writes drawing code |
@@ -447,7 +448,7 @@ animation by agents, and it had no rule for stopping after step 1. The iPhone wa
 - the 2D layer costs at most 2 ms a frame **on the processor** when all of it changes,
 - touch, rotation, switching apps and locking the screen work **20 times** in a row, **in the normal app**, and memory does not grow.
 
-The first is met on one phone, which stayed cool. **The second failed as designed**: painting takes 7 to 8 ms of processor
+The first is met on one phone, which stayed cool. On a warm one with a full frame it is met only with 2D at half size. **The second failed as designed**: painting takes 7 to 8 ms of processor
 time. It was met only for the game's own thread, after changing the approach to a second thread. The third was done 10
 times at first, then 20 times with locking the screen, but in a small app of its own without Avalonia.
 [The results](23-3d-on-android.md) say what that means and what is still to prove.
@@ -456,7 +457,7 @@ times at first, then 20 times with locking the screen, but in a small app of its
 
 | Risk | What we do |
 |---|---|
-| Painting 2D on the processor is too slow on weaker phones | Already true on a strong one: [7 to 8 ms](23-3d-on-android.md), hidden by a second thread. Repaint only when something changed, paint at half size, or paint 2D on the GPU, which is not tried |
+| Painting 2D on the processor is too slow on weaker phones | Already true on a strong one: [7 to 8 ms](23-3d-on-android.md) for a light layer, hidden by a second thread, and 18 ms for a heavy one, which is not. Paint at half size, or only when something changed: both passed there. Next would be painting 2D on the GPU, which is not tried |
 | One person maintains the WebGPU binding | All use of it sits in one internal layer. Google publishes Dawn for Android and Apple |
 | The driver package for headless pictures falls behind | Pin it. The system's own software driver is the second choice |
 | Pictures look right and the game runs badly | `measure` warns by budget. A phone test before every release |
@@ -518,7 +519,9 @@ Safari, then physics.
 
 ## Decisions needed
 
-1. **Go on to step 2?** Default: not before [the four proofs](23-3d-on-android.md#the-four-proofs) are in.
+1. **Go on to step 2 without a weaker phone?** [Three of four proofs](23-3d-on-android.md#the-four-proofs) are in, and no such phone
+   is at hand. Default: yes, because steps 2 and 4 do not depend on it, with 3D on Android called
+   [experimental](18-3d-graphics.md#which-phones) and step 7 kept open until one has passed.
 2. **First phone platform.** Default: Android. An iPhone needs our own Jolt build and a separate way to draw.
 3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking on a phone. [It builds](23-3d-on-android.md#not-tested).
 4. **When to try the browser.** Default: after step 7.

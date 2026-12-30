@@ -16,7 +16,7 @@ drain() { # LABEL MINUTES
   c1=$(charge); t1=$(date +%s); full=$(phone shell dumpsys battery | tr -d '\r' | awk '/^  level/{print $2}')
   awk -v a="$c0" -v b="$c1" -v s=$((t1 - t0)) -v l="$full" -v n="$1" 'BEGIN{h=(a-b)/1000*3600/s; whole=b/1000/(l/100); printf "== %s: %.0f mA, %.1f %% of a full battery an hour, over %d s\n", n, h, 100*h/whole, s}' | tee -a "$L"
 }
-order more="$2"; sleep 1; order heavy=1; sleep 2; echo "== memory $(memory) MB" | tee -a "$L"
+order more="$2"; sleep 1; order heavy=1; sleep 2; echo "== memory $(memory) MB, power saving $(saving)" | tee -a "$L"
 drain "full frame, heavy 2D" "${minutes:-7}"
 S=${TRIAL:+15}; S=${S:-40}
 late "warm, 2D at full size" "$S"

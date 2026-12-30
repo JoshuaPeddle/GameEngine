@@ -1,6 +1,7 @@
 # Raw output of the phone tests
 
-One Galaxy S24 Ultra, Android 17, 30 December 2026, screen at 2340x1080 and 60 Hz. The scripts are in [`../test`](../test).
+One Galaxy S24 Ultra, Android 17, 30 December 2026, screen at 2340x1080 and 60 Hz. **Android's power saving mode was on in all of them**
+(`adb shell settings get global low_power` gives 1). The scripts are in [`../test`](../test).
 
 | File | What | Made with |
 |---|---|---|
@@ -11,6 +12,7 @@ One Galaxy S24 Ultra, Android 17, 30 December 2026, screen at 2340x1080 and 60 H
 | `endurance-leak.txt` | The try before it, which failed on memory. The beginning of its log is lost | `test/endure.sh` |
 | `touch-delay.txt` | From a touch to the screen | `test/delay.sh` |
 | `filling-a-frame.txt` | How many things fill a frame without 2D | `test/fill.sh` |
+| `full-frame-on-battery.txt` | Proof c: 16 minutes without a charger, heat, battery and late pictures by 2D size | `test/full.sh`, 21,000 things |
 | `net11.txt` | The vector check and a minute of 3D on .NET 11 | by hand |
 | `2d-cost.txt` | Step times of the ways to bring 2D to the GPU | orders sent by hand |
 

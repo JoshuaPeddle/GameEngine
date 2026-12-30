@@ -26,6 +26,7 @@ finish() {
   phone shell am force-stop --user 0 $APP; [ -z "$PHONE_LOCK" ] || rm -rf "$PHONE_LOCK"
 }
 heat() { phone shell dumpsys battery | awk '/^  temperature/{print $2}' | tr -d '\r'; }
+saving() { phone shell settings get global low_power | tr -d '\r'; }
 front() { phone shell dumpsys activity activities | grep -m1 topResumedActivity | grep -q $APP; }
 open() { phone shell input keyevent KEYCODE_WAKEUP; phone shell am start -W --user 0 -n $APP/.MainActivity | grep Error; }
 order() { phone shell am broadcast --user 0 -a proof3d.do -p $APP --es do "$1" > /dev/null; }
@@ -38,5 +39,5 @@ late() {
   front || { echo "the app is not in front" | tee -a "$L"; exit 5; }
   [ "$(heat)" -lt 420 ] || { echo "too hot: $(heat)" | tee -a "$L"; exit 4; }
   sleep 4; phone shell dumpsys SurfaceFlinger --timestats -clear > /dev/null; order zero; sleep "$2"; order count; sleep 1
-  { echo "== $1, battery $(heat) tenths C"; log | grep TOTAL | tail -1; log | grep STEPS | tail -1; phone shell dumpsys SurfaceFlinger --timestats -dump | python3 "$HERE/shown.py"; } | tee -a "$L" | grep -E "^==|TOTAL|screen:" | cut -c1-230
+  { echo "== $1, battery $(heat) tenths C, power saving $(saving)"; log | grep TOTAL | tail -1; log | grep STEPS | tail -1; phone shell dumpsys SurfaceFlinger --timestats -dump | python3 "$HERE/shown.py"; } | tee -a "$L" | grep -E "^==|TOTAL|screen:" | cut -c1-230
 }
