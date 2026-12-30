@@ -13,7 +13,7 @@ using Texture = WebGpuSharp.Texture;
 
 namespace Proof3D;
 
-public sealed record Settings(float Scale = 1, float LayerScale = 1, uint Samples = 4, int Shadow = 1024, bool Early = true, bool Hint = true, bool TwoD = true, bool Skip = false, int Hold = 0, bool Shared = true);
+public sealed record Settings(float Scale = 1, float LayerScale = 1, uint Samples = 4, int Shadow = 1024, bool Early = true, bool Hint = true, bool TwoD = true, bool Skip = false, bool Shared = true);
 
 // One thread, one loop: wait for the screen, tick the engine, paint 2D and record 3D from that same tick, show both at once.
 public sealed class Loop
@@ -41,7 +41,7 @@ public sealed class Loop
     private int _picture, _painted;
     private double _waited;
     private readonly List<double> _counted = [];
-    private int _held, _skipped;
+    private int _skipped;
     private double _interval;
     private Hint? _hint;
 
@@ -273,15 +273,12 @@ public sealed class Loop
         long from = Stopwatch.GetTimestamp();
         if (_painting)
         {
-            if (_sheet!.Wait(_settings.Hold > 0 && _sheet.Any ? _settings.Hold : Timeout.Infinite))
-            {
-                _engine.ReleaseRenderSnapshot();
-                _sheet.Accept();
-                (_painting, _painted) = (false, _picture);
-                Note("(beside: paint 2D", _sheet.PaintMilliseconds);
-                Note("lock and unlock)", _sheet.LockMilliseconds);
-            }
-            else _held++;
+            _sheet!.Wait();
+            _engine.ReleaseRenderSnapshot();
+            _sheet.Accept();
+            (_painting, _painted) = (false, _picture);
+            Note("(beside: paint 2D", _sheet.PaintMilliseconds);
+            Note("lock and unlock)", _sheet.LockMilliseconds);
         }
         _waited = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
         return _sheet!.Front;
@@ -334,15 +331,14 @@ public sealed class Loop
         switch (words[0])
         {
             case "loss": Expect(); wgpuDeviceForceLoss((nuint)WebGPUMarshal.GetHandle(_gpu!.Device), 1, default); break;
-            case "zero": _counted.Clear(); (_held, _skipped) = (0, 0); break;
+            case "zero": _counted.Clear(); _skipped = 0; break;
             case "count":
                 _counted.Sort();
                 double minutes = _counted.Sum() / 60000;
-                _log(string.Create(CultureInfo.InvariantCulture, $"TOTAL {minutes:0.00} min, {_counted.Count} frames, median {At(_counted, 0.5):0.0}, p95 {At(_counted, 0.95):0.0}, p99 {At(_counted, 0.99):0.0}, longest {At(_counted, 1):0.0} ms, late a minute {_counted.Count(i => i > 25) / minutes:0.0}, over 33 ms a minute {_counted.Count(i => i > 33.4) / minutes:0.0}, held {_held}, skipped {_skipped}; {_settings}"));
+                _log(string.Create(CultureInfo.InvariantCulture, $"TOTAL {minutes:0.00} min, {_counted.Count} frames, median {At(_counted, 0.5):0.0}, p95 {At(_counted, 0.95):0.0}, p99 {At(_counted, 0.99):0.0}, longest {At(_counted, 1):0.0} ms, late a minute {_counted.Count(i => i > 25) / minutes:0.0}, over 33 ms a minute {_counted.Count(i => i > 33.4) / minutes:0.0}, skipped {_skipped}; {_settings}"));
                 break;
             case "2d": _settings = _settings with { TwoD = Value() > 0 }; break;
             case "skip": _settings = _settings with { Skip = Value() > 0 }; break;
-            case "hold": _settings = _settings with { Hold = (int)Value() }; break;
             case "shared": _settings = _settings with { Shared = Value() > 0 }; break;
             case "calm": _scene.Calm = Value() > 0; break;
             case "priority":

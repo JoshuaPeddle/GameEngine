@@ -22,6 +22,7 @@ the behavioural claims.
 | [`19-script-reports.md`](19-script-reports.md) | Script reports: what a slow frame spent its time on, the JSON shape, limits for tests, and what measuring costs. |
 | [`20-analyzer.md`](20-analyzer.md) | The compiler warnings shipped with the engine: each rule, how to turn it off, and how the editor can show them. |
 | [`22-3d-package-and-mcp.md`](22-3d-package-and-mcp.md) | Design for an opt-in 3D package and a separate MCP server: scene model, pictures without a GPU, tools, plan, and what the browser would need. |
+| [`23-3d-on-android.md`](23-3d-on-android.md) | 3D with the 2D layer on top on an Android phone: limits set beforehand, results, faults found, and which phones it needs. |
 
 ## How these fit together
 

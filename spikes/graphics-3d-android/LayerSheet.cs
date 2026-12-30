@@ -70,7 +70,6 @@ public sealed unsafe class LayerSheet : IDisposable
     public double PaintMilliseconds { get; private set; }
     public double LockMilliseconds { get; private set; }
     public bool Shared { get; }
-    public bool Any => _shown is not null;
     public Renderer.Front Front => (_fresh ?? _shown)!.Front;
 
     public LayerSheet(Gpu gpu, Renderer renderer, int width, int height, bool shared)
@@ -116,8 +115,12 @@ public sealed unsafe class LayerSheet : IDisposable
 
     public void Start(Action<SKCanvas> paint)
     {
-        _slot = _slots[_next];
-        _next = (_next + 1) % _slots.Count;
+        // Pictures that were painted and never shown can bring the turn round to the one on the screen.
+        do
+        {
+            _slot = _slots[_next];
+            _next = (_next + 1) % _slots.Count;
+        } while (Shared && _slot == _shown);
         _paint = paint;
         _wanted.Release();
     }
@@ -144,12 +147,10 @@ public sealed unsafe class LayerSheet : IDisposable
         LockMilliseconds = locking + Stopwatch.GetElapsedTime(at).TotalMilliseconds;
     }
 
-    // False when the picture is not finished in time.
-    public bool Wait(int milliseconds = Timeout.Infinite)
+    public void Wait()
     {
-        if (!_done.Wait(milliseconds)) return false;
+        _done.Wait();
         if (_problem is not null) throw new InvalidOperationException("Painting 2D failed.", _problem);
-        return true;
     }
 
     // The picture just painted is the one to show from this frame on.

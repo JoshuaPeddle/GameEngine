@@ -75,7 +75,8 @@ What this says about the design:
   [`RenderEffects`](12-render-effects.md). The spike used the unchanged `SceneCapture.Render` and got 3D
   with its 2D text on top, so `play_start` and `play_step` can show 3D in the same way.
 - **On a screen** the order is turned round: 3D owns the surface and the 2D layer is a texture blended
-  over it at the end, painted again only when it changed. This avoids handing GPU images between Avalonia and
+  over it at the end, painted again only when it changed. [Tested on a phone](23-3d-on-android.md): both layers
+  always show the same tick, and the 2D layer is painted straight into memory shared with the GPU. This avoids handing GPU images between Avalonia and
   Dawn on phones: outside Windows, Avalonia 12.2.2's Vulkan
   support accepts [only a file descriptor](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Vulkan/VulkanExternalObjectsFeature.cs).
   Avalonia controls over 3D work on macOS today and are not promised on phones.
@@ -205,6 +206,9 @@ What we found, and what follows:
   compares them with limits set from a real phone in step 6.
 - **The device can be lost at any time.** The world lives in ordinary memory, so everything on the GPU can be
   made again. After two failures the game says so instead of looping.
+- **Android 10 and Vulkan 1.1 at least.** From there on Android
+  [requires the shared pictures](https://source.android.com/docs/compatibility/10/android-10-cdd#7_1_4_2_vulkan) that make
+  the 2D layer cheap. Where they are missing all the same, it is copied instead, at half size.
 - **No Vulkan or Metal:** the game says what is missing. There is no 2D imitation of 3D.
 
 ### Rules learned from the earlier spike
@@ -216,8 +220,11 @@ What we found, and what follows:
 2. WebGPUSharp 0.6.0 never frees objects it creates, so what is made each frame or each resize is released by
    the package, and a test counts live objects.
 3. A phone's limit is often the processor recording draws, not the GPU. Measure them separately.
-4. Paint 2D panels that cost more than a millisecond off the frame's thread.
-5. After loading, drop the copies that only loading needed.
+4. Paint 2D on a thread of its own, started while the game waits for the screen. Never copy a full-size picture in
+   every frame: memory that the GPU reads can be very slow to write.
+5. A turned Android screen keeps its window, and a window holds one GPU surface: keep the surface, change its size.
+6. A device can be lost inside any call. Treat a failed call as a possible loss before treating it as a fault.
+7. After loading, drop the copies that only loading needed.
 
 ### Licences
 
@@ -423,6 +430,9 @@ pull request. Effort is judgement. Waiting for review and devices will take long
 | 7. Ready | Guide, template, notices, release packages, a sample game | 1 to 2 |
 | | **Total** | **15 to 22** |
 
+**Step 1 was done in December 2026 and passed on one phone**, with battery use still open:
+[results](23-3d-on-android.md). It used a small Android app of its own instead of the normal one with Avalonia.
+
 **Step 1 proves the most.** Pictures for agents are proven, and drawing on a phone was proven in the exploration.
 The two layers together, inside a normal game of ours on a phone, are not. It passes if:
 
@@ -437,7 +447,7 @@ surface over a separate 3D one, which Android supports and nobody here has tried
 
 | Risk | What we do |
 |---|---|
-| Painting 2D on the processor is too slow at phone resolution | Measured in step 1. Repaint only changed panels |
+| Painting 2D on the processor is too slow on weaker phones | [Measured on one strong phone](23-3d-on-android.md): 7 to 8 ms on a second core. Repaint only when something changed, or paint at half size |
 | One person maintains the WebGPU binding | All use of it sits in one internal layer. Google publishes Dawn for Android and Apple |
 | The driver package for headless pictures falls behind | Pin it. The system's own software driver is the second choice |
 | Pictures look right and the game runs badly | `measure` warns by budget. A phone test before every release |
