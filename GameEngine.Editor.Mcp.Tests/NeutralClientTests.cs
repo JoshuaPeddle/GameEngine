@@ -60,6 +60,9 @@ public class NeutralClientTests
     [TestCase("""{ "path": "a.cs", "edits": [{ "old_string": "one = 1", "new_string": "one = 9" }] }""")]
     [TestCase("""{ "path": "a.cs", "edits": [{ "path": "a.cs", "old": "one = 1", "new": "one = 9" }] }""")]
     [TestCase("""{ "edits": [{ "file_path": "a.cs", "oldText": "one = 1", "newText": "one = 9", "replace_all": "false" }] }""")]
+    [TestCase("""{ "file_path": "a.cs", "old_string": "one = 1", "new_string": "one = 9" }""")]
+    [TestCase("""{ "file_path": "a.cs", "old_string": "one = 1", "new_string": "one = 9", "expected_replacements": 1 }""")]
+    [TestCase("""{ "command": "str_replace", "path": "a.cs", "old_str": "one = 1", "new_str": "one = 9" }""")]
     [TestCase("""{ "file": "a.cs", "edits": "[{\"find\": \"one = 1\", \"replace\": \"one = 9\"}]" }""")]
     [TestCase("""{ "path": "a.cs", "edits": { "find": "one = 1", "replace": "one = 9" } }""")]
     public async Task AnEditInTheWordsOfOtherToolsIsTheSameEdit(string arguments)
@@ -67,6 +70,32 @@ public class NeutralClientTests
         await Call("files_edit", arguments);
 
         Assert.That(Read("a.cs"), Is.EqualTo("int one = 9;\nint two = 2;\n"));
+    }
+
+    // These could be about lines, positions or anything else, so nothing is guessed.
+    [TestCase("""{ "path": "n.txt", "edits": [{ "from": 10, "to": 20 }] }""", "edits[0] has no 'from'")]
+    [TestCase("""{ "path": "n.txt", "edits": [{ "from": "10", "to": "20" }] }""", "edits[0] has no 'from'")]
+    [TestCase("""{ "path": "n.txt", "edits": [{ "before": "10", "after": "20" }] }""", "edits[0] has no 'before'")]
+    [TestCase("""{ "path": "n.txt", "edits": [{ "find": 10, "replace": 20 }] }""", "edits[0].find must be a string, but was 10")]
+    [TestCase("""{ "path": "n.txt", "old_string": "1", "new_string": "9", "expected_replacements": 2 }""", "occurs 3 times in n.txt, not 2")]
+    [TestCase("""{ "command": "insert", "path": "n.txt", "old_str": "10", "new_str": "20" }""", "has no 'command'")]
+    public async Task AnEditThatCouldMeanSomethingElseIsRefused(string arguments, string expected)
+    {
+        _temporary.Write("games/Any/n.txt", "10 11 of 30");
+        await Call("files_read", """{ "path": "n.txt" }""");
+
+        Assert.That(await Refused("files_edit", arguments), Does.Contain(expected));
+        Assert.That(Read("n.txt"), Is.EqualTo("10 11 of 30"));
+    }
+
+    [Test]
+    public async Task AnEditCanSayHowOftenItsTextOccurs()
+    {
+        _temporary.Write("games/Any/n.txt", "10 10 of 30");
+
+        await Call("files_edit", """{ "path": "n.txt", "old_string": "10", "new_string": "12", "expected_replacements": 2 }""");
+
+        Assert.That(Read("n.txt"), Is.EqualTo("12 12 of 30"));
     }
 
     [Test]

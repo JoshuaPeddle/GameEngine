@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO.Enumeration;
 using System.Text;
+using System.Text.Json.Nodes;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Catalog;
 using GameEngine.Editor.Operations.Workspace;
@@ -15,17 +16,27 @@ public sealed record TextReplacement
     [Also("file_path", "file", "filename")]
     public string? Path { get; init; }
 
-    [Also("old_string", "old", "oldText", "old_str", "search", "original", "from", "before")]
+    [Also(OldText)]
     [Description("Exact text to find, including indentation. It has to occur exactly once unless 'all' is true.")]
     public required string Find { get; init; }
 
-    [Also("new_string", "new", "newText", "new_str", "replacement", "with", "to", "after")]
+    [Also(NewText)]
     [Description("Text to put in its place. Empty deletes it.")]
     public required string Replace { get; init; }
 
-    [Also("replace_all", "global")]
+    [Also(Everywhere)]
     [Description("Replace every occurrence.")]
     public bool? All { get; init; }
+
+    [Also(HowOften)]
+    [Description("Refuse unless it occurs exactly this often, and replace all of them.")]
+    public int? Times { get; init; }
+
+    // Only words that cannot mean anything else. 'from' and 'to' would also fit a range of lines.
+    internal const string OldText = "old_string old old_text old_str search original";
+    internal const string NewText = "new_string new new_text new_str replacement with";
+    internal const string Everywhere = "replace_all global";
+    internal const string HowOften = "expected_replacements count";
 }
 
 internal sealed class FileOperations(EditorSession session)
@@ -181,6 +192,33 @@ internal sealed class FileOperations(EditorSession session)
         return Written(project, full, changed.Count == 0 ? $"{path} already had that content." : $"{(exists ? "Replaced" : "Created")} {path}.");
     }
 
+    // Other tools take one edit, with its parts beside the path. That is an edit too.
+    internal static void TidyEdit(JsonObject given)
+    {
+        if (given.ContainsKey("edits"))
+            return;
+
+        var edit = new JsonObject();
+        foreach (var name in given.Select(property => property.Key).ToArray())
+        {
+            if (!ArgumentReader.Means(name, "find " + TextReplacement.OldText, "replace " + TextReplacement.NewText,
+                    "all " + TextReplacement.Everywhere, "times " + TextReplacement.HowOften))
+                continue;
+
+            var value = given[name];
+            given.Remove(name);
+            edit[name] = value;
+        }
+
+        if (edit.Count == 0)
+            return;
+
+        // The name of the only kind of edit there is says nothing more.
+        if (given["command"] is JsonValue command && command.TryGetValue<string>(out var kind) && kind is "str_replace" or "replace")
+            given.Remove("command");
+        given["edits"] = new JsonArray(edit);
+    }
+
     [Operation("files_edit", "Change part of a file", Destructive = true,
         Example = """{"path":"src/MyGame/MainScene.cs","edits":[{"find":"int lives = 3;","replace":"int lives = 5;"}]}""")]
     [Description("Replaces exact pieces of text in one file or several. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable.")]
@@ -217,7 +255,9 @@ internal sealed class FileOperations(EditorSession session)
                 problems.Add($"edits[{index}].find is empty.");
             else if (count == 0)
                 problems.Add($"edits[{index}].find does not occur in {file}. {NearestText.To(find, state.Text)}");
-            else if (count > 1 && edits[index].All != true)
+            else if (edits[index].Times is { } times && times != count)
+                problems.Add($"edits[{index}].find occurs {count} times in {file}, not {times}.");
+            else if (count > 1 && edits[index].All != true && edits[index].Times == null)
                 problems.Add($"edits[{index}].find occurs {count} times in {file}. Include more of the text around it, or set all to true.");
             else
                 state.Text = state.Text.Replace(find, replace);

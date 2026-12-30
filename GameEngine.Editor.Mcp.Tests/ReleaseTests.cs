@@ -102,6 +102,7 @@ public class ReleaseTests
         var built = await _server.DoAsync("release_build", new { platform = "desktop" });
         Assert.That(built["succeeded"]!.GetValue<bool>(), Is.True, built.ToJsonString());
 
+        Assert.That(built["package"]!["licencesToLookUp"], Is.Null, "every package it ships has its terms");
         Assert.That(Directory.EnumerateDirectories(Path.Combine(_temporary.Path, "state"), "release-*", SearchOption.AllDirectories), Is.Empty);
         Assert.That(Directory.EnumerateFiles(Path.Combine(Game, "src"), "*", SearchOption.AllDirectories).Order(), Is.EqualTo(before), "nothing is added to the project or taken from it");
 
@@ -122,6 +123,7 @@ public class ReleaseTests
             {
                 Assert.That(Run("codesign", "--verify", "--deep", "--strict", app), Is.Zero, "the signature survives packing");
                 Assert.That(File.Exists(Path.Combine(app, "Contents", "MacOS", "levels", "level1.json")), Is.True);
+                CheckNotices(File.ReadAllText(Path.Combine(app, "Contents", "Resources", "THIRD-PARTY-NOTICES.txt")));
             });
 
             using var unzipped = new TemporaryFolder();
@@ -154,6 +156,7 @@ public class ReleaseTests
             Assert.That(game.ExitCode, Is.EqualTo(3));
         }
 
+        CheckNotices(await File.ReadAllTextAsync(Directory.EnumerateFiles(unpackedHere.Path, "THIRD-PARTY-NOTICES.txt", SearchOption.AllDirectories).Single()));
         var program = entries.Single(entry => entry.Key.EndsWith("/Shipped.Desktop", StringComparison.Ordinal));
         Assert.Multiple(() =>
         {
@@ -161,6 +164,15 @@ public class ReleaseTests
             Assert.That(entries.Keys, Has.Some.EndsWith("levels/level1.json").And.Some.EndsWith("assets/images/player.png"));
             Assert.That(entries.Keys, Has.None.EndsWith(".pdb"));
         });
+    }
+
+    // Whoever gets the game gets the terms of everything in it, in full.
+    private static void CheckNotices(string notices)
+    {
+        foreach (var expected in new[] { "NVorbis 0.10.5", "Copyright (c) 2020 Andrew Ward", "NLayer 1.16.0", "Mark Heath", "ppy.SDL2-CS", "Ethan Lee", "SkiaSharp", "Avalonia", "Microsoft.NETCore.App.Runtime" })
+            Assert.That(notices, Does.Contain(expected));
+        Assert.That(notices, Does.Contain("Permission is hereby granted, free of charge").And.Contain("must not be misrepresented"));
+        Assert.That(notices, Does.Not.Contain("\nNUnit "), "tests do not ship");
     }
 
     private static int Run(string program, params string[] arguments)
