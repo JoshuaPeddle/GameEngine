@@ -80,7 +80,7 @@ degrees must be projected first. A complete file with one layer of each kind:
 ```json
 {
   "format": "world-check-layers", "version": 1, "name": "My town",
-  "projection": "+proj=tmerc +lat_0=48.95 +lon_0=-54.61 +ellps=GRS80 +units=m", "datum": "NAD83(CSRS)", "height_datum": "CGVD2013",
+  "projection": "+proj=tmerc +lat_0=43.37 +lon_0=-80.99 +ellps=GRS80 +units=m", "datum": "NAD83(CSRS)", "height_datum": "CGVD2013",
   "layers": [
     { "id": "roads", "theme": "roads", "type": "lines", "file": "roads.geojson", "date": "2024", "accuracy_m": 1.5,
       "licence": "ODbL 1.0", "origin_family": "osm", "used_to_build": ["presence", "names"] },
@@ -131,8 +131,8 @@ The end code must be 0. `requests.json`:
 {
   "format": "world-check-requests", "version": 1,
   "requests": [
-    { "id": "t0001", "kind": "top", "center": [741.1, 899.6], "size_m": 128, "pixels": 1024, "hide": [7, 13] },
-    { "id": "photo-street-photos-0", "kind": "view", "position": [370.4, -103.4, "ground+1.6"], "heading": 229.5, "pitch": 1.1, "roll": -0.6, "hfov": 65.2, "pixels": [1280, 720], "hide": [13] }
+    { "id": "t0001", "kind": "top", "center": [64, -192], "size_m": 128, "pixels": 1024, "hide": [7, 13] },
+    { "id": "photo-street-photos-0", "kind": "view", "position": [20, 35, "ground+1.6"], "heading": 90, "pitch": 1, "roll": 0, "hfov": 60, "pixels": [1280, 720], "hide": [13] }
   ]
 }
 ```
@@ -190,6 +190,7 @@ invented ones, so treat the result as a best case, and look at the pictures befo
 Roads mapped far from the real one are looked for up to about 20 m to both sides. A shift of more than 6 m counts as certain only if a stretch nearby
 shows the same one; alone it is reported as unclear. That rule rests on one real town, where 4 of 8 such shifts were yards or paths and all four of these stood alone. Two
 neighbouring stretches can both be wrong, so a bed that was found beside the stored line gets at most 0.85 confidence, 0.5 beyond 7 m, and the finding says so.
+A bed read on the stored line itself keeps its full confidence and can be wrong as well: in the Stratford test one such reading had 0.93.
 
 On real ground the road check is weaker than in invented towns. In half a kilometre of Stratford, Ontario, eleven stretches of street had a bed the lidar
 shows clearly. Moved by 2.5 and 4 m, 40 of 44 were read, 37 of them right to a metre; two were off by more than six metres, on the neighbouring ground.
