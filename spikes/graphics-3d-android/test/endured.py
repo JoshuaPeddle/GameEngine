@@ -12,7 +12,8 @@ print('left or locked and came back', len(lives) - 1, 'with the same tick', sum(
 def after(mark):
     waits = []
     for part in re.split(mark, text)[1:]:
-        found = re.search(r'SHOWN (\d+) ms after asking', part)
+        # The frame that was broken may still be shown, so the first picture that counts is the one from the new device.
+        found = re.search(r'READY .*?new device.*?SHOWN (\d+) ms after asking', part, re.S)
         waits.append(int(found[1]) if found else None)
     return waits
 for name, mark in (('device losses', r'DO loss'), ('other faults', r'DO fail')):

@@ -5,11 +5,11 @@ engine's ordinary 2D drawing over it. The code is in [`spikes/graphics-3d-androi
 
 ## Verdict
 
-**The two layers work together on one strong, cool phone. That is not yet enough to build on.**
-[Four proofs are missing](#still-to-prove).
+**The two layers work together on one strong phone, reliably. That is not yet enough to build on.**
+Two of [four proofs](#the-four-proofs) are done. A weaker phone, and a full game on a warm phone without a charger, are missing.
 
-- Both layers show the same tick, touches reach the right one, and the app survives rotation, leaving and the loss of the
-  GPU, two of these after repairs.
+- Both layers show the same tick, touches reach the right one, and the app survives rotation, leaving, locking the screen
+  and the loss of the GPU, 20 times each. Three faults had to be repaired for that.
 - **The cost of 2D failed as designed and was met after changing the approach.** Painting the full layer takes 7 to 8 ms of
   processor time, not 2 ms. A second thread now does it while the game waits for the screen, which was not one of the
   changes allowed beforehand. The price is part of a second core, and in the slowest 1 % of frames the game's thread still
@@ -23,28 +23,27 @@ engine's ordinary 2D drawing over it. The code is in [`spikes/graphics-3d-androi
 | Smooth | 16.6 ms at the median. The app counts 3 to 5 late frames a minute (0.1 %), Android's compositor none | Met |
 | After 10 minutes | The same, but the phone stayed at 30 C | Met, heat not tested |
 | Cost of 2D, limit 2 ms | 8.5 ms as designed. 0 ms at the median on the game's thread and 7 to 8 ms on a second one after the change | **Failed as designed**, met after changing the approach |
-| Touch | 20 of 20 reached the right layer, none reached both. One finger only | Met |
-| Interruptions | 10 of 10 pauses, rotations and returns, with the same tick | Met after a repair. The plan asked for 20 and for locking the screen |
-| Device loss | 10 of 10 recovered in under 0.2 s, state kept. The loss was always forced between two frames | Met after a repair |
-| Memory | 280 MB before all of that, 286 MB after. 281 MB throughout the 11 minutes | Met |
+| Touch, one finger | 40 of 40 reached the right layer, none reached both | Met |
+| Interruptions | 20 of 20 pauses, rotations, returns and screen locks, with the same tick | Met after a repair |
+| Device loss | 20 of 20 recovered in at most 0.2 s, 17 of them inside a frame, state kept | Met after a repair |
+| Memory | 279 MB before all of that, 289 MB after. 281 MB throughout the 11 minutes | Met after a repair |
 | Battery | | Not measured |
 
-Three more limits of these results:
+Two more limits of these results:
 
-- Touch, interruptions, device loss and the recording ran **before the last change** to how 2D pictures are handed over.
 - The app is **a bare Android activity**. The plan asked for our normal app, which uses Avalonia. That is not done, and a 3D
   game on a phone would need a host of its own with sound and lifecycle.
 - The 2D layer covers the screen but is **light**: one screen of text, 20 sprites and a button. 3D leaves about half of
   each frame free.
 
-## Still to prove
+## The four proofs
 
-| | What | Limit, set now |
-|---|---|---|
-| a | Recording, touch, rotation, leaving, locking the screen and device loss on the final build | 20 of 20 each. A loss in the middle of a frame, and any other fault, must recover too |
-| b | A second, weaker phone. Whether Dawn starts there comes first | The layers agree, nothing crashes, and at the low level at least 30 pictures a second |
-| c | A scene that needs most of each frame under a heavy full-screen 2D layer, on a warm phone without its charger | It is known at which load and at which 2D size pictures begin to come late, and what an hour costs in battery |
-| d | The binding and Dawn's Android library from the same version | Built from the same commit, and a passes with it |
+| | What | Limit, set before | State |
+|---|---|---|---|
+| a | Recording, touch, rotation, leaving, locking the screen and device loss on the final build | 20 of 20 each. A loss in the middle of a frame, and any other fault, must recover too | **Passed** |
+| b | A second, weaker phone. Whether Dawn starts there comes first | The layers agree, nothing crashes, and at the low level at least 30 pictures a second | Open |
+| c | A scene that needs most of each frame under a heavy full-screen 2D layer, on a warm phone without its charger | It is known at which load and at which 2D size pictures begin to come late, and what an hour costs in battery | Open |
+| d | The binding and Dawn's Android library from the same version | Built from the same commit, and a passes with it | **Passed** |
 
 ### Proof c: what counts, written before the run
 
@@ -64,6 +63,34 @@ then become the package's rule. **If half size fails too**, painting 2D on the p
 thing to try is painting it on the GPU.
 
 If the phone does not reach 34 C, heat stays untested and the document says so.
+
+### Proof a: the final build, 20 times
+
+**Passed on the third try**, on a build that names itself in the log and with the matching Dawn:
+
+| | Result |
+|---|---|
+| Recording | The same tick in all 1,196 frames, at the top and bottom of 2D and in 3D |
+| Touch | 40 of 40 reached the right layer, 20 each |
+| Pause, rotation | 20 of 20 each, and the tick stood still in every pause |
+| Leaving, locking the screen | 20 of 20 each, with the same tick |
+| Device loss | 20 of 20, a picture from the new device after 0.12 to 0.2 s. 17 of them inside a frame, at five places from before 3D is recorded to after the frame is sent |
+| Other faults | 5 of 5, after 0.17 to 0.2 s. These are errors of a kind the app does not expect. It starts again up to twice in a row and then says that it stopped |
+| Memory | 279 MB before, 289 MB after. The limit was 20 more |
+
+The first two tries are worth knowing:
+
+1. **33 MB more after 25 new devices.** Ten losses had not shown it. The binding takes two references to most of what it creates and
+   gives one back, and the app had not returned the other for the adapter, the shader and the layouts. The same test
+   without a phone, 120 new devices on a Linux server, grew from the 20th on by 0.9 MB for each device before the repair and by
+   0.1 to 0.2 MB after it. The device itself is the one type with a single reference. The first repair released it twice, which
+   Linux did not notice.
+2. **The phone was running an older app.** One built with .NET 11 and signed with another key had stayed on it, the new one could
+   not be installed over it, and the test did not check. The tests now stop unless the phone runs the build that was compiled last.
+
+### Proof d: one version of Dawn
+
+Done. Both sides come from commit `42d0e90`, and proof a ran with it. See [below](#one-version-of-dawn).
 
 ## How it works
 
@@ -111,6 +138,20 @@ the package. Showing the last 2D picture when a new one is not ready was conside
 is not needed, and it would give up the agreement between the layers.
 
 A game that uses much more of its 16.7 ms has less room to hide this. A test scene with a full frame is part of step 6.
+
+## From a touch to the screen
+
+Measured 25 times each, from the time Android gives the touch to the time its compositor shows the first picture made after it:
+
+| | Median | Range |
+|---|---|---|
+| 2D started before the wait for the screen, as now | **84 ms** | 77 to 94 |
+| 2D started after it | 74 ms | 64 to 82 |
+| Started before it, without a 2D layer | 86 ms | 75 to 93 |
+
+The 2D layer itself adds nothing. Starting early costs 10 ms, because the game then reads its input 10 ms sooner. Most of the
+rest is the queue of finished pictures. A game that needs the shortest delay can start 2D later and accept that the game's
+thread waits for it, 3 to 4 ms at the median.
 
 ## Which phones can share a picture
 
@@ -169,15 +210,16 @@ hour on two old cores. The package needs that build in its own CI, and a check t
    the loss. The app now waits a moment for that news and then recovers.
 3. **Two frames of 1,196 seemed to disagree.** A tree passed in front of the camera and covered the 3D marks. The visible
    ones matched. The scene was cleared there and the test repeated, with marks at the top and bottom of the 2D layer.
-4. **The binding's private field could be read on the Mono runtime and not on CoreCLR** with the first version of the code
+4. **Each new device left 1 MB behind.** Found by 25 in a row, not by 10.
+5. **The binding's private field could be read on the Mono runtime and not on CoreCLR** with the first version of the code
    that frees GPU objects. The generic form works on both.
 
 ## Not tested
 
 - Any other phone, and Android versions other than 17.
 - Two fingers at once: `adb` sends one.
-- The delay from a touch to the picture that shows it. Starting 2D early adds up to one screen interval to it.
-- .NET 11 for longer than a minute. It builds with nothing changed but the target, needs Java 21, and the package grows
+- .NET 11 with the final code. An earlier build of this app ran on it for 17 minutes: 40 touches, 20 pauses, rotations, returns
+  and screen locks, and a recording of 1,200 frames, all right. It builds with nothing changed but the target, needs Java 21, and the package grows
   from 12.8 to 17.7 MB. [The vector fault is gone there](18-3d-graphics.md#vector-arithmetic-on-android) in the two forms tried.
 
 ## Running it

@@ -16,7 +16,7 @@ and imported models, shadows, sky and physics, on desktop and one phone.
   display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
 - **No change to the engine was needed** for 3D to appear in its own headless capture.
 - **The phone is half answered.** On one strong phone the 2D and 3D layers work together, but not in the way designed
-  at first, and [four proofs are still missing](23-3d-on-android.md#still-to-prove).
+  at first, and [two of four proofs are still missing](23-3d-on-android.md#the-four-proofs).
 - **18 to 28 agent sessions** to something that can be announced, without an iPhone. The browser comes after, and seven
   rules keep the way to it open.
 
@@ -449,7 +449,7 @@ animation by agents, and it had no rule for stopping after step 1. The iPhone wa
 
 The first is met on one phone, which stayed cool. **The second failed as designed**: painting takes 7 to 8 ms of processor
 time. It was met only for the game's own thread, after changing the approach to a second thread. The third was done 10
-times instead of 20, without locking the screen, and in a small app of its own without Avalonia.
+times at first, then 20 times with locking the screen, but in a small app of its own without Avalonia.
 [The results](23-3d-on-android.md) say what that means and what is still to prove.
 
 ### Risks
@@ -518,7 +518,7 @@ Safari, then physics.
 
 ## Decisions needed
 
-1. **Go on to step 2?** Default: not before [the four proofs](23-3d-on-android.md#still-to-prove) are in.
+1. **Go on to step 2?** Default: not before [the four proofs](23-3d-on-android.md#the-four-proofs) are in.
 2. **First phone platform.** Default: Android. An iPhone needs our own Jolt build and a separate way to draw.
 3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking on a phone. [It builds](23-3d-on-android.md#not-tested).
 4. **When to try the browser.** Default: after step 7.
