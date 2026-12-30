@@ -202,6 +202,34 @@ public class DecisionTests
     }
 
     [Test]
+    public async Task PlayNeverSavesOverWhatSomebodyElseWroteMeanwhile([Values("level", "code")] string kind)
+    {
+        var scene = Path.Combine(Path.GetDirectoryName(Project("Hop"))!, "HopScene.cs");
+        var file = kind == "level" ? LevelFile("Hop", "level1") : scene;
+        const string theirs = """{ "entities": [ { "tag": "theirs", "components": [] } ] }""";
+        if (kind == "level")
+            EditLevel();
+        else
+        {
+            _editor.Code.Show(scene);
+            await _editor.Code.Document!.InitializeAsync();
+            _editor.Code.Document.SourceCode = "// mine";
+        }
+
+        // Straight to the disk, and with no tick of the live view between, which is the narrowest moment.
+        Write(file, theirs);
+        await _editor.Game.PlayAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.ReadAllText(file), Is.EqualTo(theirs), "what they wrote is still there");
+            Assert.That(kind == "level" ? Level.ChangedOnDisk : _editor.Code.Document!.ChangedOnDisk, Is.True, "the person is asked");
+            Assert.That(kind == "level" ? Tags.Last() : _editor.Code.Document!.SourceCode, Is.EqualTo(kind == "level" ? "entity1" : "// mine"), "and what the person wrote is still there too");
+            Assert.That(_editor.HasUnsavedWork, Is.True);
+        });
+    }
+
+    [Test]
     public void AddingComponentsGoesThroughWhatMostThingsNeed()
     {
         EditLevel();
