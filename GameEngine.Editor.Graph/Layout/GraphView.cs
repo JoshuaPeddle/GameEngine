@@ -15,6 +15,8 @@ public sealed class GraphRow
     public string? Lead { get; init; }
     public required string Text { get; init; }
     public SourceSpan? Source { get; init; }
+    // Every step a row stands for, when it sums up more than one.
+    public IReadOnlyList<SourceSpan> Sources { get; init; } = [];
     public int Site { get; init; } = -1;
     public string? Target { get; init; }
 

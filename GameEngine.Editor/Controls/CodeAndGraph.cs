@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using GameEngine.Editor.Graph.Controls;
+using GameEngine.Editor.Graph.Model;
+using GameEngine.Editor.Graph.Runtime;
+using GameEngine.Editor.Magic;
+using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.ViewModels;
+
+namespace GameEngine.Editor.Controls
+{
+    // The code editor with a graph of what the code does beside it. The graph follows the file
+    // being edited, by the person or by an agent, and the two lead to each other. It works only
+    // while it can be seen, and only looks: nothing in the code editor waits for it.
+    public sealed class CodeAndGraph : UserControl
+    {
+        private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(350);
+        private static readonly TimeSpan DiskCheck = TimeSpan.FromSeconds(1);
+
+        private readonly CodePanel _code = new();
+        private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*") };
+        private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#333"), ResizeDirection = GridResizeDirection.Columns };
+        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 16, 0) };
+        private readonly DispatcherTimer _clock;
+        private readonly Dictionary<string, CodeEditorViewModel> _opened = new();
+        private readonly Dictionary<string, string> _texts = new();
+
+        private AssetEditorViewModel? _editor;
+        private LiveLogicSource? _source;
+        private string? _projectFile;
+        private CancellationTokenSource? _reading;
+        // The file the graph was last turned to, and the one a reading under way is turning it to.
+        private CodeEditorViewModel? _followed;
+        private CodeEditorViewModel? _turningTo;
+        private DateTime _typedAt;
+        private DateTime _checkedAt;
+        private bool _textChanged;
+        private bool _caretMoved;
+
+        public CodeAndGraph()
+        {
+            AutomationProperties.SetName(Graph, "Logic graph");
+            AutomationProperties.SetName(_toggle, "Show logic graph");
+            Graph.SourcePicked += span => _ = GoToAsync(span);
+            _toggle.IsCheckedChanged += (_, _) => Arrange();
+            _code.Editor.TextArea.Caret.PositionChanged += (_, _) => _caretMoved = true;
+
+            var codeSide = new Grid { Children = { _code, _toggle } };
+            Grid.SetColumn(_splitter, 1);
+            Grid.SetColumn(Graph, 2);
+            _grid.Children.AddRange([codeSide, _splitter, Graph]);
+            Content = _grid;
+
+            _clock = new DispatcherTimer(LiveProjectViewModel.Interval, DispatcherPriority.Background, (_, _) => Tick());
+            _clock.Stop();
+            AttachedToVisualTree += (_, _) => _clock.Start();
+            DetachedFromVisualTree += (_, _) => { _clock.Stop(); _reading?.Cancel(); };
+            DataContextChanged += (_, _) => Watch(DataContext as AssetEditorViewModel);
+        }
+
+        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false, ShowsPlay = false };
+
+        /// <summary>How a project is opened for reading. Replaced in tests, which have none to restore.</summary>
+        public Func<string, CancellationToken, Task<LogicProject>>? OpenProject { get; set; }
+
+        /// <summary>The graph is up to date with the code as it is now.</summary>
+        public bool IsSettled => _reading == null && !_textChanged && _source != null;
+
+        private void Watch(AssetEditorViewModel? editor)
+        {
+            if (_editor != null)
+                _editor.Code.PropertyChanged -= OnWorkspaceChanged;
+
+            _editor = editor;
+            _code.DataContext = editor?.Code;
+            if (editor != null)
+                editor.Code.PropertyChanged += OnWorkspaceChanged;
+            Remember(editor?.Code.Document);
+        }
+
+        private void OnWorkspaceChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(CodeWorkspaceViewModel.Document))
+                Remember(_editor?.Code.Document);
+        }
+
+        // Files that were looked at earlier can still have edits that are not saved.
+        private void Remember(CodeEditorViewModel? document)
+        {
+            if (document != null)
+                _opened[ConfinedFolder.RealPath(document.FilePath)] = document;
+        }
+
+        private void Arrange()
+        {
+            var shown = _toggle.IsChecked == true;
+            _splitter.IsVisible = Graph.IsVisible = shown;
+            _grid.ColumnDefinitions[1].Width = new GridLength(shown ? 5 : 0);
+            _grid.ColumnDefinitions[2].Width = shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (!shown)
+                _reading?.Cancel();
+        }
+
+        /// <summary>Looks for something to follow. Runs on a timer while the control is on screen.</summary>
+        public void Tick()
+        {
+            if (!Graph.IsEffectivelyVisible || _editor?.ProjectEditor.ProjectFolderPath is not { Length: > 0 } project || !File.Exists(project))
+                return;
+
+            if (project != _projectFile)
+                Start(project);
+
+            NoteTyping();
+            // Opening a project takes seconds. What is typed meanwhile is read right after it, not instead of it.
+            if (_reading != null && !_source!.IsOpen)
+                return;
+
+            var now = DateTime.UtcNow;
+            if (_textChanged ? now - _typedAt >= Settle : _reading == null && now - _checkedAt >= DiskCheck)
+                _ = ReadAsync();
+            else if (_reading == null && !_textChanged)
+                FollowCaret();
+        }
+
+        private void Start(string project)
+        {
+            _reading?.Cancel();
+            _projectFile = project;
+            _opened.Clear();
+            _texts.Clear();
+            Remember(_editor!.Code.Document);
+            _followed = _turningTo = null;
+            // On this thread, where the scene compiler does the same, so that they take turns.
+            if (OpenProject == null)
+                LogicProject.Prepare();
+            _source = new LiveLogicSource(project, OpenProject);
+            _textChanged = true;
+            _typedAt = default;
+        }
+
+        // Compares references: every edit makes a new string, and an unchanged one costs nothing.
+        private void NoteTyping()
+        {
+            foreach (var (path, document) in _opened)
+            {
+                if (document.IsBusy || !document.IsDirty && !_texts.ContainsKey(path))
+                    continue;
+
+                if (!document.IsDirty)
+                    _texts.Remove(path);
+                else if (_texts.TryGetValue(path, out var known) && ReferenceEquals(known, document.SourceCode))
+                    continue;
+                else
+                    _texts[path] = document.SourceCode;
+
+                _textChanged = true;
+                _typedAt = DateTime.UtcNow;
+            }
+
+            if (_editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
+            {
+                _textChanged = true;
+                _typedAt = default;
+            }
+        }
+
+        private async Task ReadAsync()
+        {
+            _reading?.Cancel();
+            var cancel = _reading = new CancellationTokenSource();
+            var document = _editor!.Code.Document;
+            var turned = document != _followed;
+            _turningTo = document;
+            var texts = new Dictionary<string, string>(_texts);
+            var source = _source!;
+            var onScreen = Graph.Scene;
+            _textChanged = false;
+            _checkedAt = DateTime.UtcNow;
+            try
+            {
+                var (project, scene) = await Task.Run(async () =>
+                {
+                    await _oneAtATime.WaitAsync(cancel.Token);
+                    try
+                    {
+                        var read = await source.ReadAsync(texts, cancel.Token);
+                        var whole = read ?? Graph.Shown;
+                        return (read, turned && document != null && whole != null ? whole.SceneFor(source.NameOf(document.FilePath), onScreen, cancel.Token) : null);
+                    }
+                    finally
+                    {
+                        _oneAtATime.Release();
+                    }
+                }, cancel.Token);
+                if (cancel.IsCancellationRequested)
+                    return;
+
+                _followed = document;
+                if (Graph.Shown == null || project != null && Graph.Scene == null)
+                {
+                    if (project != null)
+                        await Graph.OpenAsync(project, scene);
+                }
+                else
+                {
+                    if (project != null)
+                        await Graph.UpdateAsync(project);
+                    if (scene != null && scene != Graph.Scene?.Name)
+                        await Graph.OpenSceneAsync(scene);
+                }
+
+                _caretMoved |= turned || project != null;
+                if (project != null && _editor.Live.Follow && !_code.Editor.TextArea.IsKeyboardFocusWithin)
+                    Graph.RevealChanges();
+            }
+            catch (OperationCanceledException)
+            {
+                // Something newer is being read, or nobody is looking any more.
+                _textChanged |= _reading == cancel;
+            }
+            catch (Exception problem)
+            {
+                Graph.Tell($"The graph cannot read this project: {problem.Message}");
+                _followed = document;
+            }
+            finally
+            {
+                if (_reading == cancel)
+                    _reading = null;
+                cancel.Dispose();
+            }
+        }
+
+        private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+
+        private void FollowCaret()
+        {
+            if (!_caretMoved || _editor?.Code.Document is not { IsBusy: false } document || _source == null || Graph.Shown == null)
+                return;
+
+            _caretMoved = false;
+            Graph.ShowLine(_source.NameOf(document.FilePath), _code.Editor.TextArea.Caret.Line);
+        }
+
+        private async Task GoToAsync(SourceSpan span)
+        {
+            if (_editor == null || !_editor.Code.Show(span.FilePath) || _editor.Code.Document is not { } document)
+                return;
+
+            await document.InitializeAsync();
+            // The code panel shows a file's text a moment after it was read.
+            Dispatcher.UIThread.Post(() =>
+            {
+                var editor = _code.Editor;
+                var line = Math.Clamp(LineOf(span, editor.Text), 1, editor.LineCount);
+                var place = editor.Document.GetLineByNumber(line);
+                var text = editor.Document.GetText(place);
+                editor.Select(place.Offset + text.Length - text.TrimStart().Length, text.Trim().Length);
+                editor.TextArea.Caret.Line = line;
+                editor.ScrollToLine(line);
+                _caretMoved = false;
+            }, DispatcherPriority.Background);
+        }
+
+        // The graph may have been read a few keystrokes ago, so the line is looked for near where it was.
+        private static int LineOf(SourceSpan span, string text)
+        {
+            var wanted = span.Code.Split('\n')[0].Trim();
+            var lines = text.Split('\n');
+            for (var away = 0; away < 300; away++)
+            {
+                foreach (var line in new[] { span.StartLine + away, span.StartLine - away })
+                {
+                    if (line >= 1 && line <= lines.Length && lines[line - 1].Contains(wanted, StringComparison.Ordinal))
+                        return line;
+                }
+            }
+
+            return span.StartLine;
+        }
+    }
+}

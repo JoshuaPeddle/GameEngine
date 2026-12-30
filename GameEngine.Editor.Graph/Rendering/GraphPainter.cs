@@ -14,6 +14,10 @@ public sealed record PaintState
     // Null for a step whose runs cannot be counted.
     public Func<int, long?>? Count { get; init; }
 
+    // What an edit has just changed, and how strongly that still shows, from 1 down to 0.
+    public GraphChanges? Changes { get; init; }
+    public float ChangeStrength { get; init; } = 1;
+
     // The stages a running scene is in now.
     public IReadOnlySet<string>? Current { get; init; }
 }
@@ -23,6 +27,8 @@ public sealed record PaintState
 public static class GraphPainter
 {
     public static readonly SKColor Background = SKColor.Parse("#14161B");
+    // The colour the code editor marks changed lines with.
+    private static readonly SKColor Fresh = SKColor.Parse("#C98A2B");
     private static readonly SKColor CardFill = SKColor.Parse("#21252E");
     private static readonly SKColor CardEdge = SKColor.Parse("#3A4150");
     private static readonly SKColor Ink = SKColor.Parse("#E8ECF3");
@@ -202,6 +208,11 @@ public static class GraphPainter
             using var glow = Line(Hot.WithAlpha((byte)(heat * 130)), 7);
             canvas.DrawRoundRect(SKRect.Inflate(box, 2, 2), 10, 10, glow);
         }
+        if (state.Changes is { } edit && (edit.Nodes.Contains(node.Id) || node.Rows.Any(edit.Rows.Contains)))
+        {
+            using var glow = Line(Fresh.WithAlpha((byte)(state.ChangeStrength * 200)), 5);
+            canvas.DrawRoundRect(SKRect.Inflate(box, 3, 3), 11, 11, glow);
+        }
         using (var fill = Fill(CardFill)) canvas.DrawRoundRect(box, 8, 8, fill);
         if (node.HeaderHeight > 0)
         {
@@ -248,6 +259,11 @@ public static class GraphPainter
         if (heat > 0.02f || row == state.SelectedRow)
         {
             using var band = Fill(row == state.SelectedRow ? Selected.WithAlpha(36) : Hot.WithAlpha((byte)(heat * 60)));
+            canvas.DrawRoundRect(SKRect.Create(left + 5, top - 1, node.Bounds.Width - 10, row.Height - 1), 4, 4, band);
+        }
+        if (state.Changes?.Rows.Contains(row) == true)
+        {
+            using var band = Fill(Fresh.WithAlpha((byte)(state.ChangeStrength * 80)));
             canvas.DrawRoundRect(SKRect.Create(left + 5, top - 1, node.Bounds.Width - 10, row.Height - 1), 4, 4, band);
         }
         var (label, color) = Chip(row.Kind);

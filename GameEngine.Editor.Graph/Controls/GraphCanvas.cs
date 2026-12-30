@@ -54,6 +54,7 @@ public sealed class GraphCanvas : Control
 
     public void Look(SKPoint pan, float zoom)
     {
+        gliding++;
         Zoom = Math.Clamp(zoom, MinimumZoom, MaximumZoom);
         Pan = pan;
         fitPending = false;
@@ -78,6 +79,40 @@ public sealed class GraphCanvas : Control
         float x = area.Width * zoom <= width - margin ? (width - area.Width * zoom) / 2 : margin;
         float y = area.Height * zoom <= height - margin ? (height - area.Height * zoom) / 2 : margin;
         return (new SKPoint(x - area.Left * zoom, y - area.Top * zoom), zoom);
+    }
+
+    // Brings part of the graph into view, moving no further than that takes.
+    public void Reveal(SKRect area)
+    {
+        if (Bounds.Width < 1) return;
+        const float margin = 24;
+        float left = area.Left * Zoom + Pan.X, top = area.Top * Zoom + Pan.Y, right = area.Right * Zoom + Pan.X, bottom = area.Bottom * Zoom + Pan.Y;
+        float width = (float)Bounds.Width, height = (float)Bounds.Height;
+        float x = left < margin || right - left > width - margin * 2 ? margin - left : right > width - margin ? width - margin - right : 0;
+        float y = top < margin || bottom - top > height - margin * 2 ? margin - top : bottom > height - margin ? height - margin - bottom : 0;
+        if (Math.Abs(x) + Math.Abs(y) < 1) return;
+        Glide(new SKPoint(Pan.X + x, Pan.Y + y));
+    }
+
+    private int gliding;
+
+    private void Glide(SKPoint to)
+    {
+        int mine = ++gliding;
+        if (TopLevel.GetTopLevel(this) is not { } window) { Look(to, Zoom); return; }
+        var from = Pan;
+        TimeSpan? began = null;
+        window.RequestAnimationFrame(Next);
+
+        void Next(TimeSpan now)
+        {
+            if (mine != gliding) return;
+            began ??= now;
+            double part = Math.Min(1, (now - began.Value).TotalMilliseconds / 220), eased = 1 - Math.Pow(1 - part, 3);
+            Pan = new SKPoint((float)(from.X + (to.X - from.X) * eased), (float)(from.Y + (to.Y - from.Y) * eased));
+            InvalidateVisual();
+            if (part < 1) window.RequestAnimationFrame(Next);
+        }
     }
 
     public SKPoint ToGraph(Point point) => new(((float)point.X - Pan.X) / Zoom, ((float)point.Y - Pan.Y) / Zoom);
