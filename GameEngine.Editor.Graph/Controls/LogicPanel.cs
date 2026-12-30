@@ -419,13 +419,15 @@ public sealed class LogicPanel : UserControl
 
     private static bool Same(ViewOptions a, ViewOptions b) => (a.ShowLooks, a.ShowCode, a.ExpandDepth) == (b.ShowLooks, b.ShowCode, b.ExpandDepth) && a.Toggled.SetEquals(b.Toggled);
 
+    private static string Count(int number, string what) => $"{number} {what}{(number == 1 ? "" : "s")}";
+
     private void Tell(SceneLogic logic, LogicChanges changes)
     {
         int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
         var told = new List<string>();
         if (changes.Titles.Count > 0) told.Add("Changed: " + string.Join(", ", changes.Titles.Take(4)) + (changes.Titles.Count > 4 ? $" and {changes.Titles.Count - 4} more" : "") + ".");
         if (changes.Removed.Count > 0) told.Add("Gone: " + string.Join(", ", changes.Removed.Take(4)) + (changes.Removed.Count > 4 ? $" and {changes.Removed.Count - 4} more" : "") + ".");
-        status.Text = told.Count > 0 ? string.Join(" ", told) : $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
+        status.Text = told.Count > 0 ? string.Join(" ", told) : logic.StepCount == 0 ? "No steps yet." : $"{Count(logic.Events.Count, "trigger")} and {Count(logic.Methods.Count, "behaviour")}, read from {Count(files, "source file")}."
             + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
     }
 

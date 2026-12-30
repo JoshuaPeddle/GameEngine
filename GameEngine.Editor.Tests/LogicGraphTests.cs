@@ -535,9 +535,12 @@ public class LogicGraphTests
     {
         Open();
         Edit("HopScene.cs");
-        var before = Graph.Bounds.Width;
+        var (before, middle) = (Graph.Bounds.Width, Middle());
         Drag(-60);
         Assert.That(Graph.Bounds.Width, Is.EqualTo(before + 60).Within(8));
+        Assert.That(Middle(), Is.EqualTo(middle).Within(1), "the same part of the graph stays in the middle");
+
+        double Middle() => (Graph.Canvas.Bounds.Width / 2 - Graph.Canvas.Pan.X) / Graph.Canvas.Zoom;
     }
 
     private void Drag(double by)
