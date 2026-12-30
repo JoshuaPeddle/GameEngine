@@ -11,14 +11,19 @@ public sealed class PhotoMatch
     public const int Width = 320;
     private readonly float[] _distance;
     private readonly (P2 P, double Z)[] _points;
+    private readonly bool[] _hidden;
 
-    public PhotoMatch(SKBitmap photo, ViewFrame view, Camera stated)
+    // Masks cover what belongs to the camera's own car or window, as shapes in shares of the picture's width and height.
+    public PhotoMatch(SKBitmap photo, ViewFrame view, Camera stated, IReadOnlyList<Polygon>? masks = null)
     {
         (Stated, View, Height) = (stated, view, stated.Height);
+        _hidden = [.. Enumerable.Range(0, Width * Height).Select(i => masks?.Any(m => m.Contains(new P2((i % Width + 0.5) / Width, (i / Width + 0.5) / Height))) == true)];
         using var small = photo.Resize(new SKImageInfo(Width, Height, SKColorType.Rgba8888), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
         var pixels = small.Pixels;
         Skyline = FindSkyline(pixels, Width, Height);
-        _distance = Distances(Edges(pixels), Width, Height);
+        var edges = Edges(pixels);
+        for (int i = 0; i < edges.Length; i++) edges[i] &= !_hidden[i];
+        _distance = Distances(edges, Width, Height);
         _points = [.. Outline(view)];
         Pose = Align();
     }
@@ -104,7 +109,7 @@ public sealed class PhotoMatch
         foreach (var (p, z) in _points)
         {
             var (x, y, depth) = c.Project(p, z);
-            if (depth < 0.5) continue;
+            if (depth < 0.5 || x >= 0 && y >= 0 && x < Width && y < Height && _hidden[(int)y * Width + (int)x]) continue;
             n++;
             sum += x < 0 || y < 0 || x >= Width || y >= Height ? 4 : Math.Min(6, _distance[(int)y * Width + (int)x]);
         }

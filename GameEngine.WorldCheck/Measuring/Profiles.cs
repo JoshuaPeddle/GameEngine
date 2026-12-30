@@ -104,9 +104,10 @@ public static class Profiles
         foreach (var z in lines) { double level = z[(n / 2 - 6)..(n / 2 + 7)].Average(); for (int i = 0; i < n; i++) z[i] -= level; }
         var profile = Enumerable.Range(0, n).Select(i => Statistics.Median(lines.Select(z => z[i]))).ToArray();
 
-        // How far the middle profile itself can be trusted, from how much the single lines scatter around it.
-        double noise = Statistics.Median(Enumerable.Range(2, n - 4).Select(i => 1.4826 * Statistics.Median(lines.Select(z => Math.Abs(z[i] - profile[i]))))) * 1.2533 / Math.Sqrt(lines.Length);
-        if (noise > 0.018) return null;
+        // How far the middle profile can be trusted. The noise is read within each line, from how much a sample differs from those a metre
+        // to both sides, because differences between lines are mostly the street itself changing along its way.
+        double noise = 1.2533 / Math.Sqrt(lines.Length) * Statistics.Median(lines.Select(z => 1.4826 * Statistics.Median(Enumerable.Range(2, n - 4).Select(i => Math.Abs(z[i - 2] - 2 * z[i] + z[i + 2]) / 2.449))));
+        if (noise > 0.012) return null;
         double rough = Math.Max(0.015, 1.5 * noise), sharp = Math.Max(0.05, 4 * noise);
         double best = double.MaxValue;
         (int L, int R, double[] K, double Peak) at = default;

@@ -43,7 +43,7 @@ public sealed class StreetCheck : IWorldCheck
                 c.Notes.Add($"{id}: taken from the air, so there is no skyline to measure. It is only used as a picture pair for a reader.");
                 continue;
             }
-            var match = new PhotoMatch(photo, model.View(camera), camera);
+            var match = new PhotoMatch(photo, model.View(camera), camera, Masks(f));
             var pose = match.Pose;
             c.Notes.Add(FormattableString.Invariant($"{id}: best fit after moving the camera {pose.East:0.0} m east, {pose.North:0.0} m north, {pose.Up:0.0} m up and turning it {pose.Heading:0.0} degrees; edges then differ by {pose.Residual:0.0} pixels of {PhotoMatch.Width}, {pose.Before:0.0} before. ") +
                         (pose.Trusted ? "Used." : "Too uncertain, so nothing was measured in it."));
@@ -53,6 +53,9 @@ public sealed class StreetCheck : IWorldCheck
             foreach (var m in Compare(c, layer, f, id, match.Skyline, expected, c.Views.GetValueOrDefault(id) is { } seen ? Reprojected(seen, corrected) : null)) yield return m;
         }
     }
+
+    private static Polygon[] Masks(Feature f) => f.Properties.TryGetValue("mask", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.Array
+        ? [.. m.EnumerateArray().Select(s => new Polygon([[.. s.EnumerateArray().Select(p => new P2(p[0].GetDouble(), p[1].GetDouble()))]]))] : [];
 
     // Moves the captured picture to the corrected pose instead of asking the game again.
     private static ViewFrame Reprojected(ViewFrame v, Camera to)

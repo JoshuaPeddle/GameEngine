@@ -130,7 +130,8 @@ public sealed class BuildingCheck : IWorldCheck
         void AddRoof(RoofShape? fit, double floor, Func<string, double, double, string?, Reading> read)
         {
             if (fit is null) return;
-            tall.Add(read("height", fit.Top - floor, Math.Max(0.15, fit.Sigma), null));
+            // Where no roof shape fits, a tree usually hangs over the building, and the height is the tree's.
+            tall.Add(read("height", fit.Top - floor, fit.Shape == "unclear" && shape.Area < 250 ? 3 : Math.Max(0.15, fit.Sigma), null));
             if (fit.Shape == "unclear") return;
             // Samples a metre wide round off ridges and eaves, more so on steep roofs.
             rise.Add(read("roof_rise", fit.Rise, fit.Sigma + 0.1 + 0.15 * fit.Rise, null));

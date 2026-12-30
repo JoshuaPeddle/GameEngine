@@ -124,6 +124,27 @@ public class ReviewTests
     }
 
     [Test]
+    public void AStreetThatChangesAlongItsWayIsNotNoise()
+    {
+        var truth = SyntheticWorld.Create(27);
+        var (ground, _) = truth.Lidar(27);
+        var road = truth.Roads[4];
+        var u = (road.Line[8] - road.Line[0]).Unit;
+        var g = ground.Raster!;
+        var tilted = new float[g.Width * g.Height];
+        // The cross fall swings by three percent along the street, as it does on bends and hills.
+        for (int i = 0; i < tilted.Length; i++)
+        {
+            var p = new P2(g.West + i % g.Width, g.North - i / g.Width) - road.Line[0];
+            tilted[i] = (float)(g.At(i % g.Width, i / g.Width) + 0.03 * Math.Sin(p.Dot(u) / 12) * p.Dot(u.Right));
+        }
+        var stations = Lines.Stations(road.Line, 5, 12);
+        var bed = Measuring.Profiles.Bed(stations, Raster.FromFloats(tilted, g.Width, g.Height, 1, g.West, g.North));
+        Assert.That(bed, Is.Not.Null);
+        Assert.That(bed!.Value.Edges.Offset, Is.EqualTo(0).Within(0.5));
+    }
+
+    [Test]
     public void AMapThatSidesWithThePackageAgainstItsSourceLeavesTheCaseUnclear()
     {
         var m = new Measurement { Subject = new Subject { Theme = "buildings", Kind = "house", Id = "h", Position = default, RoadDistance = 10 }, Quantity = "height", Tolerance = 0.8 };
