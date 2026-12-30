@@ -41,7 +41,7 @@
     <PackageVersion Include="SkiaSharp.Views.WindowsForms" Version="4.159.0" />
     <PackageVersion Include="System.CodeDom" Version="9.0.9" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
-    <PackageVersion Include="TextMateSharp.Grammars" Version="2.0.4" />
+    <PackageVersion Include="TextMateSharp.Grammars" Version="3.0.2" />
     <!-- Avalonia 12.1 requires 0.94.1; 0.94.2 is the current security-patched release. -->
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.2" />
     <PackageVersion Include="Xamarin.AndroidX.Core.SplashScreen" Version="1.0.1.1" />
