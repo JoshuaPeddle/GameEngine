@@ -74,13 +74,20 @@ public partial class AssetEditorWindow : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        _editor.LookForUnsavedWork();
-        if (e.Cancel || e.IsProgrammatic || !_editor.HasUnsavedWork)
-            return;
+        if (!e.Cancel && !e.IsProgrammatic)
+            e.Cancel = !MayClose();
+    }
 
-        e.Cancel = true;
+    /// <summary>Whether nothing would be lost by closing. If something would, the person is asked.</summary>
+    public bool MayClose()
+    {
+        _editor.LookForUnsavedWork();
+        if (!_editor.HasUnsavedWork)
+            return true;
+
         _editor.AsksBeforeClosing = true;
         Dispatcher.UIThread.Post(() => SaveAndCloseButton.Focus());
+        return false;
     }
 
     private async void SaveAndClose(object? sender, RoutedEventArgs e)

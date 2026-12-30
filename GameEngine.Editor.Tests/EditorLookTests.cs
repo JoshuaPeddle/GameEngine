@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using GameEngine.Editor.Controls;
@@ -104,7 +105,7 @@ public class EditorLookTests
         if (Environment.GetEnvironmentVariable("GE_EDITOR_PICTURES") is { Length: > 0 } folder)
         {
             Directory.CreateDirectory(folder);
-            picture.Save(Path.Combine(folder, $"{tab}-{size.Width}x{size.Height}{(withGame ? "" : "-empty")}.png"));
+            picture.Save(Path.Combine(folder, $"{tab}-{size.Width}x{size.Height}{(withGame ? "" : "-empty")}.png"), PngBitmapEncoderOptions.Default);
         }
 
         var parts = _window.GetVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible && control.Bounds is { Width: > 0, Height: > 0 }).ToList();

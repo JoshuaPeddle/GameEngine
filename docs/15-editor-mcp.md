@@ -186,6 +186,10 @@ Files on disk are the only truth, and nobody's work is replaced silently.
 - Replacing or deleting a file, and editing entities by number, needs the file to be as the agent
   last saw it.
 - Saves made in the editor appear in the agent's `history`.
+- The *Assistant* pane along the bottom of the editor shows the latest step and the list of all of
+  them, with the files each one touched. Selecting a step and pressing Enter goes to what it changed.
+  *Undo latest step* takes back the newest change made through these operations, under the same lock
+  and with the same refusal as `undo` below, and writes that to the history.
 - *Follow changes*, off by default, brings whatever was just changed to the front. When the agent
   plays its game, the editor shows the picture the agent got. It does not run the agent's scene: a
   scene can hang or end its process, and the editor holds the person's unsaved work.
