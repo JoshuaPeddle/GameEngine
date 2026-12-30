@@ -111,7 +111,7 @@ In the file where the assistant keeps its MCP servers. Ask the assistant itself:
 {{command}} doctor --config <file>
 ```
 
-Comments, other servers and everything else outside this entry stay as they are. If you run `--write` again later, look whether what you added to the entry by hand is still in it. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
+Comments, other servers and everything else outside this entry stay as they are. Running `--write` again keeps what you added to the entry by hand. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
 
 ### The file looks different
 
