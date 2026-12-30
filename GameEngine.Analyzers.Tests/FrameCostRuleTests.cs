@@ -65,6 +65,9 @@ public class FrameCostRuleTests
     [TestCase("foreach (var enemy in world.GetEntities()) { if (enemy.Tag is \"player\") seconds++; }", "GetEntitiesWithTag(\"player\")")]
     [TestCase("foreach (var enemy in world.GetEntities()) { if (enemy.Tag is not \"player\") continue; seconds++; }", "GetEntitiesWithTag(\"player\")")]
     [TestCase("var all = world.GetEntities(); foreach (var enemy in all) if (enemy.Tag == \"player\") seconds++;", "GetEntitiesWithTag(\"player\")")]
+    [TestCase("var all = world.GetEntities(); for (int i = 0; i < all.Count; i++) { if (all[i].Tag == \"player\") seconds++; }", "GetEntitiesWithTag(\"player\")")]
+    [TestCase("for (int i = 0; i < world.GetEntities().Count; i++) { if (world.GetEntities()[i].Tag == \"player\") seconds++; }", "GetEntitiesWithTag(\"player\")")]
+    [TestCase("var all = world.GetEntities(); for (int i = 0; i < all.Count; i++) { var enemy = all[i]; if (!enemy.HasComponent<CEnemy>()) continue; seconds++; }", "GetEntitiesWithComponents<CEnemy>()")]
     [TestCase("var first = world.GetEntities().FirstOrDefault(enemy => enemy.Tag == \"player\");", "GetEntitiesWithTag(\"player\")")]
     public void WalkingEveryEntityToFindAFewIsReported(string body, string query) =>
         Assert.That(Update(body), Is.One("GAME007", query));
@@ -83,6 +86,9 @@ public class FrameCostRuleTests
     [TestCase("foreach (var entity in world.GetEntities()) seconds += entity.Id;", TestName = "one walk that uses every entity")]
     [TestCase("var all = world.GetEntities(); if (loaded) all = world.GetEntitiesWithTag(\"player\"); foreach (var enemy in all) if (enemy.Tag == \"player\") seconds++;", TestName = "a list that may be another")]
     [TestCase("foreach (var enemy in world.GetEntities()) { if (enemy.Tag is \"player\" or \"boss\") seconds++; }", TestName = "one of two tags")]
+    [TestCase("var all = world.GetEntities(); for (int i = 0; i < 1; i++) { if (all[i].Tag == \"player\") seconds++; }", TestName = "looking at the first few")]
+    [TestCase("var all = world.GetEntities(); for (int i = 0; i < all.Count; i++) { if (all[0].Tag == \"player\") seconds++; }", TestName = "looking at the same one each time")]
+    [TestCase("var all = world.GetEntities(); for (int i = 0; i < all.Count; i++) { if (all[i].Tag == \"player\") seconds++; i += 4; }", TestName = "looking at every fifth")]
     [TestCase("seconds += world.GetEntities().Count;", TestName = "asking how many there are")]
     [TestCase("foreach (var entity in world.GetEntities()) { if (entity.Tag == \"player\") seconds++; seconds += entity.Id; }", TestName = "a filter on only part of the body")]
     [TestCase("foreach (var entity in world.GetEntities()) { if (entity.Tag == \"player\") seconds++; else seconds--; }", TestName = "a filter with another branch")]

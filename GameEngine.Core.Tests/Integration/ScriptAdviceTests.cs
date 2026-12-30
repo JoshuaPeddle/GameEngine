@@ -364,4 +364,42 @@ public class ScriptAdviceTests
         });
         Assert.That(report.Culprits.Single(culprit => culprit.Operation == ScriptOperation.TagSearch).Fix, Does.Contain("changing their tags"));
     }
+
+    private static string Advice(Action<Play> update)
+    {
+        using var engine = Load(new Play(update, entities: 1));
+        engine.StartScriptStats(new ScriptStatsOptions { BudgetSeconds = 1e-9 });
+        Run(engine, 200);
+        engine.ScriptStats!.Reset();
+        Run(engine, 100);
+        return engine.StopScriptStats()!.ToText();
+    }
+
+    [Test]
+    public void ARecursiveMeasuredMethodIsToldWhatMeasuringItCosts()
+    {
+        Assert.That(Advice(play => Descend(play, 900)), Does.Contain("is the cost of measuring").And.Contain("901 times a frame"));
+
+        static void Descend(Play play, int remaining)
+        {
+            using var _ = play.Time("Descend");
+            if (remaining > 0) Descend(play, remaining - 1);
+        }
+    }
+
+    [Test]
+    public void MeasuringAFewHundredTimesIsAdmittedToo() =>
+        Assert.That(Advice(play =>
+        {
+            for (int i = 0; i < 900; i++)
+                using (play.Time("Small")) play.Sum++;
+        }), Does.Contain("is the cost of measuring"));
+
+    [Test]
+    public void MeasuringRealWorkIsNotBlamedOnTheMeasuring() =>
+        Assert.That(Advice(play =>
+        {
+            for (int i = 0; i < 20; i++)
+                using (play.Time("Large")) play.Think(5_000);
+        }), Does.Not.Contain("cost of measuring"));
 }
