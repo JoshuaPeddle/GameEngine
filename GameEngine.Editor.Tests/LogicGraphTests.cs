@@ -573,6 +573,60 @@ public class LogicGraphTests
 
     private int LineOf(string code) => Code.Document.GetLineByOffset(Code.Text.IndexOf(code, StringComparison.Ordinal)).LineNumber;
 
+    [AvaloniaTest]
+    public void TheMapInTheCornerLeadsToAnyPartOfALargeScene()
+    {
+        var root = typeof(LogicGraphTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "RepositoryRoot").Value!;
+        Show(Path.Combine(root, "GameEngine.Demo", "GameEngine.Demo.csproj"), null);
+        Editor.Code.Show(Path.Combine(root, "GameEngine.Demo", "SceneEmberbrook.cs"));
+        Wait(() => _panel.IsSettled && Graph.Scene?.Name == "SceneEmberbrook", 90);
+        Render();
+        var canvas = Graph.Canvas;
+        var map = canvas.MapPlace!.Value;
+
+        var bottom = Avalonia.VisualExtensions.TranslatePoint(canvas, new Avalonia.Point(map.MidX, map.Bottom - 7), _window)!.Value;
+        _window.MouseDown(bottom, Avalonia.Input.MouseButton.Left);
+        _window.MouseUp(bottom, Avalonia.Input.MouseButton.Left);
+        Render();
+        var middle = (canvas.Bounds.Height / 2 - canvas.Pan.Y) / canvas.Zoom;
+        Assert.That(middle, Is.EqualTo(canvas.Graph!.Bounds.Bottom).Within(canvas.Graph.Bounds.Height * 0.03));
+        Assert.That(canvas.State.SelectedNode, Is.Null, "a click on the map is not a click on a card under it");
+
+        // A card that is shown is not left under the map.
+        foreach (var node in canvas.Graph.Nodes.Where(n => n.Rows.Count > 0 && n.Bounds.Height * canvas.Zoom < canvas.Bounds.Height - 60))
+        {
+            canvas.Reveal(node, node.Rows[0]);
+            for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 400; Thread.Sleep(5))
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            var place = new SkiaSharp.SKRect(node.Bounds.Left * canvas.Zoom + canvas.Pan.X, node.Bounds.Top * canvas.Zoom + canvas.Pan.Y, node.Bounds.Right * canvas.Zoom + canvas.Pan.X, node.Bounds.Bottom * canvas.Zoom + canvas.Pan.Y);
+            Assert.That(canvas.MapPlace!.Value.IntersectsWith(place), Is.False, node.Title);
+            Assert.That(place.Left >= 0 && place.Right <= canvas.Bounds.Width && place.Top >= 0 && place.Bottom <= canvas.Bounds.Height, node.Title);
+        }
+
+        canvas.Fit(whole: true);
+        Assert.That(canvas.MapPlace, Is.Null, "nothing to show when all of it is on screen");
+    }
+
+    // A game that was just cloned: nothing has fetched the engine yet.
+    [AvaloniaTest]
+    public void AProjectThatWasNeverBuiltSaysSoAndAppearsAfterTheBuild()
+    {
+        Open();
+        var built = false;
+        _panel.OpenProject = (project, _) => Task.FromResult(LogicProject.From(project, built ? Compile() : Compile().RemoveAllReferences()));
+        Editor.Code.Show(PathOf("HopScene.cs"));
+        Wait(() => Graph.Status.Contains("Build it once", StringComparison.Ordinal));
+
+        built = true;
+        Directory.CreateDirectory(PathOf("obj"));
+        File.WriteAllText(PathOf("obj/project.assets.json"), "{}");
+        Wait(() => Graph.Scene?.Name == "HopScene");
+    }
+
     // Going to a line must not leave its text selected, or the next key would replace it.
     [AvaloniaTest]
     public void TypingAfterGoingToALineKeepsThatLine()

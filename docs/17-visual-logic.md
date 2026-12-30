@@ -236,9 +236,11 @@ The graph sits beside the code editor, in the Code view. The **Graph** button be
 - **It can be used without a mouse or without the drawing.** Arrow keys move from step to step, Space
   goes to the code, and Enter opens what a step leads to. **As a list** shows the page as text, which
   a screen reader can read.
-- **It opens where it matters,** at a size that can be read: on what changed last, on the method the
-  caret is in, or on the first card. **Whole scene** shows everything from further away. Drag the
-  border to give either side more room.
+- **It opens where it matters,** at a size that can be read. A scene that fits is shown whole. A
+  larger one opens on what changed last, on the method the caret is in, or at its beginning, and a
+  small map in the corner shows all of it, with a frame around the part on screen. Click or drag on
+  the map to go there. **Whole scene** shows everything from further away. Drag the border to give
+  either side more room.
 - **With "Follow changes" on,** it also moves to what an agent just changed.
 - **It keeps out of the way.** Reading, comparing and layout run in the background, 0.35 seconds
   after the last key press. Nothing runs while the graph cannot be seen, so the level view has the

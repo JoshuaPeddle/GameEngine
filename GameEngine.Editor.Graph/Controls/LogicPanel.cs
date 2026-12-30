@@ -314,7 +314,10 @@ public sealed class LogicPanel : UserControl
         sceneName ??= opened.Scenes.FirstOrDefault()?.Name;
         ListScenes(sceneName);
         if (sceneName != null) return OpenSceneAsync(sceneName);
-        status.Text = "This project has no scenes.";
+        // Freshly cloned, its packages have never been fetched, and nothing in it can be recognised.
+        status.Text = opened.Compilation.GetTypeByMetadataName("GameEngine.Core.Scene") == null
+            ? "The engine could not be found from this project. Build it once, and its scenes appear here."
+            : "This project has no scenes.";
         return Task.CompletedTask;
     }
 
@@ -407,7 +410,7 @@ public sealed class LogicPanel : UserControl
                 Page = page;
                 back.IsEnabled = history.Count > 0;
                 heading.Text = Title(logic, page);
-                Canvas.Show(view, samePlace, StartOn(view, marks));
+                Canvas.Show(view, samePlace, compact, StartOn(view, marks));
                 Mark(marks);
             }
             if (changes.Any) { changedAt = DateTime.UtcNow; fading.Start(); }
@@ -496,17 +499,17 @@ public sealed class LogicPanel : UserControl
         var view = Build(scene.Logic, Page, options);
         heading.Text = Title(scene.Logic, Page);
         var marks = previous != null ? GraphChanges.Between(Build(previous, Page, options), view, Changes.Changed) : GraphChanges.None;
-        Canvas.Show(view, keepPlace, StartOn(view, marks));
+        Canvas.Show(view, keepPlace, compact, StartOn(view, marks));
         Mark(marks);
     }
 
     // The note about brackets is for the drawing, and gives way to it where there is little room.
     private void Explain() => legend.IsVisible = !list.IsVisible && Bounds.Height is (0 or >= 380);
 
-    // Beside the code there is no room to read a whole scene at once, so it opens on what changed
-    // last, or on its first card. The caret then takes it to the method it is in.
-    private GraphNode? StartOn(GraphView view, GraphChanges marks) => !compact ? null
-        : view.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? view.Nodes.FirstOrDefault(n => marks.Nodes.Contains(n.Id)) ?? view.Nodes.FirstOrDefault(n => n.Rows.Count > 0);
+    // Beside the code a large scene cannot be read whole, so it opens on what changed last, or at
+    // its beginning. The caret then takes it to the method it is in.
+    private static GraphNode? StartOn(GraphView view, GraphChanges marks) =>
+        view.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? view.Nodes.FirstOrDefault(n => marks.Nodes.Contains(n.Id));
 
     private ViewOptions Options(SceneLogic logic, LogicPage page) => new()
     {
