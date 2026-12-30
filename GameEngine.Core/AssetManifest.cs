@@ -35,6 +35,7 @@ namespace GameEngine.Core
         {
             ArgumentNullException.ThrowIfNull(source);
 
+            using var _ = ScriptStats.Reading();
             using var stream = source.Open(path);
             using var reader = new StreamReader(stream);
             var text = reader.ReadToEnd();

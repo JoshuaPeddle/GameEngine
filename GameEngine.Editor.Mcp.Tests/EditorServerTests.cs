@@ -486,6 +486,49 @@ public class EditorServerTests
         });
     }
 
+    // The compiler says a warning once, in the build that compiles the file. Whoever asks next
+    // still needs to hear it.
+    [Test]
+    public async Task TheEnginesOwnWarningsReachEveryBuildAndTestResultUntilTheyAreFixed()
+    {
+        await _server.DoAsync("files_write", new
+        {
+            path = "src/Hopper/Chaser.cs",
+            content = """
+                using GameEngine.Core;
+                using GameEngine.Core.Systems;
+                namespace Hopper;
+                public class ChaserScene : Scene
+                {
+                    public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, System.Action<Scene?> next) => entities.CreateEntity("monster");
+                    public void Chase()
+                    {
+                        Entities.GetEntityWithTag("monstr")?.Destroy();
+                    }
+                }
+                """
+        });
+        var tested = await _server.DoAsync("tests_run", new { });
+        var built = await _server.DoAsync("game_build", new { });
+        var again = await _server.DoAsync("game_build", new { });
+        await _server.DoAsync("files_edit", new { path = "src/Hopper/Chaser.cs", edits = new[] { new { find = "monstr\"", replace = "monster\"" } } });
+        var mended = await _server.DoAsync("game_build", new { });
+        await Undo();
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            foreach (var result in new[] { tested, built, again })
+            {
+                var warning = result["warnings"]?.AsArray().SingleOrDefault(each => each!["code"]!.GetValue<string>() == "GAME002");
+                Assert.That(warning?["message"]!.GetValue<string>() ?? "no warning", Does.Contain("Did you mean 'monster'?"), result.ToJsonString());
+                Assert.That((warning?["file"]?.GetValue<string>(), warning?["line"]?.GetValue<int>()), Is.EqualTo(("src/Hopper/Chaser.cs", 9)));
+            }
+
+            Assert.That(mended["warnings"], Is.Null);
+        });
+    }
+
     [Test]
     public async Task ALongLineIsReadInPartsAndNeverPassedOffAsWhole()
     {

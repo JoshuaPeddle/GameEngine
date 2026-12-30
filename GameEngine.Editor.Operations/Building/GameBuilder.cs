@@ -29,7 +29,10 @@ public sealed class GameBuilder(OpenProject project)
             ["build", project.Game.ProjectFile, "-c", "Debug", "-o", output, "-nologo", "-v", "quiet", "-clp:NoSummary"],
             project.Files.Root, Patience, cancellation, line => progress.Latest = line, project.PassedEnvironment);
 
-        var diagnostics = BuildDiagnostic.Parse(outcome.Output, project.Files);
+        var found = BuildDiagnostic.Parse(outcome.Output, project.Files);
+        var elsewhere = found.Where(diagnostic => !diagnostic.IsError && diagnostic.File?.StartsWith(project.Game.RelativeFolder, StringComparison.Ordinal) != true);
+        IReadOnlyList<BuildDiagnostic> diagnostics =
+            [.. found.Where(diagnostic => diagnostic.IsError), .. KeptWarnings.In(project, project.Game.Folder, found), .. elsewhere];
         var assembly = Path.Combine(output, project.Game.AssemblyName + ".dll");
         var succeeded = outcome.ExitCode == 0 && File.Exists(assembly);
 

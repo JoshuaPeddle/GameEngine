@@ -113,6 +113,10 @@ Within that, what callers ask for directly is confined:
 - A new project's `nuget.config` clears inherited feeds and maps `GameEngine.*` to the packages in
   the project, so a package published by someone else under one of those names is never used.
 
+The engine's own compiler warnings ([20-analyzer.md](20-analyzer.md)) come back with their rule, file,
+line and fix in the results of `game_build`, `play_start` and `tests_run`. The compiler says each one
+only in the build that compiles the file, so the last ones are kept and repeated until the code changes.
+
 ## When a person and an agent change the same thing
 
 Files on disk are the only truth, and nobody's work is replaced silently.
