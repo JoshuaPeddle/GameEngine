@@ -34,11 +34,11 @@
     <PackageVersion Include="NLayer" Version="1.16.0" />
     <PackageVersion Include="NVorbis" Version="0.10.5" />
     <PackageVersion Include="ppy.SDL2-CS" Version="1.0.741-alpha" />
-    <PackageVersion Include="SkiaSharp" Version="4.151.1" />
+    <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.151.1" />
     <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.151.1" />
     <PackageVersion Include="SkiaSharp.Views.Maui.Controls" Version="4.151.1" />
-    <PackageVersion Include="SkiaSharp.Views.WindowsForms" Version="4.151.1" />
+    <PackageVersion Include="SkiaSharp.Views.WindowsForms" Version="4.159.0" />
     <PackageVersion Include="System.CodeDom" Version="9.0.9" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="TextMateSharp.Grammars" Version="2.0.4" />
