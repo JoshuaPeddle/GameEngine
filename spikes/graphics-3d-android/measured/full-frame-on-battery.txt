@@ -1,3 +1,9 @@
+# Note added on 30 December 2026, after the run. The log below this note is unchanged and names neither of these.
+# Build: fcb5cff9f24f4cf8953d129f95cbbe53 on .NET 10, the same as in endurance-final.txt. The script compares the build that
+#   the app reports with the compiled one and stops if they differ. It went on.
+# Power saving: on. `adb shell settings get global low_power` gave 1 at 17:48, at the start, and at 18:04, after the end.
+# Without a charger from 17:34, this run from 17:48 to 18:04 local time.
+# ---- log ----
 == memory 313 MB
 full frame, heavy 2D: 29 s, battery 358 tenths C, charge 3704785 uAh, thermal status 1
 full frame, heavy 2D: 58 s, battery 363 tenths C, charge 3699878 uAh, thermal status 1

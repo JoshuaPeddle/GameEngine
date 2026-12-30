@@ -151,8 +151,9 @@ with Android's [power saving mode on](23-3d-on-android.md#verdict), which held i
 |---|---|---|
 | Dawn starts and draws | Yes | Not run |
 | 3D with the engine's 2D layer on top, [on the same tick](23-3d-on-android.md) | Yes | Not run |
-| Touch, rotation, leaving, locking, loss of the GPU | 20 times each | Not run |
-| A frame full of 3D, on battery at 37 C | [Yes, with 2D at half size](23-3d-on-android.md#proof-c-a-full-frame-on-a-warm-phone-without-a-charger). At full size 28 % of pictures were late | Not run |
+| Touch, rotation, leaving, locking, a forced loss of the GPU | 20 times each | Not run |
+| Sound, and a host with Avalonia | [Not tested](23-3d-on-android.md#not-tested) | Not run |
+| A frame full of 3D, on battery at 37 C | [Yes, with 2D at half size](23-3d-on-android.md#proof-c-a-full-frame-on-a-warm-phone-without-a-charger), in one count of 40 seconds. At full size 28 % of pictures were late | Not run |
 | Heat and battery | 37.1 C at most in 16 minutes, 12 % of a battery an hour for an ordinary scene | Not run |
 | The [vector fault](#vector-arithmetic-on-android) | Known, with rules against it | Not run |
 
@@ -168,15 +169,16 @@ What follows from that:
 1. **On Android, 3D is offered as experimental** until a weaker phone has passed. No list of supported phones and no promised
    frame rate, except for the phone that was measured.
 2. **A check at the start, before the first 3D screen.** None of it exists yet:
-   - Is there a Vulkan device with the features and limits the renderer needs, storage buffers in the vertex stage among them?
-   - Can the 2D layer be shared with the GPU? If not, it is [copied at half size](23-3d-on-android.md).
+   - Is there a Vulkan 1.1 device with the features and limits the renderer needs? It needs neither compute shaders nor storage
+     buffers.
+   - Can the 2D layer be shared with the GPU? If not, it is [copied at half size](23-3d-on-android.md#which-phones-can-share-a-picture).
    - Does a small hidden picture come out right when it is read back? This finds drivers that promise and draw wrongly.
    - How long do a few heavy frames take? That picks the quality level, or says that the phone is too slow.
 3. **A clear message where it fails**, with the reason in the log: "This phone's graphics chip cannot show this game." The game
    closes or goes on without 3D. It never shows a black screen and never crashes. The game's author can test this with a setting
    that makes the check fail.
 4. **2D games are not affected.** They do not load the 3D package.
-5. The plan's steps for a phone game and for quality levels cannot be called done without a weaker phone. The budgets for "low" stay guesses.
+5. [The plan's steps](22-3d-package-and-mcp.md#5-plan) for the Android host and for quality levels wait for a weaker phone. The budgets for "low" stay guesses.
 
 Ways to get the proof later without that phone. Prices were read on 30 December 2026. Nothing was signed up for, and whether a
 catalogue has a phone of the right kind can mostly be seen only with an account.

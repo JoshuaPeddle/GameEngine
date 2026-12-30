@@ -10,13 +10,14 @@ Three of [four proofs](#the-four-proofs) are done, one of them with a change. A 
 [3D on Android can only be called experimental](18-3d-graphics.md#which-phones).
 
 - Both layers show the same tick, touches reach the right one, and the app survives rotation, leaving, locking the screen
-  and the loss of the GPU, 20 times each. Three faults had to be repaired for that.
+  and a forced loss of the GPU, 20 times each. Three faults had to be repaired for that.
 - **The cost of 2D failed as designed and was met after changing the approach.** Painting the full layer takes 7 to 8 ms of
   processor time, not 2 ms. A second thread now does it while the game waits for the screen, which was not one of the
   changes allowed beforehand. The price is part of a second core, and in the slowest 1 % of frames the game's thread still
   waits 10 to 12 ms.
 - **A full game must paint its 2D layer smaller or less often.** With 3D filling most of each frame on a warm phone, 28 % of
-  pictures came late with a heavy 2D layer at full size, 1.8 % at three quarters and none at half size.
+  pictures came late with a heavy 2D layer at full size, 1.8 % at three quarters and none at half size. That is one count of 40
+  seconds under one kind of load, so [the size has to follow what the screen reports](#what-follows-for-the-package).
 
 **Android's power saving mode was on for every measurement on the phone.** The phone's settings history shows it on since
 21 December 2026, before the first of these tests. During proof c it held the processor at 70 to 79 % of its top speed. So frame
@@ -32,7 +33,7 @@ times may be better in the normal mode, and battery use may be higher. Neither w
 | Cost of 2D, limit 2 ms | 8.5 ms as designed. 0 ms at the median on the game's thread and 7 to 8 ms on a second one after the change | **Failed as designed**, met after changing the approach |
 | Touch, one finger | 40 of 40 reached the right layer, none reached both | Met |
 | Interruptions | 20 of 20 pauses, rotations, returns and screen locks, with the same tick | Met after a repair |
-| Device loss | 20 of 20 recovered in at most 0.2 s, 17 of them inside a frame, state kept | Met after a repair |
+| Device loss, forced by a test call | 20 of 20 recovered in at most 0.2 s, 17 of them inside a frame, state kept | Met after a repair |
 | Memory | 279 MB before all of that, 289 MB after. 281 MB throughout the 11 minutes | Met after a repair |
 | Full frame, warm phone, 2D at full size | 588 of 2,071 pictures late, 28 % | **Failed**, met at half size |
 | Heat | 37.1 C and thermal status 1 at most, in 16 minutes without a charger | Met |
@@ -93,14 +94,20 @@ which are Android's own, 40 seconds each:
 | An hour of the ordinary scene | 601 mA, 12.1 % of a full battery | 25 % |
 | An hour of the full frame with 2D at full size | 1,147 mA, 23.3 % | None set |
 
-- **The rule for the package:** under a full frame, 2D that changes in every frame is painted at half size. 2D that changes
-  seldom is painted only then and may stay at full size.
+- The text above, written before the run, makes the passing size the package's rule. **Half size is only where the package starts,
+  not a fixed rule.** It passed once, in one count of 40 seconds, under one kind of load. See
+  [what follows](#what-follows-for-the-package).
 - Painting the heavy layer at full size takes longer than a whole frame, so a second thread cannot hide it. Three quarters fits on
   average and still misses. The app's own count showed no late frame there, so only Android's count can be trusted for this.
 - In a trial on the charger three quarters had 0 late. It is on the edge, which is one more reason for half size.
 - Whether full size passes with power saving off is not known.
 - The battery gauge moves in steps of 4.9 mAh, and the ordinary scene used ten of them, so its figure is good to about a tenth.
   The full frame drew about 50 pictures a second and not 60. The screen was at brightness 72 of 255.
+
+### What follows for the package
+
+The size of the 2D layer is [chosen by a budget](22-3d-package-and-mcp.md#the-2d-layer-has-a-budget) and corrected by what the screen
+reports, because the app's own timing did not see the late pictures. 2D that did not change is not painted again.
 
 ### Proof a: the final build, 20 times
 
@@ -112,7 +119,7 @@ which are Android's own, 40 seconds each:
 | Touch | 40 of 40 reached the right layer, 20 each |
 | Pause, rotation | 20 of 20 each, and the tick stood still in every pause |
 | Leaving, locking the screen | 20 of 20 each, with the same tick |
-| Device loss | 20 of 20, a picture from the new device after 0.12 to 0.2 s. 17 of them inside a frame, at five places from before 3D is recorded to after the frame is sent |
+| Device loss | 20 of 20, a picture from the new device after 0.12 to 0.2 s. 17 of them inside a frame, at five places from before 3D is recorded to after the frame is sent. **All were forced by Dawn's own test call.** A loss that comes from a real driver was never seen and is not tested |
 | Other faults | 5 of 5, after 0.17 to 0.2 s. These are errors of a kind the app does not expect. It starts again up to twice in a row and then says that it stopped |
 | Memory | 279 MB before, 289 MB after. The limit was 20 more |
 
@@ -189,7 +196,8 @@ Measured 25 times each, from the time Android gives the touch to the time its co
 
 The 2D layer itself adds nothing. Starting early costs 10 ms, because the game then reads its input 10 ms sooner. Most of the
 rest is the queue of finished pictures. A game that needs the shortest delay can start 2D later and accept that the game's
-thread waits for it, 3 to 4 ms at the median.
+thread waits for it, 3 to 4 ms at the median. A shorter queue was not tried.
+[Which of these the package does](22-3d-package-and-mcp.md#decisions-needed) is still to be decided.
 
 ## Which phones can share a picture
 
@@ -256,6 +264,9 @@ hour on two old cores. The package needs that build in its own CI, and a check t
 
 - Any other phone, and Android versions other than 17.
 - The phone without its power saving mode, and more than 16 minutes without a charger.
+- **Sound.** The app has none, so nothing is known about sound next to this loop, or after a pause or a screen lock.
+- **A host with Avalonia**, which our normal apps use, and Avalonia's controls over 3D on a phone.
+- A loss of the GPU that comes from the driver. All were forced by a test call.
 - Two fingers at once: `adb` sends one.
 - .NET 11 with the final code. An earlier build of this app ran on it for 17 minutes: 40 touches, 20 pauses, rotations, returns
   and screen locks, and a recording of 1,200 frames, all right. It builds with nothing changed but the target, needs Java 21, and the package grows

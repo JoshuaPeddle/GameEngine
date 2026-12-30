@@ -8,7 +8,8 @@ and imported models, shadows, sky and physics, on desktop and one phone.
 ## In short
 
 - **One opt-in package, `GameEngine.Graphics3D`.** A 3D scene is an ordinary scene that also owns a 3D
-  world. The engine, its loop, input, sound, tests and 2D drawing stay as they are.
+  world. The engine, its input, sound, tests and 2D drawing stay as they are, and so does its loop on a desktop. On a phone
+  3D needs a host with a loop of its own, and sound has not been tried there.
 - **One separate MCP server with 8 tools** for models, worlds, looking and measuring. Projects, code,
   tests, playing, undo and releases stay in
   [the 2D server](https://github.com/JoshuaPeddle/GameEngine/pull/109).
@@ -16,10 +17,10 @@ and imported models, shadows, sky and physics, on desktop and one phone.
   display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
 - **No change to the engine was needed** for 3D to appear in its own headless capture.
 - **The phone is half answered.** On one strong phone the 2D and 3D layers work together, but not in the way designed
-  at first: under a full frame, 2D that keeps changing is painted at half size. [Three of four proofs](23-3d-on-android.md#the-four-proofs)
+  at first: under a full frame the 2D layer must be painted smaller or less often. [Three of four proofs](23-3d-on-android.md#the-four-proofs)
   have passed. No weaker phone has run it, so 3D on Android would start as [experimental](18-3d-graphics.md#which-phones).
-- **18 to 28 agent sessions** to something that can be announced, without an iPhone. The browser comes after, and seven
-  rules keep the way to it open.
+- **20 to 30 agent sessions** to something that can be announced, without an iPhone. The browser comes after, and seven
+  rules keep the way to it open. [The smallest first step](#5-plan) needs no phone and ends with a trial by an agent.
 
 ![A valley from four views, drawn in the container](graphics-3d/headless-valley.jpg)
 
@@ -68,7 +69,9 @@ What this says about the design:
 
 `Scene3D` derives from the engine's `Scene`. That one decision gives the rest:
 
-- **Loop, input, sound, assets, scene changes, faults and `Seed`** are the engine's own.
+- **Input, sound, assets, scene changes, faults and `Seed`** are the engine's own, and on a desktop the loop too. On a phone
+  [a small host](23-3d-on-android.md#how-it-works) runs the loop and calls the engine's tick in it. Touch, pause and return worked
+  there. **Sound was not in that test.**
 - **2D on top.** Entities, text, effects and the UI kit's drawing are the picture's front layer: score,
   map, touch buttons. An agent that knows the 2D engine already knows this half.
 - **Tests** build a scene and tick it. Without a renderer the rules run and nothing is drawn, so tests
@@ -82,6 +85,34 @@ What this says about the design:
   Dawn on phones: outside Windows, Avalonia 12.2.2's Vulkan
   support accepts [only a file descriptor](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Vulkan/VulkanExternalObjectsFeature.cs).
   Avalonia controls over 3D work on macOS today and are not promised on phones.
+
+### The 2D layer has a budget
+
+On a phone the 2D layer is painted on the processor, and [a heavy one does not fit beside a full 3D frame](23-3d-on-android.md#proof-c-a-full-frame-on-a-warm-phone-without-a-charger).
+Half size passed there once, in one count of 40 seconds, under one kind of load. That is too little for a fixed number, so:
+
+1. 2D that did not change is not painted again. This comes first and costs no sharpness.
+2. 2D that changes has a budget in milliseconds and three sizes: full, three quarters and half. A game starts at half and goes up
+   only after some seconds without late pictures. It goes down at once when more than 1 % come late.
+3. **What counts as late comes from Android's compositor, not from the app's clock.** At three quarters 1.8 % came late on the
+   screen while the app counted none.
+4. A game may fix the size, for example for small text, and `measure` then warns.
+5. Where the screen reports nothing, the layer stays at half size while it changes.
+
+The test read the compositor through `adb`, which a game cannot do. Two ways to try in a game:
+[present fences](https://developer.android.com/ndk/reference/group/native-activity) of a surface transaction, from Android 10, or
+[past presentation times](https://docs.vulkan.org/refpages/latest/refpages/source/VK_GOOGLE_display_timing.html) in Vulkan. Dawn owns
+the swapchain, so neither is certain to be reachable. Finding out belongs to the Android host. If neither works, rule 5 holds.
+
+### GPU objects belong to the package
+
+WebGPUSharp 0.6.0 takes one reference too many for most objects, and the spikes give it back by reaching into the binding's private
+fields. That broke once between two .NET runtimes and can break with every new version of the binding. The package does not do it:
+
+- It creates and releases GPU objects through Dawn's C functions and holds the handles in a small type of its own, with exactly one
+  reference each. The binding still supplies the function declarations and structures.
+- The fault is reported to the binding's author with a small example. If a fixed version comes, its objects may be used again.
+- A test makes and loses 100 devices and compares the process's memory. Memory is what showed the leak on the phone, and only after 25 losses.
 
 Things are not entities. The engine's `CTransform` is 2D and its systems would move, collide and draw them.
 As in 2D, the renderer reads a copy of the world made at the end of a tick, never the live one.
@@ -212,6 +243,9 @@ What we found, and what follows:
   so some phones will not run 3D games. Phones that have it must also support the shared pictures that the 2D layer
   uses. Where they are missing all the same, the layer is copied instead, at half size.
 - **No Vulkan or Metal:** the game says what is missing. There is no 2D imitation of 3D.
+- **A check of the graphics chip at the start**, before the first 3D scene, [as described here](18-3d-graphics.md#which-phones): the
+  features and limits, whether 2D can be shared, a small hidden picture read back and compared, and the time of a few heavy frames.
+  It picks the level or ends in a clear message. It is written and tested on a software renderer first.
 
 ### Rules learned from the earlier spike
 
@@ -219,8 +253,7 @@ What we found, and what follows:
    [give wrong answers](https://github.com/JoshuaPeddle/GameEngine/pull/115). Banned at build time. In that
    test the CoreCLR runtime was right, and
    [.NET 11 makes CoreCLR the default for MAUI apps on Android](https://devblogs.microsoft.com/dotnet/coreclr-progress-and-mono-timeline-dotnet-maui/).
-2. WebGPUSharp 0.6.0 never frees objects it creates, so what is made each frame or each resize is released by
-   the package, and a test counts live objects.
+2. WebGPUSharp 0.6.0 never frees objects it creates, so [the package owns its GPU handles](#gpu-objects-belong-to-the-package).
 3. A phone's limit is often the processor recording draws, not the GPU. Measure them separately.
 4. Paint 2D on a thread of its own, started while the game waits for the screen. Never copy a full-size picture in
    every frame: memory that the GPU reads can be very slow to write.
@@ -429,18 +462,26 @@ pull request. Effort is judgement. Waiting for review and devices will take long
 | Step | What it delivers | Sessions | Stop and choose again if |
 |---|---|---|---|
 | 1. Phone | 3D and the 2D layer together on Android phones. Left: the proof on a weaker phone | 1 to 2 | The layers disagree, or a phone of 2019 with Vulkan 1.1 cannot run the scene at 30 pictures a second at the low level |
-| 2. Core | World, shapes, strict formats with schemas, renderer, releasing, picture tests in CI on SwiftShader | 3 to 4 | A change to the engine's own classes turns out to be needed that breaks 2D games |
-| 3. Android host | A 3D game from the template on a phone: sound, lifecycle, Back, rotation, 2D touch, packaging | 2 to 3 | A game cannot use the engine's sound and lifecycle without Avalonia |
-| 4. Server | The eight tools without import, then **both trial games again** | 3 to 4 | Either game needs more than half the calls of its first run, or its agent writes drawing code |
-| 5. Physics | Jolt behind our words, walking, touching, rays, falling, then **a trial game with physics by an agent** | 2 to 4 | The agent cannot finish it, or falling bodies cost more than 4 ms a tick on the weaker phone |
-| 6. Import | glTF, textures, skins and clips, then **a trial with imported, animated models by an agent** | 3 to 5 | More than one in five ordinary free models fails to import |
-| 7. Devices | Windows and Linux windows, quality levels, level of detail, budgets from both phones | 3 to 4 | The sample game cannot hold 30 pictures a second on the weaker phone at the low level |
+| 2. First pictures | The core drawing into a picture, with shapes and its own GPU handles, picture tests in CI on SwiftShader, and three tools: `scene3d_create`, `model_make` and `look`. Then **one trial game by an outside assistant** | 4 to 5 | The agent writes drawing code or needs as many calls as the first run of that game, or a change to the engine's own classes turns out to be needed that breaks 2D games |
+| 3. Rest of the server | World files with schemas, `guide_3d`, `world_make`, `world_place` and `measure`, the start-up check on SwiftShader, then **both trial games** | 3 to 4 | Either game needs more than half the calls of its first run, or its agent writes drawing code |
+| 4. Physics | Jolt behind our words, walking, touching, rays, falling, then **a trial game with physics by an agent** | 2 to 4 | The agent cannot finish it |
+| 5. Import | glTF, textures, skins and clips, then **a trial with imported, animated models by an agent** | 3 to 5 | More than one in five ordinary free models fails to import |
+| 6. Android host | **Waits for a weaker phone.** Dawn for Android built in CI from the binding's own commit, with a check that fails when the two differ. The start-up check on phones. A 3D game from the template: sound, lifecycle, Back, rotation, 2D touch, the 2D budget, packaging | 3 to 4 | A game cannot use the engine's sound and lifecycle without Avalonia, or the weaker phone fails [its proof](23-3d-on-android.md#the-four-proofs) |
+| 7. Devices | Windows and Linux windows, quality levels, level of detail, budgets from both phones | 3 to 4 | On the weaker phone the sample game cannot hold 30 pictures a second at the low level, or falling bodies cost more than 4 ms a tick |
 | 8. Ready | Guide, template, notices, release packages, a sample game | 1 to 2 | The list below is not met |
-| | **Total** | **18 to 28** | |
+| | **Total** | **20 to 30** | |
 | iPhone | Our own Jolt build, a Metal surface with the 2D layer, a real device | 3 to 6 more | |
 
-The first version of this plan said 15 to 22. It left out the Android host, level of detail and trials of physics, import and
-animation by agents, and it had no rule for stopping after step 1. The iPhone was named as out and not counted.
+**Step 2 is the smallest step that proves something, and it needs no phone.** It answers whether an agent makes a 3D game
+with these tools and without drawing code of its own. Steps 2 to 5 run on a desktop and in a container. The Android host comes after them,
+because its first question, whether Dawn runs on an ordinary phone, has no answer without one.
+
+**Before step 6** one run of [proof c](23-3d-on-android.md#proof-c-a-full-frame-on-a-warm-phone-without-a-charger) with Android's power saving
+off. On a warmed phone it takes about five minutes for the pictures, and it shows how much of the 2D problem that mode caused.
+
+The first version of this plan said 15 to 22 sessions. It left out the Android host, level of detail and trials of physics, import and
+animation by agents, and it had no rule for stopping after step 1. The second said 18 to 28. This one adds the package's own GPU handles,
+the 2D budget, the start-up check and Dawn's build in CI. The iPhone was named as out and not counted.
 
 **What step 1 asked for and what was done.** The rules set in this document before the test were:
 
@@ -457,11 +498,11 @@ times at first, then 20 times with locking the screen, but in a small app of its
 
 | Risk | What we do |
 |---|---|
-| Painting 2D on the processor is too slow on weaker phones | Already true on a strong one: [7 to 8 ms](23-3d-on-android.md) for a light layer, hidden by a second thread, and 18 ms for a heavy one, which is not. Paint at half size, or only when something changed: both passed there. Next would be painting 2D on the GPU, which is not tried |
-| One person maintains the WebGPU binding | All use of it sits in one internal layer. Google publishes Dawn for Android and Apple |
+| Painting 2D on the processor is too slow on weaker phones | Already true on a strong one: [7 to 8 ms](23-3d-on-android.md) for a light layer, hidden by a second thread, and 18 ms for a heavy one, which is not. Paint only when something changed, and otherwise [by a budget](#the-2d-layer-has-a-budget). Next would be painting 2D on the GPU, which is not tried |
+| One person maintains the WebGPU binding | All use of it sits in one internal layer, which [owns its handles](#gpu-objects-belong-to-the-package). Dawn for Android is built in our CI from the binding's commit, because Google publishes only other ones |
 | The driver package for headless pictures falls behind | Pin it. The system's own software driver is the second choice |
 | Pictures look right and the game runs badly | `measure` warns by budget. A phone test before every release |
-| Two servers confuse an agent | Step 4 counts wrong calls. If they are common, one server with two sets of tools |
+| Two servers confuse an agent | Step 3 counts wrong calls. If they are common, one server with two sets of tools |
 | Scope grows towards tier 2 | The "out" column above. Changing it is a decision, not a pull request |
 
 ### Before it is announced
@@ -483,7 +524,7 @@ Not in the first version, and nothing in it may rule the browser out. What a bro
 | Async start | The spike waits for the GPU. In a browser [the adapter, the device and reading back are promises](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API), and waiting for one on the only thread never ends | The host awaits the device before it starts the scene, and shows progress |
 | Streaming | The browser app embeds every asset and opens it at once | Models as separate files, fetched before the scene that names them |
 | Memory | Desktop code can keep copies freely | One heap, whose limit [may have to be lowered for phones](https://learn.microsoft.com/en-us/aspnet/core/blazor/performance/webassembly-runtime-performance). Free meshes and pictures after upload, keep only collision shapes, set a budget per scene |
-| Older devices | The spike reads things from a storage buffer in the vertex stage | Browsers' compatibility mode [allows none there by default](https://github.com/gpuweb/gpuweb/blob/main/proposals/compatibility-mode.md). Use vertex buffers |
+| Older devices | The renderer of the last two spikes, which the package starts from, uses vertex buffers and no storage buffers | Keep it so: browsers' compatibility mode [allows no storage buffers in the vertex stage by default](https://github.com/gpuweb/gpuweb/blob/main/proposals/compatibility-mode.md) |
 | Physics | No binary | Build the binding's C library with the Emscripten version of the .NET SDK. Jolt itself [runs in browsers](https://github.com/jrouwe/JoltPhysics.js) |
 | Speed | Not measured | [Compiling ahead of time](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-build-tools-and-aot), at about twice the download |
 | The page | | HTTPS, a WebGPU canvas, and a clear message where WebGPU is missing. No WebGL version |
@@ -495,7 +536,8 @@ Seven rules for the first version keep this possible:
 3. The host starts the GPU, and that call is async on every platform. No game code waits for it.
 4. Nothing in play reads back from the GPU. Picking a thing uses a ray in ordinary memory.
 5. A scene names the models it needs, so that a host can fetch them first. `Load` only finds what is already there.
-6. No compute shaders, no storage buffers in the vertex stage, and no need for threads. Physics must also run on one.
+6. No compute shaders and no storage buffers in the vertex stage. A second thread may help but is never needed: Android paints 2D on
+   one, and with a single thread the same code paints before 3D is recorded. Physics must also run on one.
 7. The vector rule applies there too: the browser keeps the Mono runtime, which has not been tested for that fault.
 
 CI builds the scene code for the browser from step 2, which costs little and shows early when a
@@ -520,11 +562,21 @@ Safari, then physics.
 ## Decisions needed
 
 1. **Go on to step 2 without a weaker phone?** [Three of four proofs](23-3d-on-android.md#the-four-proofs) are in, and no such phone
-   is at hand. Default: yes, because steps 2 and 4 do not depend on it, with 3D on Android called
-   [experimental](18-3d-graphics.md#which-phones) and step 7 kept open until one has passed.
+   is at hand. Default: yes, because steps 2 to 5 need no phone. The Android host waits for one, and 3D on Android stays
+   [experimental](18-3d-graphics.md#which-phones) until it has passed.
 2. **First phone platform.** Default: Android. An iPhone needs our own Jolt build and a separate way to draw.
 3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking on a phone. [It builds](23-3d-on-android.md#not-tested).
 4. **When to try the browser.** Default: after step 7.
+5. **How long from a touch to the screen?** [84 ms were measured](23-3d-on-android.md#from-a-touch-to-the-screen), most of it the queue of finished
+   pictures that hides late ones. To be decided before step 6:
+
+   | | Delay | Price |
+   |---|---|---|
+   | Queue as now, 2D started early | 84 ms | None |
+   | Queue as now, 2D started after the wait | 74 ms | The game's thread waits 3 to 4 ms for 2D at the median |
+   | A queue shorter by one picture | About 17 ms less, by calculation | More late pictures. Not tried, and whether Dawn allows it is not known |
+
+   Default: the first for most games, the second as a setting for games that need quick hands, and the third measured in step 6.
 
 ## Running the test
 
