@@ -98,6 +98,59 @@ public class NeutralClientTests
         Assert.That(Read("n.txt"), Is.EqualTo("12 12 of 30"));
     }
 
+    private const string DoorMap = """{ "action": "map", "map": { "tileSize": 32, "rows": ["...", ".D.", "###"], "legend": { "#": { "tag": "floor", "components": [{ "type": "CBoundingBox", "size": { "x": 32, "y": 32 }, "blockVision": true, "blockMovement": true }] }, "D": { "tag": "door", ALIGN "components": [{ "type": "CTransform", "position": { "x": 0, "y": 0 }, "layer": 3 }, { "type": "CBoundingBox", "size": { "x": 32, "y": 64 }, "blockVision": false, "blockMovement": false }] } } } }""";
+
+    // A door two cells tall. Its cell is from 32 to 64, and the floor starts at 64.
+    [TestCase("", 16, true)]
+    [TestCase("\"align\": \"center\",", 16, false)]
+    [TestCase("\"align\": \"bottom\",", 0, false)]
+    [TestCase("\"align\": \"topLeft\",", 32, false)]
+    public async Task ABoxLargerThanACellStandsWhereItIsToldTo(string align, double top, bool warned)
+    {
+        var answer = (await Call("level_edit", $$"""{ "level": "levels/one.json", "create": true, "changes": [{{DoorMap.Replace("ALIGN", align)}}] }""")).ToJson();
+        var level = GameEngine.Core.Utils.LevelFile.LoadFromJson(Read(answer.Contains("\"path\":\"levels/one.json\"") ? "levels/one.json" : "missing"));
+        var transform = level.Entities.Single(entity => entity.Tag == "door").Components.Single(component => component.Type == "CTransform").Data;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(transform.GetProperty("position").GetProperty("x").GetDouble(), Is.EqualTo(32));
+            Assert.That(transform.GetProperty("position").GetProperty("y").GetDouble(), Is.EqualTo(top));
+            Assert.That(transform.GetProperty("layer").GetInt32(), Is.EqualTo(3), "the rest of a CTransform is kept");
+            Assert.That(answer, Does.Contain("was not used, because the cell gives it"));
+            Assert.That(answer.Contains("larger than a cell of 32"), Is.EqualTo(warned));
+        });
+    }
+
+    [Test]
+    public async Task AListSentAsTextIsReadAndSaysWhereItIsBroken()
+    {
+        var text = JsonSerializer.Serialize($"[{DoorMap.Replace("ALIGN", string.Empty)}]");
+        var broken = JsonSerializer.Serialize("[" + DoorMap.Replace("ALIGN", string.Empty) + "}]");
+
+        var refused = await Refused("level_edit", $$"""{ "level": "levels/two.json", "create": true, "changes": {{broken}} }""");
+        await Call("level_edit", $$"""{ "level": "levels/two.json", "create": true, "changes": {{text}} }""");
+
+        Assert.That(refused, Does.Contain("not valid JSON").And.Contain("Brackets that do not match").And.Contain("\"blockMovement\": false }] } } } }"));
+        Assert.That(Read("levels/two.json"), Does.Contain("door"));
+    }
+
+    [Test]
+    public async Task ALevelWhoseTextDoesNotMatchPointsToTheToolForLevels()
+    {
+        await Call("level_edit", $$"""{ "level": "levels/one.json", "create": true, "changes": [{{DoorMap.Replace("ALIGN", string.Empty)}}] }""");
+
+        Assert.That(await Refused("files_edit", """{ "path": "levels/one.json", "old_string": "..D..", "new_string": "D...." }"""), Does.Contain("level_edit is easier"));
+        Assert.That(await Refused("files_edit", """{ "path": "b.cs", "old_string": "Go(12)", "new_string": "" }"""), Does.Not.Contain("level_edit"));
+    }
+
+    [Test]
+    public async Task WhatWasAddedIsNamedByAPathThatCanBePassedOn()
+    {
+        var added = System.Text.Json.Nodes.JsonNode.Parse((await Call("asset_add", """{ "name": "Dot", "pixels": { "palette": { "#": "#1d2b53" }, "frames": [["##", "##"]] } }""")).ToJson())!;
+
+        Assert.That((await Call("files_read", $$"""{ "path": "{{added["file"]}}" }""")).ToJson(), Does.Not.Contain("does not exist"));
+    }
+
     [Test]
     public async Task SeveralFilesChangeTogetherOrNotAtAll()
     {
@@ -155,6 +208,39 @@ public class NeutralClientTests
         Assert.That(added.Data["looks"]!.ToJsonString(), Is.EqualTo("""{"size":"64x64","paintedPercent":50,"paintedArea":"x 0 to 64, y 32 to 64","mainColours":["#ff0000 100%"]}"""));
         Assert.That(blank.Data["looks"]!["paintedPercent"]!.GetValue<int>(), Is.Zero, "a picture drawn outside its frame is noticed without seeing it");
     }
+
+    // Two answers to one question. Picking one of them would draw something nobody asked for.
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "width": 10, "fill": "#ffffff" }] }""", "shapes.frames[0][0] has r 16 and width / 2 5, which contradict")]
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "x": 10, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "shapes.frames[0][0] has cx 32 and x 10, which contradict")]
+    [TestCase("""{ "size": 64, "width": 32, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "size is 64 and its width is 32, which contradict")]
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "none" }] }""", "needs a fill or a stroke")]
+    public async Task AContradictionIsRefusedAndNotSettled(string shapes, string expected) =>
+        Assert.That(await Refused("asset_add", $$"""{ "name": "Odd", "shapes": {{shapes}} }"""), Does.Contain(expected));
+
+    [Test]
+    public async Task ACircleWithoutAPlaceIsInTheMiddleAndThatIsSaid()
+    {
+        var answer = await Call("asset_add", """{ "name": "Dot", "shapes": { "size": 28, "shapes": [{ "kind": "circle", "r": 14, "fill": "#ffcc00" }] } }""");
+        using var image = SKBitmap.Decode(answer.Images[0].Bytes);
+
+        Assert.That((image.GetPixel(14, 14).Alpha, image.GetPixel(14, 1).Alpha, image.GetPixel(0, 0).Alpha), Is.EqualTo(((byte)255, (byte)255, (byte)0)));
+        Assert.That(answer.Summary, Does.Contain("without cx and cy, so it was put in the middle"));
+    }
+
+    [TestCase("""{ "kind": "circle", "x": 32, "y": 32, "width": 32, "fill": "#ffcc00", "stroke": "none" }""")]
+    [TestCase("""{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "x": 32, "width": 32, "fill": "#ffcc00" }""")]
+    public async Task ACirclesPositionIsAlwaysItsMiddle(string circle)
+    {
+        using var image = await Drawn($$"""{ "size": 64, "shapes": [{{circle}}] }""");
+
+        Assert.That((image.GetPixel(32, 18).Alpha, image.GetPixel(46, 32).Alpha, image.GetPixel(32, 50).Alpha), Is.EqualTo(((byte)255, (byte)255, (byte)0)));
+    }
+
+    [TestCase("""[{ "frequency": 440, "duration": 250 }]""", "tones[0].seconds is 250, and has to be from 0.01 to 5. For 250 milliseconds, write 0.25.")]
+    [TestCase("""[{ "frequency": 440, "ms": 100, "seconds": 0.2 }]""", "A tone has ms 100 and seconds 0.2, which contradict")]
+    [TestCase("""[{ "frequency": 440, "seconds": 0.2, "volume": 80 }]""", "tones[0].volume is 80, and has to be from 0 to 1")]
+    public async Task AToneSaysWhichNumberIsWrong(string tones, string expected) =>
+        Assert.That(await Refused("asset_add", $$"""{ "name": "Odd", "tones": {{tones}} }"""), Does.Contain(expected));
 
     [Test]
     public async Task LinesAndSvgPointsAreDrawn()

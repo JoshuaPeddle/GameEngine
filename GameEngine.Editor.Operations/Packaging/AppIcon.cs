@@ -25,6 +25,9 @@ public static partial class AppIcon
         if (Folder(project, GamePlatform.Android) is { } android)
             changes.Add(new FileChange($"{android}/Icon.png", Resize(source, 512, opaque: false)));
 
+        if (Folder(project, GamePlatform.Desktop) is { } desktop)
+            changes.Add(new FileChange($"{desktop}/icon.png", Resize(source, 256, opaque: false)));
+
         if (Folder(project, GamePlatform.Browser) is { } browser)
         {
             changes.Add(new FileChange($"{browser}/wwwroot/icon.png", Resize(source, 192, opaque: false)));

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GameEngine.Core.Utils;
@@ -33,12 +34,22 @@ public sealed record LevelGrid
     public double? StepY { get; init; }
 }
 
+public enum TileAlign
+{
+    Center,
+    Bottom,
+    TopLeft
+}
+
 public sealed record LevelTile
 {
     public required string Tag { get; init; }
 
-    [Description("Its components, without a CTransform: the cell gives the position.")]
+    [Description("Its components. The cell gives the position, so a CTransform is only needed for a layer, scale, rotation or velocity.")]
     public JsonObject[]? Components { get; init; }
+
+    [Description("Where a box that is not the size of a cell goes: center (the default) puts its middle on the middle of the cell, bottom stands it on the cell's lower edge, topLeft starts it at the cell's top left corner, from where it covers cells to the right and below.")]
+    public TileAlign? Align { get; init; }
 }
 
 public sealed record LevelMap
@@ -235,16 +246,17 @@ public static class LevelEditing
                     throw new OperationException($"map.rows[{down}] has '{written}' at column {across + 1}, which the legend does not explain. It has: {string.Join(" ", kinds.Keys)}.");
 
                 // A position is the corner of the box, or the middle of the sprite without one.
-                var (width, height) = kind.Box ?? (0, 0);
-                var position = new JsonObject
+                var left = (map.X ?? 0) + across * map.TileSize;
+                var top = (map.Y ?? 0) + down * map.TileSize;
+                var middle = map.TileSize / 2;
+                var (x, y) = kind.Box is not { } box ? (left + middle, top + middle) : kind.Align switch
                 {
-                    ["type"] = "CTransform",
-                    ["position"] = new JsonObject
-                    {
-                        ["x"] = (map.X ?? 0) + (across + 0.5) * map.TileSize - width / 2,
-                        ["y"] = (map.Y ?? 0) + (down + 0.5) * map.TileSize - height / 2
-                    }
+                    TileAlign.TopLeft => (left, top),
+                    TileAlign.Bottom => (left + middle - box.Width / 2, top + map.TileSize - box.Height),
+                    _ => (left + middle - box.Width / 2, top + middle - box.Height / 2)
                 };
+                var position = kind.Transform?.DeepClone().AsObject() ?? new JsonObject { ["type"] = "CTransform" };
+                position[KeyFor(position, "position")] = new JsonObject { ["x"] = x, ["y"] = y };
                 added.Add(new Row(null, new EntityData { Tag = kind.Tag, Components = [ReadComponent(position), .. kind.Components] }));
             }
         }
@@ -256,22 +268,43 @@ public static class LevelEditing
         rows.InsertRange(to is { } at ? Position(at, rows.Count + 1) : rows.Count, added);
     }
 
-    private static (string Tag, List<ComponentData> Components, (double Width, double Height)? Box) Kind(string key, LevelTile tile)
+    private sealed record TileKind(string Tag, List<ComponentData> Components, (double Width, double Height)? Box, TileAlign? Align, JsonObject? Transform);
+
+    /// <summary>What a map did that whoever wrote it may not expect.</summary>
+    public static IReadOnlyList<string> Notes(IReadOnlyList<LevelChange> changes)
     {
-        var components = (tile.Components ?? []).Select(ReadComponent).ToList();
+        var notes = new List<string>();
+        foreach (var map in changes.Select(change => change.Map).OfType<LevelMap>())
+        {
+            foreach (var (key, tile) in map.Legend)
+            {
+                var kind = Kind(key, tile);
+                if (kind.Transform is { } transform && transform[KeyFor(transform, "position")] != null)
+                    notes.Add($"The position in map.legend['{key}'] was not used, because the cell gives it.");
+                if (kind is { Align: null, Box: { } box } && (box.Width > map.TileSize || box.Height > map.TileSize))
+                    notes.Add(string.Create(CultureInfo.InvariantCulture, $"'{key}' has a {box.Width}x{box.Height} box, larger than a cell of {map.TileSize}, and was centred on its cell, so it reaches into the cells around it. ")
+                        + "To stand it on the floor below, give it align bottom; to start it at the cell's corner, align topLeft.");
+            }
+        }
+
+        return notes;
+    }
+
+    private static TileKind Kind(string key, LevelTile tile)
+    {
+        var transform = (tile.Components ?? []).FirstOrDefault(component => component["type"] is JsonValue type && type.TryGetValue<string>(out var name) && name == "CTransform");
+        var components = (tile.Components ?? []).Where(component => component != transform).Select(ReadComponent).ToList();
         if (string.IsNullOrWhiteSpace(tile.Tag))
             throw new OperationException($"map.legend['{key}'] needs a tag.");
-        if (components.Any(component => component.Type == "CTransform"))
-            throw new OperationException($"map.legend['{key}'] has a CTransform, but the cell gives the position. Leave it out.");
 
         var box = components.FirstOrDefault(component => component.Type == "CBoundingBox");
         if (box == null)
-            return (tile.Tag, components, null);
+            return new TileKind(tile.Tag, components, null, tile.Align, transform);
 
         var data = JsonNode.Parse(box.Data.GetRawText())!.AsObject();
         return data[KeyFor(data, "size")] is JsonObject size && TryNumber(size["x"], out var width) && TryNumber(size["y"], out var height)
-            ? (tile.Tag, components, (width, height))
-            : (tile.Tag, components, null);
+            ? new TileKind(tile.Tag, components, (width, height), tile.Align, transform)
+            : new TileKind(tile.Tag, components, null, tile.Align, transform);
     }
 
     private static ComponentData Offset(ComponentData component, double x, double y)

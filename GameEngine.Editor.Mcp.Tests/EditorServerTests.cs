@@ -113,6 +113,25 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task TooManyPicturesAndASeedNothingUsesDoNotStopAGame()
+    {
+        var steps = Enumerable.Range(0, 6).Select(_ => new { ticks = 5, screenshot = true }).ToArray();
+
+        var played = await _server.CallAsync("play_start", new { level = "levels/level1.json", seed = 7, steps });
+        var next = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        var state = System.Text.Json.Nodes.JsonNode.Parse(EditorServer.TextOf(played))!;
+        await _server.DoAsync("play_stop", new { });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(state["tick"]!.GetValue<int>(), Is.EqualTo(30));
+            Assert.That(state["screenshots"]!.AsArray().Select(image => image!["tick"]!.GetValue<int>()), Is.EqualTo(new[] { 5, 10, 15, 20, 30 }), "the first four, and how it ends");
+            Assert.That(state["notes"]!.ToJsonString(), Does.Contain("takes no seed").And.Contain("Only the first 4 of 6"));
+            Assert.That(next["notes"], Is.Null);
+        });
+    }
+
+    [Test]
     public async Task ASavedRecordingPlaysBackTheSame()
     {
         await _server.DoAsync("play_start", new { });
@@ -250,13 +269,14 @@ public class EditorServerTests
             """);
 
         var state = await _server.DoAsync("play_start", new { scene = "Seeded", seed = 7 });
-        var refusal = await _server.FailAsync("play_start", new { scene = "MainScene", seed = 7 });
+        var without = await _server.DoAsync("play_start", new { scene = "MainScene", seed = 7 });
         await Undo();
 
         Assert.Multiple(() =>
         {
             Assert.That(state["sceneState"]!["rolled"]!.GetValue<int>(), Is.EqualTo(new Random(7).Next()));
-            Assert.That(refusal, Does.Contain("takes no seed"));
+            Assert.That(state["notes"], Is.Null);
+            Assert.That(without["notes"]!.ToJsonString(), Does.Contain("takes no seed"));
         });
     }
 
@@ -546,6 +566,8 @@ public class EditorServerTests
         var whole = await _server.DoAsync("project_open", new { name = "Hopper" });
         await _server.DoAsync("files_write", new { path = "src/Hopper/Half.cs", content = "namespace Hopper; public class Half { void Do() { " });
         var unbuilt = await _server.DoAsync("project_open", new { name = "Hopper" });
+        for (var later = 1; later <= 7; later++)
+            await _server.DoAsync("files_write", new { path = $"later{later}.txt", content = "not the cause" });
         await _server.DoAsync("game_build", new { });
 
         await using (var next = await EditorServer.StartAsync(Projects, State))
@@ -555,13 +577,16 @@ public class EditorServerTests
             {
                 Assert.That(whole["summary"]!.GetValue<string>(), Is.EqualTo("Opened Hopper."));
                 Assert.That(unbuilt["summary"]!.GetValue<string>(), Does.Contain("has not been built since this change").And.Contain("Half.cs"));
-                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("did not compile when last built since this change").And.Contain("Half.cs"));
+                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("did not compile when last built since these changes, the first one first").And.Contain("Half.cs"));
+                Assert.That(broken["summary"]!.GetValue<string>().IndexOf("Half.cs", StringComparison.Ordinal), Is.LessThan(broken["summary"]!.GetValue<string>().IndexOf("later1.txt", StringComparison.Ordinal)));
+                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("and 3 more"));
                 Assert.That(broken["build"]!["errors"]![0]!["file"]!.GetValue<string>(), Is.EqualTo("src/Hopper/Half.cs"));
             });
         }
 
         await _server.DoAsync("project_open", new { name = "Hopper" });
-        await Undo();
+        for (var change = 0; change < 8; change++)
+            await Undo();
         await _server.DoAsync("game_build", new { });
         Assert.That((await _server.DoAsync("project_open", new { name = "Hopper" }))["summary"]!.GetValue<string>(), Is.EqualTo("Opened Hopper."));
     }

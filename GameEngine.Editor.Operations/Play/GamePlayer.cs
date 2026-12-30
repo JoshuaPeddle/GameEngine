@@ -27,7 +27,6 @@ public sealed record PlayRecording
 public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
 {
     public const int MaxTicksPerCall = 36_000;
-    private const int MaxScreenshotsPerCall = 4;
     private const string MemoryLimit = "0x80000000";
 
     private readonly SemaphoreSlim _turn = new(1, 1);
@@ -183,8 +182,6 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
 
         if (total > MaxTicksPerCall)
             throw new OperationException($"The steps add up to {total} ticks; one call can run at most {MaxTicksPerCall}. Split them over several calls.");
-        if (steps.Count(step => step.Screenshot == true) > MaxScreenshotsPerCall)
-            throw new OperationException($"One call can take at most {MaxScreenshotsPerCall} screenshots.");
         if (view.Limit is < 0 or > 200)
             throw new OperationException($"view.limit must be from 0 to 200, but was {view.Limit}.");
         if (view.ImageSize is < 64 or > 1600)

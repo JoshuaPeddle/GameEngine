@@ -271,7 +271,8 @@ namespace GameEngine.Runner.Avalonia
         {
             if (Interlocked.Exchange(ref _invalidationsPending, 1) == 0)
             {
-                Dispatcher.UIThread.Post(_invalidateVisual, DispatcherPriority.Render);
+                // This view's own, because this runs on the thread of the engine, which may outlive the application.
+                Dispatcher.Post(_invalidateVisual, DispatcherPriority.Render);
             }
         }
 
