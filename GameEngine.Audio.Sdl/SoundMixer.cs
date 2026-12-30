@@ -17,6 +17,9 @@ namespace GameEngine.Audio.Sdl
         // Where voices add up to more than fits, what is above this bends towards the most there is.
         // A sound that fits is never touched.
         private const float Knee = 0.8f;
+
+        // The scale reaches one step further down than up.
+        private const float Full = -(float)short.MinValue;
         private const double ReleaseSeconds = 0.3;
 
         private struct Voice
@@ -122,23 +125,23 @@ namespace GameEngine.Audio.Sdl
             foreach (float sample in sum)
                 peak = Math.Max(peak, Math.Abs(sample));
 
-            float wanted = peak > short.MaxValue ? short.MaxValue / peak : 1;
+            float wanted = peak > Full ? Full / peak : 1;
             float recovered = Math.Min(1, _gain + (float)(output.Length / (double)SoundClip.Channels / SoundClip.Rate / ReleaseSeconds));
             float end = Math.Min(wanted, recovered);
             float start = Math.Min(_gain, 1);
             float bendFrom = _bend;
-            float bendTo = peak > short.MaxValue || end < 1 ? 1 : 0;
+            float bendTo = peak > Full || end < 1 ? 1 : 0;
             int ramp = Math.Min(output.Length, FadeFrames / 2 * SoundClip.Channels);
 
             for (int index = 0; index < output.Length; index++)
             {
                 float gain = index < ramp ? start + (end - start) * index / ramp : end;
-                float level = sum[index] * gain / short.MaxValue;
+                float level = sum[index] * gain / Full;
                 float size = Math.Abs(level);
                 float bend = index < ramp ? bendFrom + (bendTo - bendFrom) * index / ramp : bendTo;
                 if (size > Knee && bend > 0)
                     level = MathF.CopySign(size + (Knee + (1 - Knee) * MathF.Tanh((size - Knee) / (1 - Knee)) - size) * bend, level);
-                output[index] = (short)Math.Clamp(MathF.Round(level * short.MaxValue), short.MinValue, short.MaxValue);
+                output[index] = (short)Math.Clamp(MathF.Round(level * Full), short.MinValue, short.MaxValue);
             }
 
             _gain = end;

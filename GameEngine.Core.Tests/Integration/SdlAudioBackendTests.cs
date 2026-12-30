@@ -96,15 +96,29 @@ public class SoundMixerTests
     [Test]
     public void ASoundThatFitsIsNotTouched()
     {
-        short[] loud = [.. Enumerable.Range(0, 2000).Select(index => (short)(index % 2 == 0 ? short.MaxValue : -short.MaxValue))];
+        short[] loud = [.. Enumerable.Range(0, 2000).Select(index => (index % 4) switch { 0 => short.MaxValue, 1 => short.MinValue, 2 => (short)-1, _ => (short)1000 })];
         var alone = new SoundMixer(2);
         alone.Play(0, Clip(loud), 1, loops: false);
         var two = new SoundMixer(2);
         two.Play(0, Clip([.. Enumerable.Repeat((short)16_000, 2000)]), 1, loops: false);
-        two.Play(1, Clip([.. Enumerable.Repeat((short)16_000, 2000)]), 1, loops: false);
+        two.Play(1, Clip([.. Enumerable.Repeat((short)-32_000, 2000)]), 1, loops: false);
 
-        Assert.That(Render(alone, 500), Is.EqualTo(loud.Take(500).SelectMany(sample => new[] { sample, sample })).Within(1), "one channel, heard on both sides");
-        Assert.That(Render(two, 500), Is.All.EqualTo(32_000).Within(1));
+        Assert.That(Render(alone, 500), Is.EqualTo(loud.Take(500).SelectMany(sample => new[] { sample, sample })), "one channel, heard on both sides");
+        Assert.That(Render(two, 500), Is.All.EqualTo(-16_000));
+    }
+
+    // Far past the end of the scale, which must stay there and never come out on the other side.
+    [Test]
+    public void WhatAddsUpToTooMuchKeepsItsSign()
+    {
+        foreach (var level in new[] { short.MaxValue, short.MinValue })
+        {
+            var mixer = new SoundMixer(32);
+            for (var voice = 0; voice < 32; voice++)
+                mixer.Play(voice, Clip([.. Enumerable.Repeat(level, 4000)]), 1, loops: false);
+
+            Assert.That(Render(mixer, 1000).Select(sample => Math.Sign(sample)), Is.All.EqualTo(Math.Sign(level)));
+        }
     }
 
     [Test]
