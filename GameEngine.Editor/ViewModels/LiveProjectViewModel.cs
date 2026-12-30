@@ -10,15 +10,12 @@ using Avalonia.Media.Imaging;
 using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.Services;
 using ReactiveUI;
+using Unit = ReactiveUI.Primitives.RxVoid;
 
 namespace GameEngine.Editor.ViewModels
 {
-    public sealed record ActivityItem(DateTimeOffset At, string Text, bool Succeeded, bool IsNew)
-    {
-        public string Time => At.ToLocalTime().ToString("HH:mm:ss");
-    }
-
     // Keeps the open panels in step with a project that an agent, or anyone else, is changing
     // at the same time. It only ever looks: at the project's files, and at the log of what was
     // done to it. Nothing connects to the editor, so it can be opened or closed at any moment
@@ -45,6 +42,109 @@ namespace GameEngine.Editor.ViewModels
         public LiveProjectViewModel(AssetEditorViewModel editor)
         {
             _editor = editor;
+            _follow = EditorSettings.Current.Get(FollowSetting) == 1;
+            UndoLatestCommand = ReactiveCommand.CreateFromTask(UndoLatestAsync, this.WhenAnyValue(v => v.NextUndo, (string? next) => next != null));
+            ShowCommand = ReactiveCommand.Create<ActivityItem>(ShowWhere);
+        }
+
+        private const string FollowSetting = "assistant.follow";
+        private const int CheckUndoEvery = 10;
+
+        /// <summary>Takes back the newest change that was made through the operations, whoever asked for it.</summary>
+        public ReactiveCommand<Unit, Unit> UndoLatestCommand { get; }
+
+        /// <summary>Goes to what a step changed.</summary>
+        public ReactiveCommand<ActivityItem, Unit> ShowCommand { get; }
+
+        private string? _nextUndo;
+
+        /// <summary>What <see cref="UndoLatestCommand"/> would take back, or null when there is nothing.</summary>
+        public string? NextUndo
+        {
+            get => _nextUndo;
+            private set => this.RaiseAndSetIfChanged(ref _nextUndo, value);
+        }
+
+        private string? _undoProblem;
+
+        /// <summary>Why the last undo did not happen, if it did not.</summary>
+        public string? UndoProblem
+        {
+            get => _undoProblem;
+            private set => this.RaiseAndSetIfChanged(ref _undoProblem, value);
+        }
+
+        private ActivityItem? _latestItem;
+
+        /// <summary>The newest step an assistant took. What a person saved here is in the list but not this.</summary>
+        public ActivityItem? LatestItem
+        {
+            get => _latestItem;
+            private set
+            {
+                this.RaiseAndSetIfChanged(ref _latestItem, value);
+                this.RaisePropertyChanged(nameof(HasAssistant));
+            }
+        }
+
+        public bool HasAssistant => LatestItem != null;
+
+        private string _latestAgo = string.Empty;
+        public string LatestAgo
+        {
+            get => _latestAgo;
+            private set => this.RaiseAndSetIfChanged(ref _latestAgo, value);
+        }
+
+        private bool _isFresh;
+
+        /// <summary>
+        /// A step was finished in the last moments. When not, the assistant may still be at work:
+        /// thinking, reading and building leave no trace until they are done.
+        /// </summary>
+        public bool IsFresh
+        {
+            get => _isFresh;
+            private set => this.RaiseAndSetIfChanged(ref _isFresh, value);
+        }
+
+        private void TellTime()
+        {
+            var past = DateTimeOffset.UtcNow - (LatestItem?.At ?? DateTimeOffset.MinValue);
+            LatestAgo = LatestItem == null ? string.Empty : ActivityItem.Ago(past);
+            IsFresh = past < HighlightTime;
+        }
+
+        private void LookAtUndo()
+        {
+            try
+            {
+                NextUndo = _journal?.Next().Undo?.Description;
+            }
+            catch (IOException)
+            {
+                // Being written right now. The next look finds it.
+            }
+        }
+
+        private async Task UndoLatestAsync()
+        {
+            if (_journal == null || _activity == null)
+                return;
+
+            try
+            {
+                UndoProblem = null;
+                var (entry, _) = await _journal.UndoAsync(default);
+                _activity.Record(ActivityItem.UndoneHere, true, $"Undid in the editor: {entry.Description}", [.. entry.Files.Select(file => file.Path)]);
+                Tick();
+            }
+            catch (Exception problem) when (problem is OperationException or IOException or UnauthorizedAccessException)
+            {
+                UndoProblem = problem is OperationException ? "Not undone: a file of this step was changed since by something else, so nothing was touched." : $"Not undone: {problem.Message}";
+            }
+
+            LookAtUndo();
         }
 
         public ObservableCollection<ActivityItem> Activity { get; } = new();
@@ -55,7 +155,11 @@ namespace GameEngine.Editor.ViewModels
         public bool Follow
         {
             get => _follow;
-            set => this.RaiseAndSetIfChanged(ref _follow, value);
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _follow, value);
+                EditorSettings.Current.Set(FollowSetting, value ? 1 : 0);
+            }
         }
 
         private string _latest = "Nothing has been done to this project from outside the editor yet.";
@@ -102,6 +206,9 @@ namespace GameEngine.Editor.ViewModels
         {
             Activity.Clear();
             HideAgentPicture();
+            LatestItem = null;
+            UndoProblem = null;
+            _lastEvent = default;
             _files = new ConfinedFolder(GameProject.RootOf(projectFile));
             var state = new ProjectState(stateFolder ?? ProjectState.DefaultFolder(), _files.Root);
             _activity = new ActivityLog(state, "editor");
@@ -134,6 +241,8 @@ namespace GameEngine.Editor.ViewModels
             foreach (var past in _activity.Recent(ShownEvents))
                 Show(past, isNew: false);
             _activityLength = LengthOf(_activityFile);
+            LookAtUndo();
+            TellTime();
         }
 
         /// <summary>Looks for changes once. The window calls this on a timer.</summary>
@@ -153,13 +262,18 @@ namespace GameEngine.Editor.ViewModels
                 _ = _editor.CheckAssetsAsync();
             }
 
+            _editor.LookForUnsavedWork();
+            TellTime();
+            if (newEvents.Count > 0 || _ticks % CheckUndoEvery == 0)
+                LookAtUndo();
+
             var expired = DateTime.UtcNow - HighlightTime;
             _editor.LevelEditor.Level.ExpireHighlights(expired);
             _editor.Code.ExpireHighlights(expired);
 
             if (Follow)
             {
-                foreach (var done in newEvents.Where(done => done.Succeeded))
+                foreach (var done in newEvents.Where(done => done.Succeeded && done.Operation != ActivityItem.SavedHere))
                     FollowTo(done);
             }
         }
@@ -201,7 +315,10 @@ namespace GameEngine.Editor.ViewModels
         {
             _lastEvent = done.At;
             Latest = done.Summary;
-            Activity.Insert(0, new ActivityItem(done.At, done.Summary, done.Succeeded, isNew));
+            var item = new ActivityItem(done, isNew);
+            if (!item.IsByPerson)
+                LatestItem = item;
+            Activity.Insert(0, item);
             if (Activity.Count > ShownEvents)
                 Activity.RemoveAt(Activity.Count - 1);
         }
@@ -231,7 +348,7 @@ namespace GameEngine.Editor.ViewModels
                 HideAgentPicture();
                 _editor.SelectedTab = (int)EditorTab.Level;
                 if (!_editor.LevelEditor.IsPreviewingLevel)
-                    _editor.LevelEditor.PreviewLevel();
+                    _editor.LevelEditor.ShowLevel();
                 if (!alreadyOpen)
                     level.HighlightChangesSince(_journal!.Before(file));
             }
@@ -250,6 +367,8 @@ namespace GameEngine.Editor.ViewModels
                 _editor.SelectedTab = (int)EditorTab.Textures;
             }
         }
+
+        private void ShowWhere(ActivityItem item) => FollowTo(item.Done);
 
         private void ShowAgentPicture()
         {
@@ -287,7 +406,7 @@ namespace GameEngine.Editor.ViewModels
                 return;
 
             var relative = _files.Relative(ConfinedFolder.RealPath(path));
-            _activity.Record("editor_save", true, $"Saved {relative} in the editor.", [relative]);
+            _activity.Record(ActivityItem.SavedHere, true, $"Saved {relative} in the editor.", [relative]);
         }
     }
 }

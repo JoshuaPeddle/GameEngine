@@ -1,0 +1,93 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editor="clr-namespace:GameEngine.Editor"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
+             xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
+             x:Class="GameEngine.Editor.Controls.TopBar"
+             x:DataType="vm:AssetEditorViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.State">
+      <Setter Property="CornerRadius" Value="11"/>
+      <Setter Property="Height" Value="22"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource QuietBrush}"/>
+    </Style>
+    <Style Selector="Border.State.Running">
+      <Setter Property="Background" Value="{DynamicResource RunningFillBrush}"/>
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource InkBrush}"/>
+    </Style>
+    <Style Selector="Border.State.Failed">
+      <Setter Property="Background" Value="{DynamicResource FailedFillBrush}"/>
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource FailedBrush}"/>
+    </Style>
+    <Style Selector="Ellipse.Dot">
+      <Setter Property="Width" Value="7"/>
+      <Setter Property="Height" Value="7"/>
+      <Setter Property="Fill" Value="{DynamicResource QuietBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.Running Ellipse.Dot">
+      <Setter Property="Fill" Value="{DynamicResource RunningBrush}"/>
+    </Style>
+    <Style Selector="Border.Failed Ellipse.Dot">
+      <Setter Property="Fill" Value="{DynamicResource FailedBrush}"/>
+    </Style>
+    <Style Selector="Border.Building Ellipse.Dot">
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="INFINITE" PlaybackDirection="Alternate">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.25"/></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Border Height="{DynamicResource BarHeight}" Background="{DynamicResource GroundBrush}"
+          BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="0,0,0,1" Padding="0,0,10,0">
+    <Grid ColumnDefinitions="78,Auto,*,Auto">
+      <theme:Icon Kind="Mark" Width="24" Height="24" HorizontalAlignment="Center" Foreground="{DynamicResource RunningBrush}"
+                  ToolTip.Tip="{x:Static editor:Product.Name}"/>
+
+      <TextBlock Grid.Column="1" Classes="Title" MaxWidth="240" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0,12,0"
+                 Text="{Binding ProjectEditor.ShownName}" ToolTip.Tip="{Binding ProjectEditor.ProjectFolderPath}"
+                 AutomationProperties.Name="Game"/>
+
+      <Button Grid.Column="2" Classes="Plain" Padding="0" HorizontalAlignment="Left" IsVisible="{Binding Game.HasGame}" Click="ShowProblems"
+              AutomationProperties.Name="{Binding Game.Text, StringFormat='State of the game: {0}'}" ToolTip.Tip="Show the problems found by the last build">
+        <Border x:Name="State" Classes="State" Classes.Running="{Binding Game.IsRunning}" Classes.Failed="{Binding Game.IsFailed}" Classes.Building="{Binding Game.IsBuilding}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Ellipse Classes="Dot"/>
+            <TextBlock Classes="Small" Text="{Binding Game.Text}" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </Border>
+      </Button>
+
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" IsVisible="{Binding Game.HasGame}">
+        <ComboBox Width="190" VerticalAlignment="Center"
+                  ItemsSource="{Binding LevelEditor.SceneCatalog.Scenes}"
+                  SelectedItem="{Binding LevelEditor.SceneCatalog.SelectedScene, Mode=TwoWay}"
+                  PlaceholderText="Scene to play" ToolTip.Tip="The scene that Play starts"
+                  AutomationProperties.Name="Scene"/>
+        <Button x:Name="PlayButton" Classes="Play" Command="{Binding Game.PlayCommand}" VerticalAlignment="Center" MinWidth="84">
+          <Panel>
+            <StackPanel Classes="Labelled" IsVisible="{Binding !Game.IsRunning}">
+              <theme:Icon Kind="Play" Width="12" Height="12" Foreground="{DynamicResource RunningBrush}"/>
+              <TextBlock Text="Play"/>
+            </StackPanel>
+            <StackPanel Classes="Labelled" IsVisible="{Binding Game.IsRunning}">
+              <theme:Icon Kind="Pause" Width="12" Height="12" Foreground="{DynamicResource RunningBrush}"/>
+              <TextBlock Text="Pause"/>
+            </StackPanel>
+          </Panel>
+        </Button>
+        <Button x:Name="BuildButton" Command="{Binding Game.BuildCommand}" VerticalAlignment="Center" AutomationProperties.Name="Build">
+          <StackPanel Classes="Labelled">
+            <theme:Icon Kind="Build" Width="14" Height="14"/>
+            <TextBlock Text="Build"/>
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -31,6 +32,7 @@ namespace GameEngine.Editor.Controls
             var registry = new RegistryOptions(ThemeName.DarkPlus);
             Editor.InstallTextMate(registry).SetGrammar(registry.GetScopeByLanguageId(registry.GetLanguageByExtension(".cs").Id));
             Editor.TextArea.TextView.BackgroundRenderers.Add(_changedLines);
+            AutomationProperties.SetName(CaretStatus, "Caret position");
             Editor.TextArea.Caret.PositionChanged += (_, _) =>
                 CaretStatus.Text = $"Ln {Editor.TextArea.Caret.Line}, Col {Editor.TextArea.Caret.Column}";
             Editor.TextChanged += (_, _) =>
@@ -42,14 +44,24 @@ namespace GameEngine.Editor.Controls
             DataContextChanged += (_, _) => Watch(DataContext as CodeWorkspaceViewModel);
         }
 
+        /// <summary>Where the caret is, for the line below the code. Whoever holds this panel places it.</summary>
+        public TextBlock CaretStatus { get; } = new() { Name = "CaretStatus", Text = "Ln 1, Col 1", Classes = { "Small", "Quiet" } };
+
         private void Watch(CodeWorkspaceViewModel? workspace)
         {
             if (_workspace != null)
+            {
                 _workspace.PropertyChanged -= OnWorkspaceChanged;
+                _workspace.LineRequested -= GoToLine;
+            }
 
             _workspace = workspace;
             if (workspace != null)
+            {
                 workspace.PropertyChanged += OnWorkspaceChanged;
+                workspace.LineRequested += GoToLine;
+            }
+
             ShowDocument(workspace?.Document);
         }
 
@@ -101,6 +113,21 @@ namespace GameEngine.Editor.Controls
                 var first = Math.Min(_changedLines.Lines[0].First, Editor.LineCount);
                 Dispatcher.UIThread.Post(() => Editor.ScrollToLine(first), DispatcherPriority.Background);
             }
+        }
+
+        // The text of a file that was only just opened arrives a moment later.
+        private async void GoToLine(CodeEditorViewModel document, int line)
+        {
+            await document.InitializeAsync();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_document != document || line < 1 || line > Editor.LineCount)
+                    return;
+
+                Editor.CaretOffset = Editor.Document.GetLineByNumber(line).Offset;
+                Editor.ScrollToLine(line);
+                Editor.Focus();
+            }, DispatcherPriority.Background);
         }
 
         private void TakeTheirs(object? sender, RoutedEventArgs e) => _document?.TakeTheirs();

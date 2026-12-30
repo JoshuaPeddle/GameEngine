@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,6 +11,14 @@ using Unit = ReactiveUI.Primitives.RxVoid;
 
 namespace GameEngine.Editor.ViewModels
 {
+    /// <summary>What the canvas shows: the level as it is written, or the game itself.</summary>
+    public enum LevelViewContent
+    {
+        Nothing,
+        Level,
+        Game
+    }
+
     public class LevelEditorViewModel : ViewModelBase
     {
         public AssetEditorViewModel AssetEditorViewModel { get; }
@@ -24,29 +32,45 @@ namespace GameEngine.Editor.ViewModels
             Level = new LevelDocumentViewModel(() => ProjectPath, Status);
             SceneCatalog = new SceneCatalogViewModel(() => ProjectPath, Status, () => Inspector.Select(null));
 
-            SceneCatalog.SceneSelected += type =>
+            // Another scene is chosen while the game is on show: that one is wanted instead.
+            SceneCatalog.SceneSelected += _ =>
             {
-                _previewingLevel = false;
-                SceneSelected?.Invoke(type);
+                if (Showing == LevelViewContent.Game)
+                    PlayScene();
             };
-            SceneCatalog.ScenesReloading += () => ScenesReloading?.Invoke();
+            SceneCatalog.ScenesReloading += () =>
+            {
+                if (Showing == LevelViewContent.Game)
+                    Showing = LevelViewContent.Nothing;
+                ScenesReloading?.Invoke();
+            };
 
             EntitySelectedCommand = ReactiveCommand.Create<EntitySnapshot>(SelectEntity);
-            PreviewLevelCommand = ReactiveCommand.Create((Action)PreviewLevel);
+            PreviewLevelCommand = ReactiveCommand.Create((Action)ShowLevel);
+
+            SaveAndSwitchCommand = ReactiveCommand.Create(() => Switch(save: true));
+            DropAndSwitchCommand = ReactiveCommand.Create(() => Switch(save: false));
+            StayCommand = ReactiveCommand.Create(() => { WaitingLevel = null; });
+            SceneCatalog.PropertyChanged += (_, _) => TellWhatIsShown();
+            Level.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(LevelDocumentViewModel.LevelFilePath))
+                    TellWhatIsShown();
+            };
 
             // While the preview is paused it tracks the document; once it is running, the
             // simulation owns the entities and the document stops pushing at it. Either way the
             // document is the source of truth — nothing the simulation does is written back.
             Level.DocumentChanged += () =>
             {
-                if (!IsEngineRunning && _previewingLevel)
+                if (!IsEngineRunning && IsShowingLevel)
                     PreviewLevel();
             };
 
             // Someone else's change is worth seeing even while the preview runs.
             Level.HighlightsChanged += () =>
             {
-                if (_previewingLevel && Level.HighlightedIds.Count > 0)
+                if (IsShowingLevel && Level.HighlightedIds.Count > 0)
                     PreviewLevel();
             };
         }
@@ -61,6 +85,7 @@ namespace GameEngine.Editor.ViewModels
             SceneCatalog = new SceneCatalogViewModel(() => ProjectPath, Status, () => Inspector.Select(null));
             EntitySelectedCommand = ReactiveCommand.Create<EntitySnapshot>(entity => Inspector.Select(entity));
             PreviewLevelCommand = ReactiveCommand.Create((Action)PreviewLevel);
+            SaveAndSwitchCommand = DropAndSwitchCommand = StayCommand = ReactiveCommand.Create(() => { });
 
             SceneCatalog.Scenes.Add("No Project Loaded");
 
@@ -124,9 +149,179 @@ namespace GameEngine.Editor.ViewModels
         public Func<(int Width, int Height)?>? PreviewSize { get; set; }
 
         /// <summary>The document entry behind a runtime entity of the level being previewed.</summary>
-        public Guid? DocumentIdOf(int runtimeId) => _previewingLevel ? _previewScene?.DocumentIdOf(runtimeId) : null;
+        public Guid? DocumentIdOf(int runtimeId) => IsShowingLevel ? _previewScene?.DocumentIdOf(runtimeId) : null;
 
-        private bool _previewingLevel;
+        private LevelViewContent _showing;
+        public LevelViewContent Showing
+        {
+            get => _showing;
+            private set
+            {
+                this.RaiseAndSetIfChanged(ref _showing, value);
+                this.RaisePropertyChanged(nameof(IsShowingLevel));
+                this.RaisePropertyChanged(nameof(IsShowingGame));
+                this.RaisePropertyChanged(nameof(IsShowingNothing));
+                this.RaisePropertyChanged(nameof(IsSimulating));
+                TellWhatIsShown();
+            }
+        }
+
+        public bool IsShowingLevel => Showing == LevelViewContent.Level;
+
+        public bool IsShowingGame => Showing == LevelViewContent.Game;
+
+        public bool IsShowingNothing => Showing == LevelViewContent.Nothing;
+
+        /// <summary>What the picture is a picture of.</summary>
+        public string CanvasTitle => Showing switch
+        {
+            LevelViewContent.Game => $"Playing {SceneCatalog.SelectedScene}",
+            LevelViewContent.Level => Path.GetFileNameWithoutExtension(Level.LevelFilePath) ?? "Level",
+            _ => "Picture"
+        };
+
+        public string EmptyTitle => ProjectPath == null ? "No game open" : "Nothing to show yet";
+
+        public string EmptyText => ProjectPath == null ? "Open a game or make a new one under Project."
+            : Level.LevelFileOptions.Count > 0 ? "Choose a level above, or press Play to run the game."
+            : "This game has no level files. Press Play to run it.";
+
+        private void TellWhatIsShown()
+        {
+            this.RaisePropertyChanged(nameof(CanvasTitle));
+            this.RaisePropertyChanged(nameof(EmptyTitle));
+            this.RaisePropertyChanged(nameof(EmptyText));
+        }
+
+        private string? _waitingLevel;
+
+        /// <summary>A level that was chosen while this one has unsaved edits, until the author says what becomes of them.</summary>
+        public string? WaitingLevel
+        {
+            get => _waitingLevel;
+            private set => this.RaiseAndSetIfChanged(ref _waitingLevel, value);
+        }
+
+        public ReactiveCommand<Unit, Unit> SaveAndSwitchCommand { get; }
+
+        public ReactiveCommand<Unit, Unit> DropAndSwitchCommand { get; }
+
+        public ReactiveCommand<Unit, Unit> StayCommand { get; }
+
+        /// <summary>Opens the level that was chosen in the list, unless that would drop unsaved edits.</summary>
+        public void OpenChosenLevel()
+        {
+            if (Level.SelectedLevelFile is not { } chosen || chosen == Level.LevelFilePath)
+                return;
+
+            if (Level.HasUnsavedChanges)
+            {
+                Level.SelectedLevelFile = Level.LevelFilePath;
+                WaitingLevel = chosen;
+                return;
+            }
+
+            OpenLevel(chosen);
+        }
+
+        /// <summary>Puts the level away when another game is opened.</summary>
+        public void CloseLevel()
+        {
+            WaitingLevel = null;
+            ScenesReloading?.Invoke();
+            Showing = LevelViewContent.Nothing;
+            Level.Close();
+        }
+
+        private void Switch(bool save)
+        {
+            if (WaitingLevel is not { } chosen)
+                return;
+
+            if (save)
+            {
+                Level.SaveLevelFileCommand.Execute().Subscribe(Theme.Nothing.Instance);
+                if (Level.HasUnsavedChanges)
+                    return;
+            }
+
+            WaitingLevel = null;
+            OpenLevel(chosen);
+        }
+
+        private void OpenLevel(string path)
+        {
+            Level.SelectedLevelFile = path;
+            Level.LoadLevelFileCommand.Execute().Subscribe(Theme.Nothing.Instance);
+            ShowLevel();
+        }
+
+        private string? _fault;
+
+        /// <summary>What stopped the scene on show, when something did.</summary>
+        public string? Fault
+        {
+            get => _fault;
+            private set => this.RaiseAndSetIfChanged(ref _fault, value);
+        }
+
+        public void ReportFault(string fault)
+        {
+            Fault = fault;
+            Status.Message = $"Stopped by an error: {fault}";
+        }
+
+        /// <summary>Runs the chosen scene of the game in the canvas.</summary>
+        public void PlayScene()
+        {
+            if (SceneCatalog.SelectedType is not { } type)
+                return;
+
+            Fault = null;
+            AssetEditorViewModel?.Live.HideAgentPicture();
+            IsEngineRunning = true;
+            Showing = LevelViewContent.Game;
+            SceneSelected?.Invoke(type);
+            Status.Message = $"Running {type.Name}. Click an entity to see what it holds.";
+        }
+
+        /// <summary>Shows the level as it is written, standing still, so that every edit is seen at once.</summary>
+        public void ShowLevel()
+        {
+            if (Showing != LevelViewContent.Level)
+                IsEngineRunning = false;
+            PreviewLevel();
+        }
+
+        /// <summary>The level's entities move as they would in the game, and go back to their places after.</summary>
+        public bool IsSimulating
+        {
+            get => IsShowingLevel && IsEngineRunning;
+            set
+            {
+                if (!IsShowingLevel || value == IsEngineRunning)
+                    return;
+
+                IsEngineRunning = value;
+                if (!value)
+                    PreviewLevel();
+            }
+        }
+
+        /// <summary>The canvas came on screen, and shows what it can.</summary>
+        public void OnCanvasOpened()
+        {
+            if (Showing == LevelViewContent.Level || Level.LevelFilePath != null)
+                ShowLevel();
+        }
+
+        /// <summary>The canvas left the screen. A game nobody sees does not go on.</summary>
+        public void OnCanvasClosed()
+        {
+            if (Showing == LevelViewContent.Game)
+                Showing = LevelViewContent.Nothing;
+        }
+
         private LevelDocumentScene? _previewScene;
 
         /// <summary>Builds a preview from the authored document and hands it to the view.</summary>
@@ -161,8 +356,9 @@ namespace GameEngine.Editor.ViewModels
                 () => new Assets("assets.json", Controls.EngineView.CreateProjectAssetSource(projectFolder)),
                 PreviewSize?.Invoke());
 
+            Fault = null;
             _previewScene = scene;
-            _previewingLevel = true;
+            Showing = LevelViewContent.Level;
             handler(scene);
         }
 
@@ -177,13 +373,17 @@ namespace GameEngine.Editor.ViewModels
                 Level.SelectByDocumentId(documentId.Value);
         }
 
-        public bool IsPreviewingLevel => _previewingLevel;
+        public bool IsPreviewingLevel => IsShowingLevel;
 
         private bool _isEngineRunning = true;
         public bool IsEngineRunning
         {
             get => _isEngineRunning;
-            set => this.RaiseAndSetIfChanged(ref _isEngineRunning, value);
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _isEngineRunning, value);
+                this.RaisePropertyChanged(nameof(IsSimulating));
+            }
         }
 
         private string? ProjectPath =>

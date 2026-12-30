@@ -22,6 +22,18 @@ namespace GameEngine.Editor.ViewModels
 
         public ObservableCollection<CodeFile> Files { get; } = new();
 
+        /// <summary>The same files as folders and what is in them.</summary>
+        public FileTree Tree { get; }
+
+        public CodeWorkspaceViewModel()
+        {
+            Tree = new FileTree(this);
+        }
+
+        /// <summary>When any of the files was last written, to tell whether a build is older than the code.</summary>
+        public DateTime NewestChange =>
+            Files.Select(file => File.GetLastWriteTimeUtc(file.Path)).DefaultIfEmpty().Max();
+
         private CodeFile? _selectedFile;
         public CodeFile? SelectedFile
         {
@@ -72,6 +84,8 @@ namespace GameEngine.Editor.ViewModels
                 if (index >= Files.Count || Files[index] != found[index])
                     Files.Insert(index, found[index]);
             }
+
+            Tree.Refresh();
         }
 
         public bool Show(string path)
@@ -82,6 +96,18 @@ namespace GameEngine.Editor.ViewModels
                 return false;
 
             SelectedFile = file;
+            return true;
+        }
+
+        /// <summary>Asks whoever shows the code to go to a line of the open file.</summary>
+        public event Action<CodeEditorViewModel, int>? LineRequested;
+
+        public bool GoTo(string path, int line)
+        {
+            if (!Show(path) || Document is not { } document)
+                return false;
+
+            LineRequested?.Invoke(document, line);
             return true;
         }
 
@@ -97,7 +123,15 @@ namespace GameEngine.Editor.ViewModels
         {
             foreach (var document in _open.Values)
                 document.ExpireHighlight(before);
+            MarkTree();
         }
+
+        /// <summary>The files with edits that are not saved.</summary>
+        public IReadOnlyList<CodeEditorViewModel> Unsaved => [.. _open.Values.Where(document => document.IsDirty)];
+
+        private void MarkTree() => Tree.Mark(file => _open.TryGetValue(file.Path, out var document)
+            ? (document.IsDirty, document.ChangedLines.Count > 0)
+            : (false, false));
 
         private CodeEditorViewModel DocumentFor(string path)
         {

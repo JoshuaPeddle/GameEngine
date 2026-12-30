@@ -252,6 +252,20 @@ namespace GameEngine.Editor.ViewModels
             await Task.CompletedTask;
         }
 
+        /// <summary>Forgets the level that is open, with whatever was not saved in it.</summary>
+        public void Close()
+        {
+            _levelFile = null;
+            _loadedRevision = null;
+            LevelFilePath = null;
+            SelectedLevelFile = null;
+            _levelFileOptions.Clear();
+            SelectedLevelEntity = null;
+            LevelEntities.Clear();
+            ChangedOnDisk = false;
+            History.Clear();
+        }
+
         private static LevelEntityViewModel ToViewModel(EntityData entity)
         {
             var viewModel = new LevelEntityViewModel { Tag = entity.Tag };

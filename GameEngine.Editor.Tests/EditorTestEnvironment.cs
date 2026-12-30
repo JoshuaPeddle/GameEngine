@@ -18,6 +18,14 @@ public class EditorTestEnvironment
         RxSchedulers.MainThreadScheduler = ImmediateSequencer.Instance;
         RxSchedulers.TaskpoolScheduler = ImmediateSequencer.Instance;
     }
+
+    // Tests must neither read nor change how the editor of the person running them is set up.
+    [OneTimeSetUp]
+    public void KeepSettingsApart() =>
+        EditorSettings.Current = new EditorSettings(Directory.CreateTempSubdirectory("ge-settings-").FullName);
+
+    [OneTimeTearDown]
+    public void ForgetSettings() => Directory.Delete(EditorSettings.Current.Folder, recursive: true);
 }
 
 public sealed class StubFilePicker : IFilePickerService

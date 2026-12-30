@@ -3,79 +3,78 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="600"
-        Title="GameEngine Editor"
-        Width="1400" Height="860"
+        Title="{x:Static editor:Product.Name}"
+        Width="1400" Height="860" MinWidth="880" MinHeight="560"
         x:Class="GameEngine.Editor.AssetEditorWindow"
+        xmlns:editor="clr-namespace:GameEngine.Editor"
         xmlns:uc="clr-namespace:GameEngine.Editor.Controls"
+        xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
         xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
         x:DataType="vm:AssetEditorViewModel">
   <Design.DataContext>
     <vm:AssetEditorViewModel />
   </Design.DataContext>
 
-  <Window.Styles>
-    <Style Selector="TextBlock.Failed">
-      <Setter Property="Foreground" Value="#E08070"/>
-    </Style>
-    <Style Selector="TextBlock.New">
-      <Setter Property="FontWeight" Value="Bold"/>
-    </Style>
-  </Window.Styles>
-
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" BorderBrush="#444" BorderThickness="0,1,0,0" Padding="8,4" DataContext="{Binding Live}">
-      <Grid ColumnDefinitions="*,Auto">
-        <Expander x:Name="ActivityList" Grid.Column="0" HorizontalAlignment="Stretch">
-          <Expander.Header>
-            <TextBlock Text="{Binding Latest, StringFormat='Recent: {0}'}" TextTrimming="CharacterEllipsis"
-                       AutomationProperties.Name="Latest action"/>
-          </Expander.Header>
-          <ListBox ItemsSource="{Binding Activity}" MaxHeight="170" AutomationProperties.Name="Recent actions">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:ActivityItem">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <TextBlock Text="{Binding Time}" Foreground="#999"/>
-                  <TextBlock Text="{Binding Text}" Classes.New="{Binding IsNew}" Classes.Failed="{Binding !Succeeded}"/>
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-        </Expander>
-        <CheckBox Grid.Column="1" Content="Follow changes" Margin="12,0,4,0" VerticalAlignment="Top"
-                  IsChecked="{Binding Follow, Mode=TwoWay}"
-                  ToolTip.Tip="Bring whatever an agent just changed to the front."/>
-      </Grid>
-    </Border>
+    <uc:TopBar DockPanel.Dock="Top"/>
+    <uc:StatusLine DockPanel.Dock="Bottom"/>
 
-    <Border DockPanel.Dock="Top" Background="#5A3E16" Padding="8,6" Margin="8,8,8,0" CornerRadius="3" IsVisible="{Binding AssetsChangedOutside}">
-      <StackPanel Orientation="Horizontal" Spacing="8">
+    <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding AsksBeforeClosing}">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
+        <TextBlock Text="{Binding UnsavedSummary, StringFormat='Close the editor? {0}.'}" VerticalAlignment="Center"/>
+        <Button x:Name="SaveAndCloseButton" Classes="Primary" Content="Save all and close" Click="SaveAndClose"/>
+        <Button Content="Close without saving" Click="CloseAnyway"/>
+        <Button Classes="Plain" Content="Stay" Click="Stay"/>
+      </WrapPanel>
+    </Border>
+    <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding AssetsChangedOutside}">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
         <TextBlock Text="Textures, animations or sounds were changed outside the editor while you have unsaved ones." VerticalAlignment="Center"/>
         <Button Content="Take that version" Command="{Binding TakeTheirAssetsCommand}"/>
         <Button Content="Keep mine too" Command="{Binding KeepMyAssetsCommand}"/>
-      </StackPanel>
+      </WrapPanel>
     </Border>
-    <TextBlock DockPanel.Dock="Top" Text="{Binding AssetsProblem}" IsVisible="{Binding AssetsProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
-               Foreground="#E08070" Margin="12,8,12,0" TextWrapping="Wrap"/>
+    <Border DockPanel.Dock="Top" Background="{DynamicResource FailedFillBrush}" Padding="12,7"
+            IsVisible="{Binding AssetsProblem, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Text="{Binding AssetsProblem}" TextWrapping="Wrap"/>
+    </Border>
 
-    <TabControl SelectedIndex="{Binding SelectedTab, Mode=TwoWay}">
-      <TabItem Header="Project">
-        <uc:ProjectEditor DataContext="{Binding ProjectEditor}" />
-      </TabItem>
-      <TabItem Header="Textures">
-        <uc:TextureEditor DataContext="{Binding TextureEditor}" />
-      </TabItem>
-      <TabItem Header="Animations">
-        <uc:AnimationEditor DataContext="{Binding AnimationEditor}" />
-      </TabItem>
-      <TabItem Header="Level">
-        <uc:LevelEditor DataContext="{Binding LevelEditor}" />
-      </TabItem>
-      <TabItem Header="Code">
-        <uc:CodeAndGraph />
-      </TabItem>
-      <TabItem Header="Generate Images">
-        <uc:ImageGeneratorControl />
-      </TabItem>
-    </TabControl>
+    <Grid x:Name="Workplace">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*" MinHeight="180"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="168" MinHeight="36" MaxHeight="420" theme:Remember.Size="window.lower"/>
+      </Grid.RowDefinitions>
+
+      <TabControl x:Name="Views" Classes="Rail" TabStripPlacement="Left" Padding="0" SelectedIndex="{Binding SelectedTab, Mode=TwoWay}">
+        <TabControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Width="78" Margin="0,4"/>
+          </ItemsPanelTemplate>
+        </TabControl.ItemsPanel>
+        <theme:RailItem Header="Project" Kind="Game">
+          <uc:ProjectEditor DataContext="{Binding ProjectEditor}"/>
+        </theme:RailItem>
+        <theme:RailItem Header="Level" Kind="Level">
+          <uc:LevelEditor DataContext="{Binding LevelEditor}"/>
+        </theme:RailItem>
+        <theme:RailItem Header="Code" Kind="Code">
+          <uc:CodeAndGraph/>
+        </theme:RailItem>
+        <theme:RailItem Header="Textures" Kind="Texture">
+          <uc:TextureEditor DataContext="{Binding TextureEditor}"/>
+        </theme:RailItem>
+        <theme:RailItem Header="Animations" Kind="Animation">
+          <uc:AnimationEditor DataContext="{Binding AnimationEditor}"/>
+        </theme:RailItem>
+        <theme:RailItem Header="Images" Kind="Generate" ToolTip.Tip="Make pictures from a description">
+          <uc:ImageGeneratorControl/>
+        </theme:RailItem>
+      </TabControl>
+
+      <GridSplitter x:Name="LowerSplitter" Grid.Row="1" Height="4" ResizeDirection="Rows" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Border above the assistant and the problems"/>
+      <uc:LowerPane x:Name="Lower" Grid.Row="2"/>
+    </Grid>
   </DockPanel>
 </Window>

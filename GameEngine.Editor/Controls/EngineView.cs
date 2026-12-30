@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -21,6 +21,7 @@ namespace GameEngine.Editor.Controls
     {
         private Engine? _gameEngine;
         private bool _started;
+        private bool _isOnScreen;
         private LevelEditorViewModel? _vm;
 
         // Coalesce pending invalidations
@@ -33,11 +34,21 @@ namespace GameEngine.Editor.Controls
             PointerPressed += OnPointerPressed;
         }
 
-        // The preview engine is owned by this view, so leaving the tree ends it. A later
-        // scene selection builds a fresh one.
+        // The preview engine is owned by this view, so leaving the tree ends it. Coming back
+        // builds a fresh one.
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            _isOnScreen = true;
+            if (_gameEngine == null)
+                _vm?.OnCanvasOpened();
+        }
+
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            _isOnScreen = false;
             DisposeEngine();
+            _vm?.OnCanvasClosed();
             base.OnDetachedFromVisualTree(e);
         }
 
@@ -189,6 +200,11 @@ namespace GameEngine.Editor.Controls
             {
                 _gameEngine.SetRunning(_vm.IsEngineRunning);
             }
+            else if (e.PropertyName == nameof(LevelEditorViewModel.Showing))
+            {
+                // A level that stands still has no frame rate worth telling.
+                _gameEngine.RenderOptions.DrawFps = _vm.IsShowingGame;
+            }
         }
 
         // The authored level, previewed through the same engine as a compiled scene. ChangeScene
@@ -218,6 +234,10 @@ namespace GameEngine.Editor.Controls
             if (_gameEngine != null)
                 return _gameEngine;
 
+            // What is asked for while nobody can see it is shown when the canvas opens.
+            if (!_isOnScreen)
+                return null;
+
             var projectPath = _vm?.AssetEditorViewModel?.ProjectEditor?.ProjectFolderPath;
             if (string.IsNullOrWhiteSpace(projectPath))
                 return null;
@@ -230,6 +250,7 @@ namespace GameEngine.Editor.Controls
 
             _gameEngine.FaultAction = ReportFault;
             _gameEngine.RenderOptions.DrawBoundingBoxes = true;
+            _gameEngine.RenderOptions.DrawFps = _vm!.IsShowingGame;
             _gameEngine.TargetFrameRate = 120;
             _gameEngine.SetRunning(_vm!.IsEngineRunning);
             _gameEngine.SizeChanged((int)Bounds.Width, (int)Bounds.Height);
@@ -245,8 +266,10 @@ namespace GameEngine.Editor.Controls
 
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                var engine = EnsurePreviewEngine()
-                    ?? throw new InvalidOperationException("The preview engine was not created.");
+                var engine = EnsurePreviewEngine();
+                if (engine == null)
+                    return;
+
                 var sceneInstance = (Scene)Activator.CreateInstance(sceneType)!;
                 engine.ChangeScene(sceneInstance);
                 InvalidateVisual();
@@ -266,7 +289,7 @@ namespace GameEngine.Editor.Controls
             if (viewModel == null)
                 return;
 
-            Dispatcher.UIThread.Post(() => viewModel.Status.Message = $"Preview stopped: {fault}");
+            Dispatcher.UIThread.Post(() => viewModel.ReportFault(fault.ToString()));
         }
 
         private void QueueInvalidate()

@@ -1,4 +1,4 @@
-﻿using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 using System;
 using System.Collections.Generic;
@@ -27,6 +27,9 @@ namespace GameEngine.Editor.ViewModels
             }
         }
 
+        /// <summary>The file's name, with a mark while it has edits that are not saved.</summary>
+        public string Title => $"{Path.GetFileName(FilePath)}{(IsDirty ? " (not saved)" : string.Empty)}";
+
         private string _sourceCode = "// Loading...";
         public string SourceCode
         {
@@ -52,6 +55,7 @@ namespace GameEngine.Editor.ViewModels
             {
                 this.RaiseAndSetIfChanged(ref _isDirty, value);
                 this.RaisePropertyChanged(nameof(WindowTitle));
+                this.RaisePropertyChanged(nameof(Title));
             }
         }
 
@@ -259,6 +263,7 @@ namespace GameEngine.Editor.ViewModels
         {
             FilePath = newPath;
             this.RaisePropertyChanged(nameof(WindowTitle));
+                this.RaisePropertyChanged(nameof(Title));
         }
 
         public void MarkSaved(string? newPath = null)
@@ -290,7 +295,14 @@ namespace GameEngine.Editor.ViewModels
             }
         }
 
-        private async Task SaveAsync()
+        /// <summary>Saves the file if there is anything to save.</summary>
+        public void Save()
+        {
+            if (IsDirty && !IsBusy)
+                SaveCommand.Execute().Subscribe(Theme.Nothing.Instance);
+        }
+
+        public async Task SaveAsync()
         {
             try
             {

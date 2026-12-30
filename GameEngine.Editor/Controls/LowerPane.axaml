@@ -1,0 +1,156 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editor="clr-namespace:GameEngine.Editor"
+             xmlns:magic="clr-namespace:GameEngine.Editor.Magic"
+             xmlns:uc="clr-namespace:GameEngine.Editor.Controls"
+             xmlns:conv="clr-namespace:GameEngine.Editor.Converters"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
+             xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
+             x:Class="GameEngine.Editor.Controls.LowerPane"
+             x:DataType="vm:AssetEditorViewModel">
+  <UserControl.Styles>
+    <Style Selector="RadioButton.Page">
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="5" Padding="10,0">
+            <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.Page:pointerover">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+    </Style>
+    <Style Selector="RadioButton.Page:checked">
+      <Setter Property="Background" Value="{DynamicResource ControlBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+    </Style>
+    <Style Selector="Border.Now">
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}"/>
+      <Setter Property="BorderThickness" Value="3,0,0,0"/>
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+      <Setter Property="CornerRadius" Value="4,8,8,4"/>
+      <Setter Property="Padding" Value="12,8"/>
+    </Style>
+    <Style Selector="Border.Now.Fresh">
+      <Setter Property="BorderBrush" Value="{DynamicResource ChangedBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource ChangedFillBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.Kind">
+      <Setter Property="FontSize" Value="10.5"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="LetterSpacing" Value="0.4"/>
+      <Setter Property="Width" Value="56"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel Background="{DynamicResource RaisedBrush}">
+    <Border DockPanel.Dock="Top" Height="36" Padding="8,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="4">
+          <RadioButton x:Name="AssistantPage" Classes="Page" GroupName="Lower" IsChecked="{Binding !ShowsProblems, Mode=OneWay}" Click="PickAssistant">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Assistant" Width="15" Height="15"/>
+              <TextBlock Text="Assistant"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="ProblemsPage" Classes="Page" GroupName="Lower" IsChecked="{Binding ShowsProblems, Mode=OneWay}" Click="PickProblems">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Failed" Width="15" Height="15"/>
+              <TextBlock Text="{Binding LevelEditor.SceneCatalog.Diagnostics.Count, StringFormat='Problems {0}'}"/>
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <ToggleButton Classes="Plain" IsChecked="{Binding Live.Follow, Mode=TwoWay}" VerticalAlignment="Center"
+                        ToolTip.Tip="Bring whatever an assistant just changed to the front." AutomationProperties.Name="Follow changes">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Follow" Width="15" Height="15"/>
+              <TextBlock Text="Follow changes"/>
+            </StackPanel>
+          </ToggleButton>
+          <Button Command="{Binding Live.UndoLatestCommand}" VerticalAlignment="Center" ToolTip.Tip="{Binding Live.NextUndo, StringFormat='Takes back: {0}', TargetNullValue='An assistant has changed nothing here that could be taken back.'}"
+                  ToolTip.ShowOnDisabled="True" AutomationProperties.Name="Undo the latest step">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Undo" Width="14" Height="14"/>
+              <TextBlock Text="Undo latest step"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="FoldButton" Classes="Plain IconOnly" Click="Fold" VerticalAlignment="Center" AutomationProperties.Name="Fold or open this pane">
+            <theme:Icon x:Name="FoldIcon" Kind="Down" Width="14" Height="14"/>
+          </Button>
+        </StackPanel>
+        <!-- Folded, or on the other page, the newest step still shows. -->
+        <TextBlock Text="{Binding Live.Latest}" Classes="Quiet" Classes.Changed="{Binding Live.IsFresh}" VerticalAlignment="Center" Margin="14,0"
+                   TextTrimming="CharacterEllipsis" AutomationProperties.Name="Latest action"
+                   IsVisible="{Binding #Pages.IsVisible, Converter={x:Static conv:BoolInvertConverter.Instance}}"/>
+      </DockPanel>
+    </Border>
+
+    <Panel x:Name="Pages">
+      <Panel IsVisible="{Binding !ShowsProblems}">
+        <Grid ColumnDefinitions="2*,3*" Margin="10,0,10,10" IsVisible="{Binding Live.HasAssistant}">
+          <Border Classes="Now" Classes.Fresh="{Binding Live.IsFresh}" Margin="0,0,10,0">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8">
+                <TextBlock Classes="Small Quiet" Text="Latest step"/>
+                <TextBlock Classes="Small Quiet" Text="{Binding Live.LatestAgo}"/>
+              </StackPanel>
+              <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Content="Show it" Margin="0,6,0,0"
+                      Command="{Binding Live.ShowCommand}" CommandParameter="{Binding Live.LatestItem}" IsVisible="{Binding Live.LatestItem.HasFiles, FallbackValue=False}"/>
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="4" Margin="0,3,0,0">
+                  <TextBlock Classes="Title" Classes.Failed="{Binding !Live.LatestItem.Succeeded, FallbackValue=False}" Text="{Binding Live.LatestItem.Text, FallbackValue=''}" TextWrapping="Wrap"/>
+                  <TextBlock Classes="Small Quiet" Text="{Binding Live.LatestItem.FilesText, FallbackValue=''}" TextWrapping="Wrap"/>
+                  <TextBlock Classes="Failed" Text="{Binding Live.UndoProblem}" TextWrapping="Wrap" IsVisible="{Binding Live.UndoProblem, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                </StackPanel>
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+          <ListBox x:Name="ActivityList" Grid.Column="1" ItemsSource="{Binding Live.Activity}" AutomationProperties.Name="Recent actions" DoubleTapped="ShowChosen" KeyDown="ShowChosenByKey">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ActivityItem">
+                <Grid ColumnDefinitions="Auto,Auto,*" ToolTip.Tip="{Binding Text}">
+                  <TextBlock Classes="Small Quiet" Text="{Binding Time}" Width="62" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Classes="Kind" Text="{Binding Kind}" Foreground="{Binding Kind, Converter={x:Static conv:KindBrushConverter.Instance}}"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Text}" Classes.Failed="{Binding !Succeeded}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <ScrollViewer IsVisible="{Binding !Live.HasAssistant}">
+          <StackPanel Margin="14,2,14,12" Spacing="8" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Classes="Title" Text="Let an AI assistant work on this game while you watch"/>
+            <TextBlock Classes="Quiet" TextWrapping="Wrap"
+                       Text="Run this once in a terminal, then ask your assistant for a change. Every step it takes is listed here, shown where it happens, and can be undone."/>
+            <uc:ConnectLine/>
+          </StackPanel>
+        </ScrollViewer>
+      </Panel>
+
+      <Panel IsVisible="{Binding ShowsProblems}">
+        <TextBlock Classes="Quiet" Margin="16,4" TextWrapping="Wrap" Text="{Binding NoProblemsText}"
+                   IsVisible="{Binding !LevelEditor.SceneCatalog.HasDiagnostics}"/>
+        <ListBox ItemsSource="{Binding LevelEditor.SceneCatalog.Diagnostics}" IsVisible="{Binding LevelEditor.SceneCatalog.HasDiagnostics}"
+                 AutomationProperties.Name="Problems found by the last build" DoubleTapped="OpenProblem" KeyDown="OpenProblemByKey">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="magic:CompileDiagnostic">
+              <Grid ColumnDefinitions="64,Auto,*" ToolTip.Tip="{Binding Message}">
+                <TextBlock Classes="Small" FontWeight="SemiBold" Text="{Binding Severity}" VerticalAlignment="Center"
+                           Foreground="{Binding IsError, Converter={x:Static conv:SeverityBrushConverter.Instance}}"/>
+                <TextBlock Grid.Column="1" Classes="Quiet" Text="{Binding Location}" MaxWidth="260" TextTrimming="PrefixCharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBlock Grid.Column="2" Text="{Binding Message}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Panel>
+    </Panel>
+  </DockPanel>
+</UserControl>

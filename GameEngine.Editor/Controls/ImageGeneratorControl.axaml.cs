@@ -200,9 +200,7 @@ public partial class ImageGeneratorControl : UserControl
     private void ShowStatus(string message, bool isError = false)
     {
         StatusTextBlock.Text = message;
-        StatusTextBlock.Foreground = isError 
-            ? Avalonia.Media.Brushes.Red 
-            : Avalonia.Media.Brushes.LightBlue;
+        StatusTextBlock.Classes.Set("Failed", isError);
         StatusTextBlock.IsVisible = true;
     }
 

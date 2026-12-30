@@ -9,6 +9,7 @@ namespace GameEngine.Editor.Controls
 {
     public partial class LevelEditor : UserControl
     {
+        private bool _isOnScreen;
         private double? _lastRightWidth; // remembers width before collapse
         private const double CollapseThreshold = 40; // px threshold after drag
 
@@ -16,16 +17,40 @@ namespace GameEngine.Editor.Controls
         {
             InitializeComponent();
             DataContextChanged += OnDataContextChanged;
+            LevelFiles.SelectionChanged += (_, _) => (DataContext as LevelEditorViewModel)?.OpenChosenLevel();
+            AttachedToVisualTree += (_, _) =>
+            {
+                _isOnScreen = true;
+                // The data this view works on may reach it a moment later than the screen does.
+                Dispatcher.UIThread.Post(OpenProject);
+            };
+            DetachedFromVisualTree += (_, _) => _isOnScreen = false;
         }
 
-        private async void OnDataContextChanged(object? sender, EventArgs e)
+        private void OnDataContextChanged(object? sender, EventArgs e)
         {
             if (DataContext is LevelEditorViewModel vm)
             {
                 vm.Level.HighlightsChanged += () => ShowLatestChange(vm);
-                await vm.EnsureScenesLoadedAsync();
-                vm.RefreshLevelFileOptions();
+                if (vm.AssetEditorViewModel?.ProjectEditor is { } project)
+                    project.PropertyChanged += (_, change) =>
+                    {
+                        if (change.PropertyName == nameof(ProjectEditorViewModel.ProjectFolderPath))
+                            Dispatcher.UIThread.Post(OpenProject);
+                    };
             }
+        }
+
+        // The game is built once somebody looks at this view, and again for another game.
+        private async void OpenProject()
+        {
+            if (DataContext is not LevelEditorViewModel vm || !_isOnScreen)
+                return;
+
+            if (vm.Level.LevelFileOptions.Count == 0)
+                vm.RefreshLevelFileOptions();
+            vm.OpenChosenLevel();
+            await vm.EnsureScenesLoadedAsync();
         }
 
         private void HideAgentPicture(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
@@ -70,7 +95,7 @@ namespace GameEngine.Editor.Controls
             var rightCol = WorkspaceGrid.ColumnDefinitions[4];
             // Remember previous width if not already collapsed
             if (!IsCollapsed(rightCol))
-                _lastRightWidth = rightCol.Width.IsAbsolute ? rightCol.Width.Value : 360;
+                _lastRightWidth = rightCol.Width.IsAbsolute ? rightCol.Width.Value : 300;
 
             rightCol.Width = new GridLength(0, GridUnitType.Pixel);
         }
@@ -78,7 +103,7 @@ namespace GameEngine.Editor.Controls
         private void RestoreRightPanel()
         {
             var rightCol = WorkspaceGrid.ColumnDefinitions[4];
-            var restoreWidth = _lastRightWidth is > 60 ? _lastRightWidth.Value : 360;
+            var restoreWidth = _lastRightWidth is > 60 ? _lastRightWidth.Value : 300;
             rightCol.Width = new GridLength(restoreWidth, GridUnitType.Pixel);
         }
     }

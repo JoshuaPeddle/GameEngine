@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -8,6 +8,7 @@ using ReactiveUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -75,6 +76,26 @@ namespace GameEngine.Editor.ViewModels
                     return null;
 
                 return _frames[_currentFrameIndex];
+            }
+        }
+
+        private Animation? _selectedAnimation;
+
+        /// <summary>An animation of the game to look at. Its settings are put in the fields, to see it or to start a new one from.</summary>
+        public Animation? SelectedAnimation
+        {
+            get => _selectedAnimation;
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _selectedAnimation, value);
+                if (value == null)
+                    return;
+
+                SelectedTexture = value.Texture;
+                AnimationName = value.Name;
+                FrameCount = value.FrameCount;
+                FrameDelay = (int)value.Delay;
+                Animate = value.FrameCount > 1;
             }
         }
 
@@ -197,7 +218,12 @@ namespace GameEngine.Editor.ViewModels
                 FrameCount = FrameCount,
                 Delay = FrameDelay
             };
-            Animations.Add(animation);
+            // Two of one name could not both be found by the game, so the newer one takes its place.
+            var known = Animations.FirstOrDefault(other => other.Name == animation.Name);
+            if (known != null)
+                Animations[Animations.IndexOf(known)] = animation;
+            else
+                Animations.Add(animation);
         }
     }
 }

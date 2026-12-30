@@ -1,58 +1,110 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
+             xmlns:uc="clr-namespace:GameEngine.Editor.Controls"
              xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
              x:Class="GameEngine.Editor.Controls.ProjectEditor"
              x:DataType="vm:ProjectEditorViewModel">
+  <Design.DataContext>
+    <vm:ProjectEditorViewModel />
+  </Design.DataContext>
 
-    <Design.DataContext>
-        <vm:ProjectEditorViewModel />
-    </Design.DataContext>
+  <UserControl.Styles>
+    <Style Selector="Button.Tile">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+      <Setter Property="MinWidth" Value="118"/>
+      <Setter Property="Padding" Value="14,10"/>
+      <Setter Property="CornerRadius" Value="8"/>
+    </Style>
+    <Style Selector="Button.Recent">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="10,7"/>
+    </Style>
+  </UserControl.Styles>
 
-    <Border Padding="10">
-        <StackPanel Orientation="Vertical" Spacing="10">
-            <TextBlock Text="{Binding ProjectName}" Width="400" Margin="0,0,0,10"/>
+  <ScrollViewer>
+    <StackPanel MaxWidth="940" Margin="32,28" Spacing="24" HorizontalAlignment="Stretch">
+      <Border Classes="Notice" IsVisible="{Binding WaitingProject, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <WrapPanel ItemSpacing="8" LineSpacing="4">
+          <TextBlock Text="{Binding WaitingText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          <Button Content="Open it without saving" Command="{Binding DropAndOpenCommand}"/>
+          <Button Content="Stay here" Classes="Plain" Command="{Binding StayCommand}"/>
+        </WrapPanel>
+      </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Open..." Command="{Binding OpenProjectCommand}" />
-                <Button Content="Save Project" Command="{Binding SaveProjectCommand}" />
-            </StackPanel>
-
-            <Separator/>
-
-            <TextBlock Text="New Game" FontWeight="Bold"/>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBox Width="220"
-                         PlaceholderText="Game name"
-                         Text="{Binding NewProjectName, Mode=TwoWay}"/>
-                <Button Content="New Game..." Command="{Binding NewProjectCommand}" />
-                <TextBlock Text="{Binding NewProjectStatus}" VerticalAlignment="Center" Foreground="Gray"/>
-            </StackPanel>
-            <TextBlock Text="Creates a project from the gameengine-game template: one scene, one level, every platform head, and tests."
-                       TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
-
-            <Separator/>
-
-            <TextBlock Text="Recent Projects" FontWeight="Bold"/>
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto">
-                <ListBox Grid.Row="0" Grid.Column="0"
-                         ItemsSource="{Binding RecentProjects}"
-                         SelectedItem="{Binding SelectedRecentProject}"
-                         MinHeight="150"
-                         DoubleTapped="RecentProjects_DoubleTapped">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding}"/>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Vertical" Spacing="6" Margin="8,0,0,0">
-                    <Button Content="Open Selected"
-                            Command="{Binding OpenSelectedRecentProjectCommand}" />
-                </StackPanel>
-            </Grid>
+      <!-- A game is open: what it is made of, each part one press away. -->
+      <StackPanel Spacing="14" IsVisible="{Binding HasProject}">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="Display" Text="{Binding ProjectName}" TextTrimming="CharacterEllipsis"/>
+          <SelectableTextBlock Text="{Binding ProjectFolder}" Foreground="{DynamicResource QuietBrush}" TextWrapping="Wrap"/>
         </StackPanel>
-    </Border>
+        <WrapPanel x:Name="Tiles" ItemSpacing="10" LineSpacing="10"/>
+        <WrapPanel ItemSpacing="8" LineSpacing="8">
+          <Button Command="{Binding SaveProjectCommand}" ToolTip.Tip="Write the list of textures, animations and sounds to the game" AutomationProperties.Name="Save project">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Save" Width="14" Height="14"/>
+              <TextBlock Text="Save textures and animations"/>
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+
+      <StackPanel Spacing="6" IsVisible="{Binding !HasProject}">
+        <TextBlock Classes="Display" Text="Make a game"/>
+        <TextBlock Classes="Quiet" FontSize="14" TextWrapping="Wrap" Text="Start one yourself, or watch an AI assistant build it here, step by step, and join in when you like."/>
+      </StackPanel>
+
+      <TextBlock Classes="Quiet" Text="{Binding NewProjectStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                 IsVisible="{Binding NewProjectStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+      <Grid x:Name="Cards" ColumnDefinitions="2*,3*" ColumnSpacing="14" RowDefinitions="Auto,Auto" RowSpacing="14">
+        <Border Classes="Card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="Title" Text="New game"/>
+            <TextBlock Classes="Quiet" TextWrapping="Wrap" Text="One scene, one level and tests, ready for desktop, web, Android and iOS."/>
+            <TextBox PlaceholderText="Name, for example MyGame" Text="{Binding NewProjectName, Mode=TwoWay}" AutomationProperties.Name="Name of the new game"/>
+            <Button Classes="Primary" Content="Create it..." Command="{Binding NewProjectCommand}" ToolTip.Tip="Asks for a folder, and makes the game in it"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="Card" Grid.Column="1">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="Title" Text="Let an AI assistant build it"/>
+            <TextBlock Classes="Quiet" TextWrapping="Wrap" Text="Run this once in a terminal, then tell your assistant what game you want. Open that game here to watch it grow."/>
+            <uc:ConnectLine/>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <StackPanel Spacing="6">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Command="{Binding OpenProjectCommand}" AutomationProperties.Name="Open a game">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Open" Width="15" Height="15"/>
+              <TextBlock Text="Open a game..."/>
+            </StackPanel>
+          </Button>
+          <TextBlock Classes="Title" Text="Recent" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBlock Classes="Quiet" Text="Games you open are listed here." IsVisible="{Binding !RecentGames.Count}"/>
+        <ItemsControl ItemsSource="{Binding RecentGames}" AutomationProperties.Name="Recent games">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:RecentGame">
+              <Button Classes="Recent" Click="OpenRecent" IsEnabled="{Binding Exists}" AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+                <Grid ColumnDefinitions="Auto,170,*">
+                  <theme:Icon Kind="Game" Foreground="{DynamicResource QuietBrush}" Margin="0,0,10,0"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Classes="Small Quiet" Text="{Binding Where}" TextTrimming="PrefixCharacterEllipsis" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

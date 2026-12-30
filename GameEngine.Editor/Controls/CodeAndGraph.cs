@@ -34,9 +34,9 @@ namespace GameEngine.Editor.Controls
         // Below this there is no room for both, and the button turns from one to the other.
         private const double RoomForBoth = 1000;
 
-        private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*"), RowDefinitions = new RowDefinitions("*,Auto") };
-        private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#4A5060"), ResizeDirection = GridResizeDirection.Columns };
-        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 12, 4), Padding = new Thickness(12, 2) };
+        private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,4,*"), RowDefinitions = new RowDefinitions("*,Auto") };
+        private readonly GridSplitter _splitter = new() { ResizeDirection = GridResizeDirection.Columns };
+        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 3, 8, 3) };
         private readonly DispatcherTimer _clock;
         private readonly Dictionary<string, CodeEditorViewModel> _opened = new();
         private readonly Dictionary<string, string> _texts = new();
@@ -81,9 +81,14 @@ namespace GameEngine.Editor.Controls
             AutomationProperties.SetName(_splitter, "Border between code and graph");
             Grid.SetColumn(_splitter, 1);
             Grid.SetColumn(Graph, 2);
-            Grid.SetRow(_toggle, 1);
-            Grid.SetColumnSpan(_toggle, 3);
-            _grid.Children.AddRange([_code, _splitter, Graph, _toggle]);
+            // One line below both, with where the caret is on the left.
+            _code.CaretStatus.VerticalAlignment = VerticalAlignment.Center;
+            _code.CaretStatus.Margin = new Thickness(12, 0);
+            _code.CaretStatus.HorizontalAlignment = HorizontalAlignment.Left;
+            var foot = new Panel { Children = { _code.CaretStatus, _toggle } };
+            Grid.SetRow(foot, 1);
+            Grid.SetColumnSpan(foot, 3);
+            _grid.Children.AddRange([_code, _splitter, Graph, foot]);
             Content = _grid;
 
             _clock = new DispatcherTimer(LiveProjectViewModel.Interval, DispatcherPriority.Background, (_, _) => Tick());
@@ -138,7 +143,7 @@ namespace GameEngine.Editor.Controls
             _code.IsVisible = both || !shown;
             var (code, line, graph) = (_grid.ColumnDefinitions[0], _grid.ColumnDefinitions[1], _grid.ColumnDefinitions[2]);
             (code.MinWidth, graph.MinWidth) = both ? (480, 300) : (0, 0);
-            line.Width = new GridLength(both ? 5 : 0);
+            line.Width = new GridLength(both ? 4 : 0);
             // The splitter's own widths are kept while both stay on screen.
             if (both && code.Width.IsStar && graph.Width.IsStar && code.Width.Value > 0 && graph.Width.Value > 0)
                 return;

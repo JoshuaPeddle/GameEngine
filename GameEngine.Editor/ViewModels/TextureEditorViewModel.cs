@@ -1,4 +1,4 @@
-﻿using Avalonia.Media.Imaging;
+using Avalonia.Media.Imaging;
 using GameEngine.Editor.Models;
 using GameEngine.Editor.Services;
 using ReactiveUI;
@@ -59,10 +59,59 @@ public class TextureEditorViewModel : ViewModelBase
             this.RaiseAndSetIfChanged(ref _image, value);
             this.RaisePropertyChanged(nameof(ImageDimensions));
             this.RaisePropertyChanged(nameof(ImportButtonEnabled));
+            TellWhatIsShown();
         }
     }
 
-    public string ImageDimensions => Image != null ? $"{ImageWidth}x{ImageHeight}" : string.Empty;
+    private Texture? _selectedTexture;
+
+    /// <summary>The texture of the game that is looked at, while no new picture is being added.</summary>
+    public Texture? SelectedTexture
+    {
+        get => _selectedTexture;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _selectedTexture, value);
+            TellWhatIsShown();
+            _ = MeasureAsync(value);
+        }
+    }
+
+    public Task<Bitmap>? Shown => Image ?? SelectedTexture?.Bitmap;
+
+    public bool IsShowingTexture => Image == null && SelectedTexture != null;
+
+    public bool IsShowingNothing => Shown == null;
+
+    private string _selectedDimensions = string.Empty;
+    public string SelectedDimensions
+    {
+        get => _selectedDimensions;
+        private set => this.RaiseAndSetIfChanged(ref _selectedDimensions, value);
+    }
+
+    private void TellWhatIsShown()
+    {
+        this.RaisePropertyChanged(nameof(Shown));
+        this.RaisePropertyChanged(nameof(IsShowingTexture));
+        this.RaisePropertyChanged(nameof(IsShowingNothing));
+    }
+
+    private async Task MeasureAsync(Texture? texture)
+    {
+        SelectedDimensions = string.Empty;
+        try
+        {
+            if (texture?.Bitmap != null && await texture.Bitmap is { } bitmap && SelectedTexture == texture)
+                SelectedDimensions = $"{bitmap.PixelSize.Width} x {bitmap.PixelSize.Height}";
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or ArgumentException)
+        {
+            SelectedDimensions = "cannot be read";
+        }
+    }
+
+    public string ImageDimensions => Image != null ? $"{ImageWidth} x {ImageHeight}" : string.Empty;
 
     public double ImageWidth
     {

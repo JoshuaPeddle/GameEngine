@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
+             x:Class="GameEngine.Editor.Controls.StatusLine"
+             x:DataType="vm:AssetEditorViewModel">
+  <Border Background="{DynamicResource GroundBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="0,1,0,0" Padding="12,0,4,0">
+    <DockPanel Height="28">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="16,0,0,0" IsVisible="{Binding HasUnsavedWork}">
+        <TextBlock Classes="Small Changed" Text="{Binding UnsavedSummary}" VerticalAlignment="Center" AutomationProperties.Name="Unsaved work"/>
+        <Button Classes="Plain" Content="Save all" FontSize="{DynamicResource SmallSize}" Click="SaveAll"/>
+      </StackPanel>
+      <TextBlock Classes="Small Quiet" Text="{Binding LevelEditor.Status.Message}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                 ToolTip.Tip="{Binding LevelEditor.Status.Message}"
+                 AutomationProperties.Name="Status" AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+  </Border>
+</UserControl>
