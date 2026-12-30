@@ -80,7 +80,7 @@ public sealed class RoadCheck : IWorldCheck
             if (matched > 0.6 || matched < 0.3 && layer.Complete()) presence.Add(c.Read(layer, "presence", matched > 0.5 ? 1 : 0, 0.2));
             if (matched < 0.5) continue;
             var laterals = hits.Select(h => (h.Hit!.Value.Point - shift - h.S.Point).Dot(h.S.Direction.Right)).ToArray();
-            double sigma = c.IsSource(layer) ? 0.3 : layer.Accuracy;
+            double sigma = c.IsSource(layer) && layer.Built("position") ? 0.3 : layer.Accuracy;
             var across = stations[stations.Count / 2].Direction.Right;
             offset.Add(c.Read(layer, "position", Statistics.Median(laterals), Math.Sqrt(sigma * sigma + Math.Pow(Statistics.MedianError(laterals, 0.1), 2))) with { Removed = new P2(shift.Dot(across), 0) });
             var other = hits.GroupBy(h => h.Hit!.Value.Road).MaxBy(g => g.Count())!.Key;

@@ -89,6 +89,22 @@ public class ReviewTests
     }
 
     [Test]
+    public void AMapThatOnlyGaveTheNamesIsNotTreatedAsExactAboutPositions()
+    {
+        var truth = SyntheticWorld.Create(33);
+        var random = new Random(33);
+        var rough = truth.Copy();
+        for (int i = 0; i < rough.Roads.Count; i++)
+        {
+            var r = rough.Roads[i];
+            double by = random.Next(2) == 0 ? -2.4 : 2.4;
+            rough.Roads[i] = r with { Line = [.. r.Line.Select(p => p + (r.Line[8] - r.Line[0]).Unit.Right * by)] };
+        }
+        var (_, _, f) = Check(truth.Package(), [rough.RoadLayer("names_map", used: new[] { "names", "class" }, accuracy: 2.5)], [], [new RoadCheck()]);
+        Assert.That(f.Where(x => x.Quantity == "offset"), Is.Empty);
+    }
+
+    [Test]
     public void AHouseNewerThanAnOldMapIsAChangeEvenWithoutSources()
     {
         var m = new Measurement { Subject = new Subject { Theme = "buildings", Kind = "house", Id = "h", Position = default, RoadDistance = 10 }, Quantity = "presence", Tolerance = 0.5 };
