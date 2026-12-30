@@ -81,7 +81,8 @@ a client starts the server without a shell, so `~` and variables are not filled 
 `gameengine setup json` prints this with the paths of the machine it runs on. `setup json --write <file>` puts
 it into the client's file, and `--remove <file>` takes it out again. Only that entry is touched: comments,
 entries that are switched off, order and spacing stay as they are, and a copy from before the first change
-stays beside the file. A file whose layout leaves any doubt is not changed; the command then prints what
+stays beside the file. Doing it again changes only the command, its arguments and the time limit if one is
+asked for; what you added to the entry yourself stays. A file whose layout leaves any doubt is not changed; the command then prints what
 belongs in it. Servers are looked for under `mcpServers`, or `servers` when the file uses that; `--key <name>`
 names another place. `--timeout-key <name>` adds the time limit under the name the client has for it.
 

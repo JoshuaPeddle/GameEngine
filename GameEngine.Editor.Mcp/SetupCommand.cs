@@ -165,8 +165,11 @@ internal static class SetupCommand
             if (isFirst)
                 File.Copy(file, copy);
             SettingsFile.Write(file, changed, hasMark);
-            Console.WriteLine($"{(entry != null ? "Added" : "Removed")} '{Product.Command}' {(entry != null ? "to" : "from")} {file}."
-                + (isFirst ? $" What it was before is in {copy}." : File.Exists(copy) ? $" {copy} is still from before the first change." : string.Empty));
+            var wasThere = SettingsFile.Has(text, key, Product.Command);
+            Console.WriteLine($"{(entry == null ? "Removed" : wasThere ? "Updated" : "Added")} '{Product.Command}' {(entry == null ? "from" : wasThere ? "in" : "to")} {file}."
+                + (isFirst ? $" What it was before is in {copy}." : File.Exists(copy) ? $" {copy} is still from before the first change." : string.Empty)
+                + (wasThere && entry != null ? " Your own additions to the entry are as they were." : string.Empty)
+                + (entry != null ? $"\nIf the client allows tools one by one, '{Product.Command} setup names' prints them. '{Product.Command} doctor --config {file}' tries the entry out." : string.Empty));
             return 0;
         }
         catch (Exception problem) when (problem is JsonException or IOException or UnauthorizedAccessException or DecoderFallbackException)
