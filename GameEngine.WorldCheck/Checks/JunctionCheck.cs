@@ -69,6 +69,7 @@ public sealed class PaintCheck : IWorldCheck
 
     public IEnumerable<Measurement> Run(CheckContext c)
     {
+        foreach (var stray in Strays(c)) yield return stray;
         var others = c.Others("paint").Where(l => l.Features.Count > 0).ToArray();
         if (others.Length == 0) yield break;
         var package = c.Package.First("paint");
@@ -92,6 +93,25 @@ public sealed class PaintCheck : IWorldCheck
                 if (package is null) m.Add(drawn with { Stage = Stage.Package, Layer = "package" });
             }
             if (m.Of(Stage.Package) is not null && m.Readings.Count > 1) yield return m;
+        }
+    }
+
+    // A centre line can only lie between two lanes. One that runs along the edge leads every driver astray.
+    private static IEnumerable<Measurement> Strays(CheckContext c)
+    {
+        var roads = c.Net.Roads.ToDictionary(r => r.Index);
+        foreach (var line in (c.Package.First("paint")?.Features ?? []).Where(f => f.Line.Length > 1 && f.Text("kind") == "centre" && c.Area.Contains(f.Centre)))
+        {
+            if (!roads.TryGetValue((int)line.Number("road", -1), out var road) || !double.IsFinite(road.Width)) continue;
+            double lanes = Math.Max(2, road.Feature.Number("lanes", 2)), room = road.Width / 2 * (1 - 2 / lanes);
+            // Near the ends the road widens into junctions, where its usual width says little.
+            var off = Lines.Stations(line.Line, 4).Where(s => (s.Point - road.Line[0]).Length > 15 && (s.Point - road.Line[^1]).Length > 15)
+                .Select(s => (s.Point, Off: Enumerable.Range(1, road.Line.Length - 1).Min(k => (Lines.Nearest(s.Point, road.Line[k - 1], road.Line[k]) - s.Point).Length) - room)).ToArray();
+            if (off.Length < 3) continue;
+            var ordered = off.OrderBy(o => o.Off).ToArray();
+            var worst = ordered[(int)(0.8 * (ordered.Length - 1))];
+            var subject = c.Place(new Subject { Theme = "paint", Kind = road.Class, Id = $"centre:{line.Index}", Name = road.Name, Street = road.Name, Position = worst.Point, Extent = 6, Along = off.Count(o => o.Off > 1.5) * 4 }, true);
+            yield return new Measurement { Subject = subject, Quantity = "stray", Tolerance = 1.5, Weight = off.Length }.Add(c.FromPackage("paint", Math.Max(0, worst.Off), 0.2)).Add(new Reading(Stage.Source, "the lanes of the road", 0, 0.2));
         }
     }
 }

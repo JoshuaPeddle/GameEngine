@@ -109,6 +109,7 @@ public static class Judge
         "cover" => error > 0 ? "too much" : "too little",
         "lined_up" => "lined up",
         "wires" => "really wires",
+        "stray" => "stray centre line",
         "lot" => "vehicles as bushes",
         "roof_shape" => "wrong roof shape",
         "dark_joints" => "dark joints",
@@ -136,6 +137,7 @@ public static class Judge
             "platform" => string.Create(CultureInfo.InvariantCulture, $"{thing}: {stage} {Show(m, game)} wide, but {real.Layer} shows room for only {Show(m, real)}"),
             "position" or "offset" => $"{thing}: {stage} {by} away from {real.Layer}",
             "lined_up" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} {thing} stand on one straight line along the map grid where {real.X:0.#} would be usual"),
+            "stray" => string.Create(CultureInfo.InvariantCulture, $"{thing}: the painted centre line strays {game.X:0.0} m from where the lanes meet"),
             "wires" => string.Create(CultureInfo.InvariantCulture, $"{game.X:0} trees stand where {real.Layer} shows an overhead wire"),
             "roof_shape" => string.Create(CultureInfo.InvariantCulture, $"{thing}: {stage} roof is off by {game.X:0.0} m over a quarter of its area or more, compared with {real.Layer}"),
             "lot" => string.Create(CultureInfo.InvariantCulture, $"parking lot: {game.X:0}% of it stored as bushes, where {real.Layer} shows objects the height of vehicles on flat ground"),
@@ -167,7 +169,7 @@ public static class Judge
             string id = $"{k.Theme}.{k.Quantity}.{k.Kind}.{k.Problem}.{k.Cause}.{k.Evidence}".ToLowerInvariant().Replace(' ', '-');
             foreach (var f in g) f.Pattern = id;
             string size = g.First().Unit.Length == 0 || k.Quantity == "presence" ? "" : string.Create(CultureInfo.InvariantCulture, $", typically by {Math.Abs(Statistics.Median(errors)):0.0#} {g.First().Unit}");
-            string words = k.Quantity is "presence" or "wires" or "lined_up" or "dark_joints" or "lot" or "roof_shape" ? k.Problem : k.Problem.StartsWith("wrong", StringComparison.Ordinal) ? k.Problem : $"{k.Quantity.Replace('_', ' ')} {k.Problem}";
+            string words = k.Quantity is "presence" or "wires" or "stray" or "lined_up" or "dark_joints" or "lot" or "roof_shape" ? k.Problem : k.Problem.StartsWith("wrong", StringComparison.Ordinal) ? k.Problem : $"{k.Quantity.Replace('_', ' ')} {k.Problem}";
             patterns.Add(new Pattern
             {
                 Id = id, Theme = k.Theme, Quantity = k.Quantity, Kind = k.Kind, Problem = k.Problem, Cause = k.Cause, Evidence = k.Evidence, Wrong = wrong, Measured = measured, Unit = g.First().Unit,

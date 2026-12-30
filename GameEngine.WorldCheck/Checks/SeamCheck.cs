@@ -31,10 +31,11 @@ public sealed class SeamCheck : IWorldCheck
                 {
                     int here = Count(start, start + width);
                     if (here < 8 || start < skip) continue;
-                    double expected = Math.Max(0.5, Enumerable.Range(-10, 21).Where(k => Math.Abs(k) > 1).Select(k => (double)Count(start + k * width, start + (k + 1) * width)).Order().Skip(4).Take(13).Average());
+// The busy neighbours count, not the usual ones: the edge of a wood along a road is crowded over many metres, a seam over one.
+                    double expected = Math.Max(0.5, Enumerable.Range(-10, 21).Where(k => Math.Abs(k) > 1).Select(k => (double)Count(start + k * width, start + (k + 1) * width)).Order().ElementAt(16));
                     // Poisson bound, strict enough for the hundreds of thousands of strips that a large map holds.
                     double unlikely = here * Math.Log(here / expected) - (here - expected);
-                    if (here < 3 * expected || unlikely < 18) continue;
+                    if (here < 2.5 * expected || unlikely < 14) continue;
                     skip = start + Wide * 2;
                     var middle = strip.Where(p => Across(p) >= start && Across(p) < start + width).OrderBy(Along).ToArray();
                     var at = middle[middle.Length / 2];
