@@ -1,0 +1,40 @@
+{
+  "_": "The one place for the product's name and release state. GameEngine is a working title. After a change run: dotnet run site/build.cs -- write",
+
+  "name": "GameEngine",
+  "packageId": "gameengine",
+  "command": "gameengine",
+
+  "_published": "The version on nuget.org that the public pages may tell people to install, or null. The release gate asks nuget.org and refuses a version that is not there.",
+  "published": null,
+
+  "owner": "JoshuaPeddle",
+  "author": "Joshua Peddle",
+  "repository": "https://github.com/JoshuaPeddle/GameEngine",
+  "site": "https://joshuapeddle.com/GameEngine/",
+
+  "_serverProject": "Where the MCP server's source is. While that folder does not exist here, the pages say to fetch the pull request.",
+  "serverProject": "GameEngine.Editor.Mcp",
+  "serverPullRequest": 113,
+
+  "_nugetOwner": "The nuget.org account that owns the package. The release gate asks nuget.org whether it does.",
+  "nugetOwner": null,
+
+  "_toolArguments": "What the installed command needs before its options to act as an MCP server. Nothing public shows it until the package is published, and the release starts the server with it first.",
+  "toolArguments": ["mcp"],
+
+  "_nameConfirmed": "Set to true after step 1 of docs/release-checklist.md. Until then the new site is not deployed and no release can be made.",
+  "nameConfirmed": false,
+
+  "_comparisonChecked": "When the facts in site/pages/compare.md were last checked against their sources.",
+  "comparisonChecked": "2026-12-29",
+
+  "_siteIsLive": "Set to true once the new site is deployed. Until then the README, llms.txt and docs link to files in this repository, because a link to a page that is not there yet helps nobody.",
+  "siteIsLive": false,
+
+  "tagline": "Describe a 2D game. Your AI agent builds it, plays it and packages it.",
+  "shortDescription": "Free, open source 2D game engine that AI agents drive over MCP: build, play, test, package.",
+  "description": "A free, MIT licensed 2D game engine for .NET with a built-in MCP server. AI agents such as Claude Code and Codex use it to create a game, write its scenes and levels, draw its pictures, play it without a window, look at screenshots, run its tests and build packages for desktop, browser and Android. People can write the same games by hand in C#.",
+  "packageTags": ["mcp", "mcp-server", "modelcontextprotocol", "ai", "ai-agents", "claude-code", "codex", "game-engine", "gamedev", "2d", "game-development", "csharp", "dotnet-tool", "skiasharp", "ecs"],
+  "topics": ["mcp", "mcp-server", "model-context-protocol", "ai-agents", "claude-code", "codex", "game-engine", "gamedev", "game-development", "2d-game-engine", "2d", "csharp", "dotnet", "dotnet-tool", "skiasharp", "avalonia", "ecs", "webassembly", "android"]
+}

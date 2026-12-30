@@ -11,7 +11,7 @@
     <PackageReference Include="Avalonia.Skia" />
     <PackageReference Include="SkiaSharp" />
     <AvaloniaResource Include="Fonts/*.ttf" />
-    <None Include="../README.md" Pack="true" PackagePath="/" />
+    <None Include="../packaging/library/README.md" Pack="true" PackagePath="/" />
     <None Include="../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
     <None Update="Fonts/*OFL.txt" Pack="true" PackagePath="licenses/" />

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Projects;
 
 namespace GameEngine.Editor.Mcp.Tests;
 
@@ -38,7 +39,7 @@ public class CommandLineTests
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in new[]
                  {
-                     Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Cli.dll"),
+                     Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll"),
                      "--projects", Path.Combine(_temporary.Path, "games"), "--state", Path.Combine(_temporary.Path, "state"),
                      "--engine-packages", _packages, "--images", images
                  })
@@ -139,14 +140,316 @@ public class CommandLineTests
         });
     }
 
-    [Test]
-    public void NoOperationAtAllIsJsonToo()
+    private static (int ExitCode, string Output, string Errors) Program(params string[] arguments)
     {
-        using var process = Begin(Path.Combine(_temporary.Path, "images"), null, null);
-        var (code, answer) = Finish(process);
-
-        Assert.That((code, answer["error"]!.GetValue<string>()), Is.EqualTo((1, "Name an operation. 'operations' lists them.")));
+        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll"), .. arguments])
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        var errors = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output, errors.Result);
     }
+
+    [Test]
+    public void AnUnknownWordIsAnErrorInJsonAndNotAServer()
+    {
+        var (code, output, _) = Program("paly_start", "--projects", Path.Combine(_temporary.Path, "games"));
+
+        Assert.That((code, JsonNode.Parse(output)!["error"]!.GetValue<string>()), Is.EqualTo((1, JsonNode.Parse(output)!["error"]!.GetValue<string>())));
+        Assert.That(output, Does.Contain("There is no operation 'paly_start'"));
+    }
+
+    [Test]
+    public void AskingAboutTheEngineNeedsNoFolderOfGames()
+    {
+        var (code, output, _) = Program("engine_reference", """{ "topics": ["overview"] }""");
+
+        Assert.That((code, output.Contains("Complete example")), Is.EqualTo((0, true)));
+    }
+
+    [Test]
+    public void SetupShowsACompleteEntryAndChangesNothing()
+    {
+        var (code, output, _) = Program("setup", "json", "--projects", _temporary.Path);
+        var entry = JsonNode.Parse(output)!["mcpServers"]!["gameengine"]!;
+        var arguments = entry["args"]!.AsArray().Select(argument => argument!.GetValue<string>()).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Is.Zero);
+            Assert.That(Path.IsPathFullyQualified(entry["command"]!.GetValue<string>()), Is.True, "a client has no PATH to look in");
+            Assert.That(arguments[^3..], Is.EqualTo(new[] { "mcp", "--projects", _temporary.Path }));
+            Assert.That(Program("setup").Output, Does.Contain("claude mcp add gameengine").And.Contain("codex mcp add gameengine").And.Contain("\"mcpServers\""));
+            Assert.That(Program("setup", "emacs").ExitCode, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void SetupAddsToAFileOnlyWhenAskedAndKeepsWhatWasThere()
+    {
+        var file = _temporary.Write("client.json", """{ "theme": "dark", "mcpServers": { "other": { "command": "x" } } }""");
+        var broken = _temporary.Write("broken.json", "{ not json");
+
+        Assert.That(Program("setup", "json", "--write", file, "--projects", _temporary.Path).ExitCode, Is.Zero);
+        var (code, _, errors) = Program("setup", "json", "--write", broken);
+
+        var written = JsonNode.Parse(File.ReadAllText(file))!;
+        Assert.Multiple(() =>
+        {
+            Assert.That((written["theme"]!.GetValue<string>(), written["mcpServers"]!["other"]!["command"]!.GetValue<string>()), Is.EqualTo(("dark", "x")));
+            Assert.That(written["mcpServers"]!["gameengine"]!["command"], Is.Not.Null);
+            Assert.That(File.Exists(file + ".before"), Is.True);
+            Assert.That((code, File.ReadAllText(broken)), Is.EqualTo((1, "{ not json")), errors);
+        });
+    }
+
+    // As someone writes it by hand, with what strict JSON does not allow.
+    private const string HandWritten = """
+        // My settings
+        {
+            "theme": "dark",   // easier on the eyes
+            "mcpServers": {
+                /* do not touch */
+                "other": { "command": "x", "args": [1, 2], },
+            },
+        }
+
+        """;
+
+    private static string Bare(string text) => text.Replace("\n", string.Empty).Replace(" ", string.Empty);
+
+    [Test]
+    public void SetupLeavesEverythingElseInAFileAsItWasWritten()
+    {
+        var file = _temporary.Write("hand/client.json", HandWritten);
+
+        var first = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var added = File.ReadAllText(file);
+        var again = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var moved = Program("setup", "json", "--write", file, "--projects", Path.Combine(_temporary.Path, "elsewhere"));
+        var changed = File.ReadAllText(file);
+        var removed = Program("setup", "json", "--remove", file);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.ExitCode, Is.Zero, first.Errors);
+            foreach (var line in HandWritten.Split('\n'))
+                Assert.That(added.Split('\n'), Does.Contain(line));
+            Assert.That(again.Output, Does.Contain("already has"));
+            Assert.That(moved.ExitCode, Is.Zero, moved.Errors);
+            Assert.That(changed, Does.Contain("elsewhere").And.Contain("/* do not touch */"));
+            Assert.That(removed.ExitCode, Is.Zero, removed.Errors);
+            Assert.That(Bare(File.ReadAllText(file)), Is.EqualTo(Bare(HandWritten)));
+            Assert.That(File.ReadAllText(file + ".before"), Is.EqualTo(HandWritten), "the copy is from before the first change, not the last");
+            Assert.That(Directory.EnumerateFiles(Path.GetDirectoryName(file)!).Count(), Is.EqualTo(2), "nothing half written stays");
+            Assert.That(Program("setup", "json", "--remove", file).Output, Does.Contain("has no 'gameengine'"));
+        });
+    }
+
+    [TestCase("{}")]
+    [TestCase("")]
+    [TestCase("{ \"mcpServers\": {} }")]
+    [TestCase("{\"a\":1}")]
+    [TestCase("{\r\n\t\"mcpServers\": {\r\n\t\t\"b\": {}\r\n\t}\r\n}\r\n")]
+    public void SetupGoesInAndOutOfAnyLayout(string text)
+    {
+        var file = _temporary.Write("client.json", text);
+
+        var added = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var written = File.ReadAllText(file);
+        var removed = Program("setup", "json", "--remove", file);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((added.ExitCode, removed.ExitCode), Is.EqualTo((0, 0)), added.Errors + removed.Errors);
+            Assert.That(JsonNode.Parse(written)!["mcpServers"]!["gameengine"]!["command"], Is.Not.Null);
+            Assert.That(written.Replace("\r\n", string.Empty).Contains('\n'), Is.EqualTo(!text.Contains('\r')), "one kind of line ending");
+            Assert.That(JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!["gameengine"], Is.Null);
+        });
+    }
+
+    [TestCase("[]")]
+    [TestCase("{ \"mcpServers\": [] }")]
+    [TestCase("{ \"mcpServers\": {} } trailing")]
+    public void SetupLeavesAFileItDoesNotUnderstand(string text)
+    {
+        var file = _temporary.Write("odd/client.json", text);
+
+        var (code, _, errors) = Program("setup", "json", "--write", file);
+
+        Assert.That((code, File.ReadAllText(file), File.Exists(file + ".before")), Is.EqualTo((1, text, false)));
+        Assert.That(errors, Does.Contain("was left as it is"));
+    }
+
+    private const string OnlyRemarks = """
+        {
+          // Tools of the team
+          "mcpServers": { // one entry each
+            // "files": {
+            //   "command": "C:\\Tools\\files.exe",
+            //   "args": ["--root", "C:\\Work"],
+            //   "timeoutSeconds": 60
+            // },
+          }
+        }
+        """;
+
+    private const string SomeSwitchedOff = """
+        {
+          "mcpServers": {
+            "notes": {
+              "command": "C:\\Tools\\notes.exe", // the new one
+              "args": [],
+              "timeoutSeconds": 30,
+            },
+            /* "old": { "command": "old.exe" }, */
+            // "older": { "command": "older.exe" }
+          },
+          "model": "large", // and nothing else
+        }
+        """;
+
+    // Every line that was there is there afterwards, in its order, and taking the entry out again
+    // gives back the same bytes.
+    [Test]
+    public void SetupKeepsRemarksAndWhatIsSwitchedOff(
+        [Values(OnlyRemarks, SomeSwitchedOff)] string text, [Values("\n", "\r\n")] string lines, [Values] bool mark)
+    {
+        var original = System.Text.Encoding.UTF8.GetPreamble().Take(mark ? 3 : 0).Concat(System.Text.Encoding.UTF8.GetBytes(text.ReplaceLineEndings(lines))).ToArray();
+        var file = _temporary.Write("custom/client.json", string.Empty);
+        File.Delete(file + ".before");
+        File.WriteAllBytes(file, original);
+
+        var added = Program("setup", "json", "--write", file, "--projects", _temporary.Path, "--timeout-key", "timeoutSeconds");
+        var written = File.ReadAllBytes(file);
+        var after = File.ReadAllText(file).Split(lines);
+        var removed = Program("setup", "json", "--remove", file);
+
+        var kept = 0;
+        foreach (var line in after)
+            kept += kept < text.ReplaceLineEndings("\n").Split('\n').Length && line == text.ReplaceLineEndings("\n").Split('\n')[kept] ? 1 : 0;
+        Assert.Multiple(() =>
+        {
+            Assert.That((added.ExitCode, removed.ExitCode), Is.EqualTo((0, 0)), added.Errors + removed.Errors);
+            Assert.That(kept, Is.EqualTo(text.ReplaceLineEndings("\n").Split('\n').Length), File.ReadAllText(file));
+            Assert.That(written.Take(3).SequenceEqual(System.Text.Encoding.UTF8.GetPreamble()), Is.EqualTo(mark));
+            Assert.That(string.Join("\n", after), Does.Contain("\"timeoutSeconds\": 330").And.Not.Contain("\r"));
+            Assert.That(File.ReadAllBytes(file), Is.EqualTo(original));
+            Assert.That(File.ReadAllBytes(file + ".before"), Is.EqualTo(original));
+        });
+    }
+
+    [TestCase("{ \"servers\": { \"a\": { \"command\": \"x\" } } }", null, "servers")]
+    [TestCase("{ \"servers\": [\"one.example\"] }", null, "mcpServers")]
+    [TestCase("{ \"servers\": { \"port\": 80 } }", null, "mcpServers")]
+    [TestCase("{ \"servers\": { \"a\": { \"command\": \"x\" } }, \"mcpServers\": {} }", null, "mcpServers")]
+    [TestCase("{}", "tools", "tools")]
+    public void SetupFindsWhereAFileKeepsItsServers(string text, string? key, string expected)
+    {
+        var file = _temporary.Write("key/client.json", text);
+
+        Program(["setup", "json", "--write", file, "--projects", _temporary.Path, .. key == null ? Array.Empty<string>() : ["--key", key]]);
+
+        Assert.That(JsonNode.Parse(File.ReadAllText(file))![expected]!["gameengine"], Is.Not.Null);
+    }
+
+    [Test]
+    public void ATimeLimitIsOnlyWrittenUnderTheNameGiven()
+    {
+        JsonObject Entry(params string[] more) => JsonNode.Parse(Program(["setup", "json", "--projects", _temporary.Path, .. more]).Output)!["mcpServers"]!["gameengine"]!.AsObject();
+
+        Assert.That(Entry().Select(property => property.Key), Is.EqualTo(new[] { "command", "args" }));
+        Assert.That(Entry("--timeout-key", "timeoutSeconds")["timeoutSeconds"]!.GetValue<int>(), Is.EqualTo(330));
+        Assert.That(Entry("--timeout-key", "timeoutMs")["timeoutMs"]!.GetValue<int>(), Is.EqualTo(330_000));
+    }
+
+    [Test]
+    public void EveryToolNameIsPrintedForAClientThatAllowsThemOneByOne()
+    {
+        var lines = Program("setup", "names", "--prefix", "gameengine__").Output.TrimEnd().ReplaceLineEndings("\n").Split('\n');
+
+        Assert.That(lines[..^2], Has.Length.EqualTo(29).And.Contain("gameengine__play_start").And.All.StartsWith("gameengine__"));
+        Assert.That(lines[^1].Split(','), Is.EqualTo(lines[..^2]));
+    }
+
+    [Test]
+    public void DoctorStartsTheServerFromAClientsFile()
+    {
+        var file = _temporary.Write("check/client.json", SomeSwitchedOff);
+        var games = Directory.CreateDirectory(Path.Combine(_temporary.Path, "check", "games")).FullName;
+
+        var without = Program("doctor", "--config", file);
+        Program("setup", "json", "--write", file, "--projects", games);
+        var good = Program("doctor", "--config", file);
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"--projects\"", "\"--project-folder\""));
+        var wrongOption = Program("doctor", "--config", file);
+        File.WriteAllText(file, """{ "mcpServers": { "gameengine": { "command": "~/bin/nothing-here", "args": [] } } }""");
+        var wrongPath = Program("doctor", "--config", file);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((without.ExitCode, without.Output), Is.EqualTo((1, without.Output)));
+            Assert.That(without.Output, Does.Contain("has no \"gameengine\", only notes").And.Contain("setup json --write"));
+            Assert.That(good.ExitCode, Is.Zero, good.Output + good.Errors);
+            Assert.That(good.Output, Does.Contain("tools: 29").And.Contain("project_open says:").And.Contain("60,000 characters"));
+            Assert.That((wrongOption.ExitCode, wrongOption.Output), Is.EqualTo((1, wrongOption.Output)));
+            Assert.That(wrongOption.Output, Does.Contain("start:").And.Contain("--project-folder"), "what the server said about it");
+            Assert.That(wrongPath.ExitCode, Is.EqualTo(1));
+            Assert.That(wrongPath.Output, Does.Contain("~ and variables are not filled in"));
+        });
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "Links and modes are different there.")]
+    public void SetupFollowsALinkAndKeepsWhoMayRead()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var real = _temporary.Write("dotfiles/client.json", "{}");
+        File.SetUnixFileMode(real, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var link = Path.Combine(_temporary.Path, "linked.json");
+        File.CreateSymbolicLink(link, real);
+
+        Program("setup", "json", "--write", link, "--projects", _temporary.Path);
+
+        Assert.That(new FileInfo(link).LinkTarget, Is.EqualTo(real));
+        Assert.That(File.ReadAllText(real), Does.Contain("gameengine"));
+        Assert.That(File.GetUnixFileMode(real), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+    }
+
+    [Test]
+    public void AnotherBuildUnderTheSameVersionIsNoticed()
+    {
+        var packages = EnginePackages.Find(_packages)!;
+        var ours = packages.ForProjects.First();
+        var name = Path.GetFileName(ours)[..^$".{packages.Version}.nupkg".Length].ToLowerInvariant();
+        var cache = Path.Combine(_temporary.Path, "cache");
+        var checksum = $"cache/{name}/{packages.Version}/{name}.{packages.Version}.nupkg.sha512";
+
+        var empty = packages.Overshadowed(cache);
+        _temporary.Write(checksum, Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(File.ReadAllBytes(ours))));
+        var same = packages.Overshadowed(cache);
+        _temporary.Write(checksum, "another build");
+        var other = packages.Overshadowed(cache);
+
+        Assert.That((empty, same), Is.EqualTo(((string?)null, (string?)null)));
+        Assert.That(other, Does.Contain($"another build of engine {packages.Version}").And.Contain(Path.Combine(cache, name)));
+    }
+
+    [TestCase("1.0.0", "1.0.1", true)]
+    [TestCase("1.9.0", "1.10.0", true)]
+    [TestCase("1.0.0-beta.2", "1.0.0-beta.10", true)]
+    [TestCase("1.0.0-beta", "1.0.0", true)]
+    [TestCase("1.0.0", "1.0.0-beta", false)]
+    [TestCase("2.0.0", "1.9.9", false)]
+    [TestCase("1.0.0", "1.0.0", false)]
+    public void VersionsAreComparedByTheirRules(string version, string than, bool older) =>
+        Assert.That(EngineUpgrade.IsOlder(version, than), Is.EqualTo(older));
 
     // Ctrl+C takes the same way. It has no case here because a shell makes the jobs it runs in the
     // background ignore it, and so would everything this test starts.

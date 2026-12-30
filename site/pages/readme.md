@@ -1,0 +1,61 @@
+<img src="site/assets/icon.svg" alt="" width="72">
+
+# {{name}}
+
+**Tell an AI assistant what game you want, and it makes the game for you.** {{name}} gives the assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. {{name}} is free and open source.
+
+[![{{mothAlt}}](site/assets/moth-light.jpg)]({{site}}moth-light/)
+
+*Two different AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What they were asked, and what went wrong]({{site}}moth-light/).*
+
+## What you need
+
+{{> needs}}
+
+## Start
+
+{{> start}}
+
+Prefer to do it by hand? [The steps are below](#set-it-up-by-hand).
+
+## What it can and cannot do
+
+{{> limits}}
+
+**Anyone who can call the tools can run code as you.** They compile and run C#, like an assistant with a command line. Files outside your games folder are refused when an assistant asks for them, but this is not a sandbox. [How that works]({{site}}agents/#what-it-may-touch).
+
+{{> yours}}
+
+## Set it up by hand
+
+This is for people who are at home on a command line. You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0){{^published}} and git{{/published}}.
+
+**Install**
+
+{{> install}}
+
+**Connect Claude Code or Codex**
+
+{{> connect}}
+
+Any other client that starts a stdio MCP server works too: [setup for each client]({{site}}agents/). Then start a new session and ask it to run `doctor`, which checks what your computer can do.
+
+## If you write C# yourself
+
+A game is a normal .NET project: scenes in C#, levels in JSON, tests that run without a window. The engine has no UI framework in it and advances one frame at a time when you call `Engine.Tick`, so you can embed it.
+
+- [Start in C#]({{site}}csharp/)
+- [Engine reference](docs/engine-reference.md): components, input, assets, level files, embedding
+- [Scripting guide](docs/16-scripting.md) and [compiler warnings](docs/20-analyzer.md)
+- [Sample games]({{site}}demos/), and one to [play in the browser]({{site}}play/)
+
+## Links
+
+- **For agents:** [llms.txt]({{site}}llms.txt), [agent guide]({{site}}agents.md), [every tool]({{site}}tools.md)
+- [How it compares with other engines]({{site}}compare/)
+- [Report a problem]({{repo}}/issues)
+- Changing the engine itself: [AGENTS.md](AGENTS.md) and [docs](docs/README.md)
+
+## Licence
+
+[MIT](LICENSE). Notices for other people's code are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The demo art and sounds are [CC0](GameEngine.Demo/assets/LICENSE).
