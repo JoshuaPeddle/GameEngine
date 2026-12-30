@@ -11,12 +11,10 @@ The namespaces start with `GameEngine.Core` and its neighbours, whatever the pro
 First [install the tool](agent-guide.md#1-install). It can make a project from the command line, with no agent:
 
 ```bash
-dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games --engine-packages ~/.gameengine/mcp/engine-packages project_create '{ "name": "MyGame" }'
+gameengine project_create '{ "name": "MyGame" }' --projects ~/Games
 cd ~/Games/MyGame
 dotnet run --project src/MyGame.Desktop
 ```
-
-Run the first line in the folder you cloned.
 
 You get a small playable game with desktop, browser, Android and iOS versions, a test project, and a GitHub Actions workflow that builds every version when you push a tag. The project carries its own copy of the engine, so it builds on another computer too.
 

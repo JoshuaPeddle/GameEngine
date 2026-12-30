@@ -32,7 +32,7 @@ internal static class ServerCommand
                 ServerInfo = new Implementation
                 {
                     Name = Product.Command + "-editor",
-                    Title = Product.Name + " editor",
+                    Title = Product.Name,
                     Version = Product.Version
                 },
                 ServerInstructions =

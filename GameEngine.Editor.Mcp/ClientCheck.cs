@@ -94,6 +94,8 @@ internal static class ClientCheck
             size     An answer has at most {Operation.MaxResultCharacters:N0} characters.
             pictures play_start, play_step and asset_add send PNG pictures beside the text, and the text says what
                      is in them, for a client that does not pass pictures on.
+            rules    This check does not know the client's own rules, such as a list of allowed tools or a
+                     shorter time limit. When everything here is ok and the client still refuses, look there.
             """);
         return 0;
     }

@@ -30,6 +30,9 @@ internal static class SettingsFile
             && servers.All(server => server.Value is JsonObject one && (one.ContainsKey("command") || one.ContainsKey("url"))) ? other : UsualKey;
     }
 
+    public static bool Has(string text, string key, string name) =>
+        !string.IsNullOrWhiteSpace(text) && Find(Encoding.UTF8.GetBytes(text), key, name).Own != null;
+
     /// <summary>The text with the entry in it, or null when it is there already.</summary>
     public static string? With(string text, string key, string name, JsonObject entry)
     {
@@ -45,9 +48,18 @@ internal static class SettingsFile
         string changed;
         if (found.Own is { } own)
         {
-            if (JsonNode.DeepEquals(JsonNode.Parse(bytes.AsSpan(found.OwnValue, own.End - found.OwnValue), documentOptions: Documents), entry))
-                return null;
-            changed = Splice(bytes, found.OwnValue, own.End, Value(2));
+            // Whoever uses the client may have added to the entry what only that client knows, such as a
+            // list of allowed tools. So only what this program has to say is changed in it.
+            if (bytes[found.OwnValue] != '{')
+                changed = Splice(bytes, found.OwnValue, own.End, Value(2));
+            else
+            {
+                changed = text;
+                foreach (var (field, value) in entry.Reverse())
+                    changed = SetField(changed, key, name, field, value!, unit);
+                if (changed == text)
+                    return null;
+            }
         }
         else if (found.ServersOpen is { } open)
         {
@@ -62,6 +74,32 @@ internal static class SettingsFile
         }
 
         return Checked(text, changed, key, name, entry);
+    }
+
+    private static string SetField(string text, string key, string name, string field, JsonNode value, string unit)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var start = Find(bytes, key, name).OwnValue;
+        var reader = new Utf8JsonReader(bytes.AsSpan(start), Lenient);
+        reader.Read();
+        var open = start + (int)reader.BytesConsumed;
+        var isEmpty = true;
+        var written = value.ToJsonString(Readable).ReplaceLineEndings("\n" + unit + unit + unit);
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            isEmpty = false;
+            var isWanted = reader.ValueTextEquals(field);
+            reader.Read();
+            var from = start + (int)reader.TokenStartIndex;
+            reader.Skip();
+            var to = start + (int)reader.BytesConsumed;
+            if (isWanted)
+                return JsonNode.DeepEquals(JsonNode.Parse(bytes.AsSpan(from, to - from), documentOptions: Documents), value) ? text : Splice(bytes, from, to, written);
+        }
+
+        var place = AfterRemark(bytes, open);
+        return Splice(bytes, place, place, $"\n{unit}{unit}{unit}{JsonSerializer.Serialize(field, Readable)}: {written}"
+            + (!isEmpty ? "," : Closes(bytes, place) ? $"\n{unit}{unit}" : string.Empty));
     }
 
     /// <summary>The text without the entry, or null when it has none.</summary>
@@ -188,7 +226,12 @@ internal static class SettingsFile
         var expected = JsonNode.Parse(before, documentOptions: Documents)!.AsObject();
         if (expected[key] == null && entry != null)
             expected[key] = new JsonObject();
-        if (entry != null)
+        if (entry != null && expected[key]!.AsObject()[name] is JsonObject there)
+        {
+            foreach (var (field, value) in entry)
+                there[field] = value?.DeepClone();
+        }
+        else if (entry != null)
             expected[key]!.AsObject()[name] = entry.DeepClone();
         else
             expected[key]!.AsObject().Remove(name);

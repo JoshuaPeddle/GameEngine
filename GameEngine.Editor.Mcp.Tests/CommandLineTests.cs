@@ -343,6 +343,40 @@ public class CommandLineTests
         });
     }
 
+    [Test]
+    public void SetupKeepsWhatSomeoneAddedToTheEntry()
+    {
+        const string own = """
+            {
+              "mcpServers": {
+                "gameengine": {
+                  "command": "/old/place/gameengine", // moved since
+                  "allow": ["play_start"],
+                  "callLimitMs": 1000,
+                  "args": ["mcp", "--projects", "/old/Games"],
+                }
+              }
+            }
+            """;
+        var file = _temporary.Write("own/client.json", own);
+
+        var updated = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var text = File.ReadAllText(file);
+        var again = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var limited = Program("setup", "json", "--write", file, "--projects", _temporary.Path, "--timeout-key", "callLimitMs");
+        var entry = JsonNode.Parse(File.ReadAllText(file), documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true })!["mcpServers"]!["gameengine"]!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(updated.ExitCode, Is.Zero, updated.Errors);
+            Assert.That(updated.Output, Does.StartWith("Updated 'gameengine' in").And.Contain("Your own additions").And.Contain("setup names"));
+            Assert.That(text, Does.Contain("// moved since").And.Contain("\"allow\": [\"play_start\"]").And.Contain("\"callLimitMs\": 1000").And.Not.Contain("/old/"));
+            Assert.That(again.Output, Does.Contain("already has"));
+            Assert.That(limited.ExitCode, Is.Zero, limited.Errors);
+            Assert.That((entry["callLimitMs"]!.GetValue<int>(), entry["allow"]!.AsArray().Count, entry["args"]!.AsArray()[^1]!.GetValue<string>()), Is.EqualTo((330_000, 1, _temporary.Path)));
+        });
+    }
+
     [TestCase("{ \"servers\": { \"a\": { \"command\": \"x\" } } }", null, "servers")]
     [TestCase("{ \"servers\": [\"one.example\"] }", null, "mcpServers")]
     [TestCase("{ \"servers\": { \"port\": 80 } }", null, "mcpServers")]
@@ -395,7 +429,7 @@ public class CommandLineTests
             Assert.That((without.ExitCode, without.Output), Is.EqualTo((1, without.Output)));
             Assert.That(without.Output, Does.Contain("has no \"gameengine\", only notes").And.Contain("setup json --write"));
             Assert.That(good.ExitCode, Is.Zero, good.Output + good.Errors);
-            Assert.That(good.Output, Does.Contain("tools: 29").And.Contain("project_open says:").And.Contain("60,000 characters"));
+            Assert.That(good.Output, Does.Contain("tools: 29").And.Contain("client's own rules").And.Contain("project_open says:").And.Contain("60,000 characters"));
             Assert.That((wrongOption.ExitCode, wrongOption.Output), Is.EqualTo((1, wrongOption.Output)));
             Assert.That(wrongOption.Output, Does.Contain("start:").And.Contain("--project-folder"), "what the server said about it");
             Assert.That(wrongPath.ExitCode, Is.EqualTo(1));

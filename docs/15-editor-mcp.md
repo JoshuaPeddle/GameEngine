@@ -12,8 +12,9 @@ packages for the games it makes, and the play worker. It needs the .NET 10 SDK a
 It is not on nuget.org yet, so it is installed from a checkout:
 
 ```bash
+dotnet run site/build.cs -- records 0.2.0-trial
 dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.2.0-trial -o ~/.gameengine/feed
-dotnet tool install --global GameEngine.Tool --version 0.2.0-trial --source ~/.gameengine/feed
+dotnet tool install --global gameengine --version 0.2.0-trial --source ~/.gameengine/feed
 ```
 
 Then let it say what your client needs, or do it:
@@ -36,7 +37,7 @@ gameengine prepare                            # fetches what new games need, to 
 Without installing anything, once:
 
 ```bash
-dotnet tool exec GameEngine.Tool@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
+dotnet tool exec gameengine@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
 ```
 
 **Updates.** `dotnet tool update` changes the program and no game. A game keeps the engine it was made
@@ -80,7 +81,8 @@ a client starts the server without a shell, so `~` and variables are not filled 
 `gameengine setup json` prints this with the paths of the machine it runs on. `setup json --write <file>` puts
 it into the client's file, and `--remove <file>` takes it out again. Only that entry is touched: comments,
 entries that are switched off, order and spacing stay as they are, and a copy from before the first change
-stays beside the file. A file whose layout leaves any doubt is not changed; the command then prints what
+stays beside the file. Doing it again changes only the command, its arguments and the time limit if one is
+asked for; what you added to the entry yourself stays. A file whose layout leaves any doubt is not changed; the command then prints what
 belongs in it. Servers are looked for under `mcpServers`, or `servers` when the file uses that; `--key <name>`
 names another place. `--timeout-key <name>` adds the time limit under the name the client has for it.
 
