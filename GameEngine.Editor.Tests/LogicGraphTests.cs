@@ -496,11 +496,11 @@ public class LogicGraphTests
 
         File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "lives += 2;\n        lives++;"));
         Wait(() => Graph.IsBehind);
-        Assert.That(Rows, Does.Not.Contain("Lives +2"));
+        Assert.That(Rows, Has.None.Contains("Lives +2"));
         Assert.That(Graph.Status, Does.Contain("has changed since Play started"));
 
         Press(PlayButton);
-        Wait(() => Rows.Contains("Lives +2"));
+        Wait(() => Rows.Any(row => row.Contains("Lives +2", StringComparison.Ordinal)));
     }
 
     [AvaloniaTest]
