@@ -158,8 +158,8 @@ for code you do not trust.** The panel says so beside the button, before the fir
 - **Its own folders.** The game gets a temporary home, temporary folder and copy of its content,
   all deleted afterwards. Before any of its code loads, the worker checks which folders the system
   would really give it. If they are the player's own, it does not play. This has been checked on
-  macOS. .NET on Windows does not take these folders from the environment, so expect Play to refuse
-  there until that is solved.
+  macOS. **Play is not available on Windows yet:** .NET there does not take these folders from the
+  environment. The button is off and says why, and the worker refuses as well, as checked on a Windows machine.
 - **A clean environment.** Keys and tokens in the editor's environment are not passed on.
 - **What still gets out.** A game that writes to a full path, or uses the network, does that for real.
 - **Counting changes nothing.** The tracer may do two things: put a counting statement between the

@@ -59,7 +59,7 @@
           <uc:LevelEditor DataContext="{Binding LevelEditor}"/>
         </theme:RailItem>
         <theme:RailItem Header="Code" Kind="Code">
-          <uc:CodeAndGraph/>
+          <uc:CodeAndGraph x:Name="CodeView"/>
         </theme:RailItem>
         <theme:RailItem Header="Textures" Kind="Texture">
           <uc:TextureEditor DataContext="{Binding TextureEditor}"/>

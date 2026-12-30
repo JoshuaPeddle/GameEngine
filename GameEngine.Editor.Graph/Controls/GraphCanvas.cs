@@ -31,7 +31,13 @@ public sealed class GraphCanvas : Control
     {
         ClipToBounds = true;
         Focusable = true;
-        SizeChanged += (_, _) => { if (fitPending && start != null) Start(); else if (fitPending) Fit(); };
+        SizeChanged += (_, change) =>
+        {
+            if (fitPending && start != null) Start();
+            else if (fitPending) Fit();
+            // What was in the middle stays there when somebody drags the panel's border.
+            else if (change.PreviousSize.Width > 0 && change.WidthChanged) Look(new SKPoint(Pan.X + (float)(change.NewSize.Width - change.PreviousSize.Width) / 2, Pan.Y), Zoom);
+        };
         GotFocus += (_, _) => InvalidateVisual();
         LostFocus += (_, _) => InvalidateVisual();
     }

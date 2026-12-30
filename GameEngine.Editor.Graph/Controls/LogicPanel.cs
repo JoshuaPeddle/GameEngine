@@ -54,9 +54,13 @@ public sealed class LogicPanel : UserControl
     private readonly HashSet<string> toggled = [];
     private readonly LogicWorkspace workspace;
     private const string PlayNote = "Play runs the game's own code with your permissions, like starting the game. Its saves go to a temporary folder. This is not a sandbox for code you do not trust.";
+    private const string NoPlayNote = "Play is not available on Windows yet: the game would use your real saves instead of a temporary folder.";
     // Said before the button is pressed, since afterwards is too late.
     private readonly TextBlock playNote = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 0, 12, 6), TextWrapping = TextWrapping.Wrap, Text = PlayNote };
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
+    private readonly TextBlock nothingHere = new() { Foreground = Ink, FontSize = 13, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock howToGetIt = new() { Foreground = Quiet, FontSize = 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel nothing = new() { Spacing = 8, MaxWidth = 320, IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private LogicProject? project;
     // The version of the code the graph on screen was read from.
     private LogicProject? shown;
@@ -68,7 +72,7 @@ public sealed class LogicPanel : UserControl
     private readonly DockPanel middle = new();
     private readonly DockPanel right = new() { Background = Brush.Parse("#1D2027") };
     private readonly DockPanel bar = new() { Margin = new Thickness(12, 8), LastChildFill = true };
-    private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
+    private readonly WrapPanel tools = new() { ItemSpacing = 10, LineSpacing = 6 };
     // The version before the last edit, for as long as its changes are marked.
     private SceneLogic? previous;
     private readonly DispatcherTimer fading = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -86,6 +90,7 @@ public sealed class LogicPanel : UserControl
         sourceScroll = new ScrollViewer { Content = source, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         previewFrame = new Border { Child = Preview, Height = 270, Background = Brushes.Black, IsVisible = false };
 
+        OfferPlay();
         var fit = new Button { Content = "Whole scene" };
         ToolTip.SetTip(fit, "Everything the scene does, seen from further away");
         fit.Click += (_, _) => { if (Page is not LogicPage.Overview) Open(new LogicPage.Overview()); Canvas.Fit(whole: true); };
@@ -115,7 +120,15 @@ public sealed class LogicPanel : UserControl
             Explain();
             list.Show(list.IsVisible ? Canvas.Graph : null);
         };
-        Canvas.Shown += view => { if (list.IsVisible) list.Show(view); };
+        nothing.Children.AddRange([nothingHere, howToGetIt]);
+        Canvas.Shown += view =>
+        {
+            if (list.IsVisible) list.Show(view);
+            nothing.IsVisible = view.Nodes.All(n => n.Rows.Count == 0);
+            (nothingHere.Text, howToGetIt.Text) = scene?.Logic.StepCount > 0
+                ? ("Every step here is hidden right now", "Turn on Visual changes or Code details to see them.")
+                : ("This scene does nothing of its own yet", "Its steps appear here as soon as its code does something.");
+        };
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
@@ -138,7 +151,7 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
         DockPanel.SetDock(about, Dock.Top);
-        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list } }]);
+        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list, nothing } }]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -163,7 +176,21 @@ public sealed class LogicPanel : UserControl
 
     // On a system where the game would still use the player's own folders, Play stays off unless
     // the host turns this on.
-    public bool AllowRealSaves { get; set; }
+    public bool AllowRealSaves { get => allowRealSaves; set { allowRealSaves = value; OfferPlay(); } }
+
+    private bool allowRealSaves;
+
+    // Windows decides where a program's folders are without asking whoever started it, so a game
+    // would write over the player's own saves. The game's process checks this again by itself.
+    internal bool IsWindows { get => isWindows; set { isWindows = value; OfferPlay(); } }
+
+    private bool isWindows = OperatingSystem.IsWindows();
+
+    private void OfferPlay()
+    {
+        play.IsEnabled = !isWindows || allowRealSaves;
+        playNote.Text = play.IsEnabled ? PlayNote : NoPlayNote;
+    }
 
     // A host can show the graph alone, and add Play when it is ready to.
     public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = playNote.IsVisible = value; if (!value) StopPlaying(); } }
@@ -392,13 +419,15 @@ public sealed class LogicPanel : UserControl
 
     private static bool Same(ViewOptions a, ViewOptions b) => (a.ShowLooks, a.ShowCode, a.ExpandDepth) == (b.ShowLooks, b.ShowCode, b.ExpandDepth) && a.Toggled.SetEquals(b.Toggled);
 
+    private static string Count(int number, string what) => $"{number} {what}{(number == 1 ? "" : "s")}";
+
     private void Tell(SceneLogic logic, LogicChanges changes)
     {
         int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
         var told = new List<string>();
         if (changes.Titles.Count > 0) told.Add("Changed: " + string.Join(", ", changes.Titles.Take(4)) + (changes.Titles.Count > 4 ? $" and {changes.Titles.Count - 4} more" : "") + ".");
         if (changes.Removed.Count > 0) told.Add("Gone: " + string.Join(", ", changes.Removed.Take(4)) + (changes.Removed.Count > 4 ? $" and {changes.Removed.Count - 4} more" : "") + ".");
-        status.Text = told.Count > 0 ? string.Join(" ", told) : $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
+        status.Text = told.Count > 0 ? string.Join(" ", told) : logic.StepCount == 0 ? "No steps yet." : $"{Count(logic.Events.Count, "trigger")} and {Count(logic.Methods.Count, "behaviour")}, read from {Count(files, "source file")}."
             + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
     }
 

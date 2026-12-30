@@ -16,6 +16,7 @@ public partial class AssetEditorWindow : Window
     private const string WidthSetting = "window.width";
     private const string HeightSetting = "window.height";
     private const string MaximizedSetting = "window.maximized";
+    private const string CodeShareSetting = "code.share";
 
     private readonly DispatcherTimer _live;
     private readonly AssetEditorViewModel _editor;
@@ -53,6 +54,8 @@ public partial class AssetEditorWindow : Window
 
     private void RestoreSize()
     {
+        if (EditorSettings.Current.Get(CodeShareSetting) is { } share)
+            CodeView.CodeShare = share;
         if (EditorSettings.Current.Get(WidthSetting) is { } width && EditorSettings.Current.Get(HeightSetting) is { } height)
             (Width, Height) = (Math.Max(MinWidth, width), Math.Max(MinHeight, height));
         if (EditorSettings.Current.Get(MaximizedSetting) == 1)
@@ -61,6 +64,7 @@ public partial class AssetEditorWindow : Window
 
     private void KeepSize()
     {
+        EditorSettings.Current.Set(CodeShareSetting, CodeView.CodeShare);
         EditorSettings.Current.Set(MaximizedSetting, WindowState == WindowState.Maximized ? 1 : 0);
         if (WindowState != WindowState.Normal)
             return;
