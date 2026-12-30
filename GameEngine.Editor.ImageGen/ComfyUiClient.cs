@@ -160,6 +160,23 @@ public class ComfyUiClient
         };
     }
 
+    /// <summary>Says in one sentence why ComfyUI cannot be used, or null when it answers.</summary>
+    public async Task<string?> FindProblemAsync(CancellationToken cancellation = default)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        patience.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var response = await _httpClient.GetAsync($"{_baseUrl}/system_stats", patience.Token);
+            return response.IsSuccessStatusCode ? null : $"Something at {_baseUrl} answered {(int)response.StatusCode}, so it is probably not ComfyUI.";
+        }
+        catch (Exception problem) when (problem is HttpRequestException or UriFormatException or InvalidOperationException
+            || (problem is OperationCanceledException && !cancellation.IsCancellationRequested))
+        {
+            return $"Nothing answered at {_baseUrl}.";
+        }
+    }
+
     public async Task<byte[]> GenerateImageAsync(string promptText)
     {
         var request = new ImageGenerationRequest().WithPrompt(promptText);

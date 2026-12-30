@@ -27,7 +27,9 @@ namespace GameEngine.Editor.Magic
         /// <param name="open">The text of files that are open in the editor, by their real path.</param>
         public async Task<LogicProject?> ReadAsync(IReadOnlyDictionary<string, string> open, CancellationToken cancel)
         {
-            var written = File.GetLastWriteTimeUtc(projectFile);
+            // Without its project file the game cannot be opened again, but its code can still be followed.
+            var isThere = File.Exists(projectFile);
+            var written = isThere ? File.GetLastWriteTimeUtc(projectFile) : _projectWritten;
             var isNew = _project == null || written != _projectWritten;
             if (isNew)
             {

@@ -29,10 +29,18 @@ public sealed class ChangeJournal(ConfinedFolder project, ProjectState state)
         File.Exists(fullPath) ? RevisionOf(File.ReadAllBytes(fullPath)) : null;
 
     /// <summary>Applies every change or none. Returns the files that actually differ.</summary>
+    public Task<IReadOnlyList<string>> CommitAsync(
+        string description, IReadOnlyList<FileChange> changes, CancellationToken cancellation) => CommitAsync(description, () => changes, cancellation);
+
+    /// <summary>
+    /// Commits what is decided while nobody else can write, for a change that depends on what
+    /// a file holds: two of those at once would otherwise each undo the other.
+    /// </summary>
     public async Task<IReadOnlyList<string>> CommitAsync(
-        string description, IReadOnlyList<FileChange> changes, CancellationToken cancellation)
+        string description, Func<IReadOnlyList<FileChange>> decide, CancellationToken cancellation)
     {
         using var held = await state.LockAsync("files", LockPatience, cancellation);
+        var changes = decide();
 
         if (changes.GroupBy(change => change.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(same => same.Count() > 1) is { } twice)
             throw new OperationException($"One change cannot name the same file twice: {string.Join(" and ", twice.Select(change => change.Path))}. Capitals do not make it another file.");

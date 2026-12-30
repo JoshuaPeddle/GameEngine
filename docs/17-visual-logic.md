@@ -221,7 +221,7 @@ detail and live highlights from the same code.
 
 ## In the editor
 
-The graph sits beside the code editor, on the Code tab. The **Graph** button under the code hides it.
+The graph sits beside the code editor, on the Code tab. The **Graph** button below hides it.
 
 - **It follows the file being edited.** A scene's file shows that scene. Any other file shows the
   scene on screen if that uses it, or else the nearest one that does.
@@ -230,18 +230,30 @@ The graph sits beside the code editor, on the Code tab. The **Graph** button und
   after six seconds. Moving code or changing a comment marks nothing. While the code has errors,
   the last version without any stays.
 - **It goes both ways.** The caret selects the step for its line. Clicking a step goes to its line,
-  in another file if need be.
+  in another file if need be. When the code has been edited since the graph was read, the line is
+  looked for in the same method only. If it is gone or there are several, the panel says so and
+  stays where it is.
+- **It can be used without a mouse or without the drawing.** Arrow keys move from step to step, Space
+  goes to the code, and Enter opens what a step leads to. **As a list** shows the page as text, which
+  a screen reader can read.
 - **With "Follow changes" on,** it also moves to what an agent just changed.
 - **It keeps out of the way.** Reading, comparing and layout run in the background, 0.35 seconds
   after the last key press. Nothing runs while the graph cannot be seen, so the level view has the
   machine to itself. Typing into Emberbrook, the largest scene, while it was being read again and
-  again, 99 of 100 key presses waited under 24 ms, against 14 ms with the graph hidden. The longest
-  waited 65 ms, against 24 ms. That was on a machine busy with other builds.
+  again, 99 of 100 key presses waited under 41 ms, against 29 ms with the graph hidden. The longest
+  waited 83 ms, against 49 ms. That was on a machine busy with other builds, in four rounds each,
+  taken in turns.
 - **It never touches the text.** Going to a line marks it and does not select it, because the next key
   would replace a selection. A test types with real key presses while slow readings run, and checks the
   text after every key and in the saved file.
 - **It keeps up on slow machines.** A reading that has started is finished, and what was typed
   meanwhile is read next. The graph is then at most one reading behind.
+
+**Reading does not run the game's code.** Opening a project does evaluate its build files, as the
+editor always has, and build files can run commands. Open only projects you trust.
+
+In a window narrower than 1,000 pixels there is no room for both, and the button turns from code to
+graph and back.
 
 `CodeAndGraph` holds the code panel and the graph; `LiveLogicSource` opens the project once and then
 swaps in the files that changed. The rest of the editor knows nothing of either. Two costs: the

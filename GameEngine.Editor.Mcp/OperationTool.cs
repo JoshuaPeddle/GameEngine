@@ -39,12 +39,9 @@ internal sealed class OperationTool(Operation operation, TextWriter log) : McpSe
         }
         catch (OperationException problem)
         {
+            if (problem is UnexpectedException unexpected)
+                await log.WriteLineAsync($"{operation.Name}: {unexpected.Detail}");
             return Failed(problem.Message);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            await log.WriteLineAsync($"{operation.Name} failed: {exception}");
-            return Failed($"{operation.Name} failed unexpectedly: {exception.GetType().Name}: {exception.Message}");
         }
     }
 
