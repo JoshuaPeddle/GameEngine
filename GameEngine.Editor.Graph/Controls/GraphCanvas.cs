@@ -181,7 +181,7 @@ public sealed class GraphCanvas : Control
 
     private SKPoint? mapAt;
     private bool mapCovers, overMap, held;
-    // What was brought into view last. The map would rather cover anything else.
+    // What was brought into view last. The map covers anything else first.
     private SKRect? shownLast;
 
     // Finds the map a place along the edges where it covers nothing, starting at the bottom right.
@@ -215,7 +215,7 @@ public sealed class GraphCanvas : Control
         float Covered(SKPoint at)
         {
             var map = SKRect.Create(at.X, at.Y, now.Width, now.Height);
-            return taken.Sum(area => Shared(area, map)) + titles.Sum(area => Shared(area, map)) * 5 + Shared(shown, map) * 20;
+            return taken.Sum(area => Shared(area, map)) + titles.Sum(area => Shared(area, map)) * 5 + Shared(shown, map) * 1000;
         }
         static float Shared(SKRect a, SKRect b) => a.IntersectsWith(b) ? (Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) * (Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top)) : 0;
     }

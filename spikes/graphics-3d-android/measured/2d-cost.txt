@@ -1,0 +1,140 @@
+== copying into mapped memory
+== 334 tenths C, thermal 0
+-- marks at 334
+-- everything=1 at 333
+-- layer=0.5 at 332
+-- everything=0 layer=1 scale=0.75 at 330
+-- scale=0.6 at 329
+ LIFE Pause at tick 0
+ LIFE Resume at tick 0
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 171 ms, tick 0, objects 30
+ SHOWN 477 ms after asking, tick 1
+ DO marks at tick 397
+ MARK 3D 0.4160 0.7881 2D 0.3672 0.8889 aspect 2.1667
+ MARK 3D 0.4400 0.7881 2D 0.4047 0.8889 aspect 2.1667
+ MARK 3D 0.4640 0.7881 2D 0.4422 0.8889 aspect 2.1667
+ MARK 3D 0.4880 0.7881 2D 0.4797 0.8889 aspect 2.1667
+ MARK 3D 0.5120 0.7881 2D 0.5172 0.8889 aspect 2.1667
+ MARK 3D 0.5360 0.7881 2D 0.5547 0.8889 aspect 2.1667
+ MARK 3D 0.5600 0.7881 2D 0.5922 0.8889 aspect 2.1667
+ MARK 3D 0.5840 0.7881 2D 0.6297 0.8889 aspect 2.1667
+ FRAMES 587 at scale 1, layer 1: interval median 16.6, p95 17.8, p99 19.8, max 272.2 ms, late 1; 207396 triangles, 28 draws, objects 60, managed 14 MB, collections 2/1, tick 590
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.2, wait for 2D 10.9/15.8, send 2D 0.4/0.6, submit 0.4/0.7, (beside: paint 2.6/3.5, copy) 9.6/14.6, rows 405.0/541.0, all 13.5/19.1
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 17.6, p99 21.8, max 40.4 ms, late 1; 207396 triangles, 28 draws, objects 60, managed 14 MB, collections 2/1, tick 1192
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.5, wait for 2D 11.1/17.5, send 2D 0.5/0.6, submit 0.4/0.6, (beside: paint 2.6/3.8, copy) 9.7/16.0, rows 402.0/546.0, all 13.7/20.9
+ FRAMES 600 at scale 1, layer 1: interval median 16.6, p95 17.6, p99 22.1, max 23.4 ms, late 0; 207396 triangles, 28 draws, objects 60, managed 14 MB, collections 3/1, tick 1792
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.3, wait for 2D 11.1/16.7, send 2D 0.5/0.6, submit 0.4/0.6, (beside: paint 2.6/3.8, copy) 9.7/15.4, rows 401.0/518.0, all 13.6/21.4
+ DO everything=1 at tick 1808
+ FRAMES 426 at scale 1, layer 1: interval median 23.7, p95 26.7, p99 27.8, max 32.9 ms, late 120; 207396 triangles, 28 draws, objects 60, managed 14 MB, collections 3/1, tick 2338
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.0/0.1, record 3D 1.5/1.9, wait for 2D 20.4/24.5, send 2D 0.5/0.6, submit 0.5/0.7, (beside: paint 2.5/3.0, copy) 19.2/23.1, rows 1080.0/1080.0, all 23.2/27.2
+ FRAMES 424 at scale 1, layer 1: interval median 23.7, p95 26.7, p99 27.5, max 32.4 ms, late 115; 207396 triangles, 28 draws, objects 60, managed 14 MB, collections 4/1, tick 2877
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.0/0.1, record 3D 1.5/1.9, wait for 2D 20.5/24.3, send 2D 0.5/0.6, submit 0.4/0.7, (beside: paint 2.5/3.0, copy) 19.3/23.0, rows 1080.0/1080.0, all 23.2/27.0
+ DO layer=0.5 at tick 3069
+ FRAMES 536 at scale 1, layer 0.5: interval median 16.9, p95 25.5, p99 27.1, max 51.3 ms, late 41; 207396 triangles, 28 draws, objects 61, managed 14 MB, collections 4/1, tick 3455
+ STEPS median/p99 ms: tick 0.1/0.3, start 2D 0.1/0.1, record 3D 2.5/5.1, wait for 2D 9.8/23.9, send 2D 0.5/0.8, submit 0.6/1.2, (beside: paint 1.8/3.0, copy) 10.5/22.5, rows 540.0/1080.0, all 14.2/26.5
+ FRAMES 589 at scale 1, layer 0.5: interval median 16.6, p95 19.2, p99 28.1, max 35.8 ms, late 8; 207396 triangles, 28 draws, objects 60, managed 14 MB, collections 5/1, tick 4052
+ STEPS median/p99 ms: tick 0.2/0.4, start 2D 0.1/0.2, record 3D 2.9/7.5, wait for 2D 9.0/20.2, send 2D 0.6/1.2, submit 0.7/1.8, (beside: paint 1.7/8.7, copy) 10.0/16.7, rows 540.0/540.0, all 14.0/27.1
+ DO everything=0 at tick 4468
+ DO layer=1 at tick 4520
+ DO scale=0.75 at tick 4578
+ FRAMES 590 at scale 0.75, layer 1: interval median 16.6, p95 21.1, p99 29.0, max 76.7 ms, late 12; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 5/1, tick 4656
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.2, record 3D 2.8/7.7, wait for 2D 9.7/20.0, send 2D 0.6/1.2, submit 0.7/1.7, (beside: paint 1.9/8.9, copy) 9.6/17.9, rows 540.0/540.0, all 13.6/28.1
+ FRAMES 601 at scale 0.75, layer 1: interval median 16.6, p95 17.4, p99 19.1, max 22.2 ms, late 0; 207396 triangles, 28 draws, objects 63, managed 14 MB, collections 6/1, tick 5257
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.1, wait for 2D 11.1/14.4, send 2D 0.5/0.6, submit 0.4/0.8, (beside: paint 2.6/3.4, copy) 9.7/12.9, rows 400.0/525.0, all 13.7/18.2
+ FRAMES 601 at scale 0.75, layer 1: interval median 16.6, p95 17.5, p99 20.3, max 24.9 ms, late 0; 207396 triangles, 28 draws, objects 63, managed 14 MB, collections 6/1, tick 5858
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.2, wait for 2D 11.1/16.8, send 2D 0.5/0.6, submit 0.4/0.7, (beside: paint 2.6/3.4, copy) 9.7/15.0, rows 401.0/544.0, all 13.8/19.9
+ DO scale=0.6 at tick 5995
+ FRAMES 601 at scale 0.6, layer 1: interval median 16.6, p95 17.5, p99 21.8, max 24.4 ms, late 0; 207396 triangles, 28 draws, objects 63, managed 14 MB, collections 7/1, tick 6459
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.2, wait for 2D 11.1/17.2, send 2D 0.5/0.7, submit 0.4/0.7, (beside: paint 2.6/3.6, copy) 9.8/15.3, rows 405.0/526.0, all 13.8/21.2
+ FRAMES 601 at scale 0.6, layer 1: interval median 16.6, p95 17.5, p99 20.0, max 21.7 ms, late 0; 207396 triangles, 28 draws, objects 63, managed 14 MB, collections 7/1, tick 7060
+ STEPS median/p99 ms: tick 0.1/0.2, start 2D 0.1/0.1, record 3D 1.6/2.1, wait for 2D 11.1/15.9, send 2D 0.5/0.6, submit 0.4/0.7, (beside: paint 2.6/3.4, copy) 9.8/14.7, rows 404.0/532.0, all 13.8/19.4
+== end 327 tenths C, memory 304
+
+== shared pictures, painted after the wait for the screen
+== 336 tenths C, thermal 0
+-- marks at 336
+-- layer=0.5 at 333
+-- layer=1 scale=0.75 at 331
+-- scale=0.6 at 329
+ LIFE Pause at tick 0
+ LIFE Resume at tick 0
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 172 ms, tick 0, objects 30
+ SHOWN 463 ms after asking, tick 1
+ DO marks at tick 397
+ MARK 3D 0.4160 0.7881 2D 0.3672 0.8889 aspect 2.1667
+ MARK 3D 0.4400 0.7881 2D 0.4047 0.8889 aspect 2.1667
+ MARK 3D 0.4640 0.7881 2D 0.4422 0.8889 aspect 2.1667
+ MARK 3D 0.4880 0.7881 2D 0.4797 0.8889 aspect 2.1667
+ MARK 3D 0.5120 0.7881 2D 0.5172 0.8889 aspect 2.1667
+ MARK 3D 0.5360 0.7881 2D 0.5547 0.8889 aspect 2.1667
+ MARK 3D 0.5600 0.7881 2D 0.5922 0.8889 aspect 2.1667
+ MARK 3D 0.5840 0.7881 2D 0.6297 0.8889 aspect 2.1667
+ FRAMES 589 at scale 1, layer 1: interval median 16.7, p95 18.9, p99 21.2, max 242.2 ms, late 2; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 2/1, tick 593
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.7/9.9, wait for 2D 3.4/14.1, lend 2D 0.0/0.0, submit 1.1/2.8, (beside: paint 6.6/16.1, lock and unlock) 1.4/3.2, all 10.2/20.4
+ FRAMES 600 at scale 1, layer 1: interval median 16.6, p95 19.2, p99 23.0, max 48.1 ms, late 5; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 3/1, tick 1199
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.9/8.8, wait for 2D 4.3/15.3, lend 2D 0.0/0.0, submit 1.3/2.5, (beside: paint 7.7/17.7, lock and unlock) 1.6/3.2, all 11.5/21.7
+ FRAMES 601 at scale 1, layer 1: interval median 16.7, p95 19.2, p99 22.5, max 25.6 ms, late 2; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 3/1, tick 1802
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.8/8.6, wait for 2D 4.4/14.9, lend 2D 0.0/0.0, submit 1.3/2.7, (beside: paint 7.7/16.5, lock and unlock) 1.6/3.2, all 11.4/21.7
+ DO layer=0.5 at tick 1816
+ FRAMES 602 at scale 1, layer 0.5: interval median 16.6, p95 18.2, p99 19.0, max 38.2 ms, late 2; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 4/1, tick 2406
+ STEPS median/p99 ms: tick 0.2/0.6, start 2D 0.1/0.3, record 3D 5.0/8.7, wait for 2D 0.0/7.9, lend 2D 0.0/0.0, submit 1.4/2.6, (beside: paint 3.5/10.6, lock and unlock) 1.0/2.4, all 7.9/15.6
+ FRAMES 601 at scale 1, layer 0.5: interval median 16.6, p95 18.1, p99 18.7, max 33.2 ms, late 1; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 5/1, tick 3008
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 5.0/8.7, wait for 2D 0.0/7.2, lend 2D 0.0/0.0, submit 1.4/2.5, (beside: paint 3.8/10.1, lock and unlock) 1.0/2.3, all 8.5/14.2
+ DO layer=1 at tick 3226
+ DO scale=0.75 at tick 3282
+ FRAMES 601 at scale 0.75, layer 1: interval median 16.6, p95 18.9, p99 22.9, max 33.3 ms, late 3; 207396 triangles, 28 draws, objects 71, managed 14 MB, collections 6/1, tick 3612
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.8/8.4, wait for 2D 3.3/14.9, lend 2D 0.0/0.0, submit 1.3/2.9, (beside: paint 6.1/15.9, lock and unlock) 1.4/2.8, all 9.7/21.9
+ FRAMES 601 at scale 0.75, layer 1: interval median 16.7, p95 19.0, p99 22.7, max 25.8 ms, late 2; 207396 triangles, 28 draws, objects 71, managed 14 MB, collections 6/1, tick 4215
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.9/8.4, wait for 2D 4.4/15.1, lend 2D 0.0/0.1, submit 1.4/2.6, (beside: paint 7.7/17.8, lock and unlock) 1.6/3.0, all 11.6/21.7
+ DO scale=0.6 at tick 4692
+ FRAMES 601 at scale 0.6, layer 1: interval median 16.7, p95 19.8, p99 22.7, max 29.3 ms, late 2; 207396 triangles, 28 draws, objects 75, managed 14 MB, collections 7/1, tick 4818
+ STEPS median/p99 ms: tick 0.2/0.6, start 2D 0.1/0.3, record 3D 4.9/9.7, wait for 2D 4.3/14.6, lend 2D 0.0/0.0, submit 1.4/2.9, (beside: paint 7.6/17.3, lock and unlock) 1.6/3.1, all 11.5/21.8
+ FRAMES 601 at scale 0.6, layer 1: interval median 16.6, p95 18.9, p99 24.5, max 36.6 ms, late 6; 207396 triangles, 28 draws, objects 71, managed 14 MB, collections 8/1, tick 5425
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.8/8.7, wait for 2D 4.1/15.5, lend 2D 0.0/0.0, submit 1.4/2.7, (beside: paint 7.6/19.0, lock and unlock) 1.6/3.2, all 11.3/23.6
+ FRAMES 602 at scale 0.6, layer 1: interval median 16.7, p95 19.3, p99 21.1, max 25.5 ms, late 2; 207396 triangles, 28 draws, objects 71, managed 14 MB, collections 8/1, tick 6029
+ STEPS median/p99 ms: tick 0.2/0.5, start 2D 0.1/0.3, record 3D 4.9/8.9, wait for 2D 4.5/13.9, lend 2D 0.0/0.1, submit 1.4/2.6, (beside: paint 7.7/15.9, lock and unlock) 1.6/3.2, all 11.7/20.3
+== end 327 tenths C, memory 233
+
+== shared pictures, painted before it, after it, and before it without the performance hint
+== 301 tenths C, thermal 0
+-- marks at 301
+-- early=0 at 301
+-- early=1 hint=0 at 301
+ LIFE Pause at tick 0
+ LIFE Resume at tick 0
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 167 ms, tick 0, objects 30
+ SHOWN 448 ms after asking, tick 1
+ DO marks at tick 393
+ MARK 3D 0.4160 0.7881 2D 0.3672 0.8889 aspect 2.1667
+ MARK 3D 0.4400 0.7881 2D 0.4047 0.8889 aspect 2.1667
+ MARK 3D 0.4640 0.7881 2D 0.4422 0.8889 aspect 2.1667
+ MARK 3D 0.4880 0.7881 2D 0.4797 0.8889 aspect 2.1667
+ MARK 3D 0.5120 0.7881 2D 0.5172 0.8889 aspect 2.1667
+ MARK 3D 0.5360 0.7881 2D 0.5547 0.8889 aspect 2.1667
+ MARK 3D 0.5600 0.7881 2D 0.5922 0.8889 aspect 2.1667
+ MARK 3D 0.5840 0.7881 2D 0.6297 0.8889 aspect 2.1667
+ FRAMES 590 at scale 1, layer 1: interval median 16.7, p95 18.0, p99 19.3, max 200.7 ms, late 3; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 2/1, tick 596
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 8.9/15.3, record 3D 4.7/9.3, wait for 2D 0.0/10.7, lend 2D and submit 1.2/2.7, (beside: paint 2D 6.3/19.8, lock and unlock) 1.5/2.9, all after the screen 6.2/17.8
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.0, p99 18.9, max 46.9 ms, late 2; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 3/1, tick 1200
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 8.0/12.9, record 3D 4.8/8.7, wait for 2D 0.0/10.4, lend 2D and submit 1.3/2.5, (beside: paint 2D 7.9/17.6, lock and unlock) 1.6/3.1, all after the screen 7.4/16.9
+ FRAMES 602 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 19.0, max 20.7 ms, late 0; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 3/1, tick 1802
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 8.0/13.9, record 3D 4.8/8.6, wait for 2D 0.0/10.6, lend 2D and submit 1.3/2.3, (beside: paint 2D 7.8/18.2, lock and unlock) 1.6/2.8, all after the screen 7.1/16.7
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.3, p99 20.3, max 21.2 ms, late 0; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 4/1, tick 2403
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 7.6/13.3, record 3D 4.9/8.7, wait for 2D 0.0/11.6, lend 2D and submit 1.3/2.3, (beside: paint 2D 7.8/18.9, lock and unlock) 1.6/3.1, all after the screen 7.6/17.7
+ DO early=0 at tick 2409
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 19.6, p99 23.5, max 32.3 ms, late 4; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 5/1, tick 3008
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 4.3/11.0, record 3D 5.2/8.4, wait for 2D 3.4/14.1, lend 2D and submit 1.4/2.4, (beside: paint 2D 7.7/16.8, lock and unlock) 1.6/2.8, all after the screen 11.3/21.8
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 19.9, p99 22.3, max 27.1 ms, late 3; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 5/1, tick 3612
+ STEPS median/p99 ms: tick 0.3/0.5, wait for screen 4.2/10.4, record 3D 4.9/8.3, wait for 2D 3.7/14.1, lend 2D and submit 1.4/2.5, (beside: paint 2D 7.7/16.8, lock and unlock) 1.6/3.5, all after the screen 11.3/21.5
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 19.2, p99 23.5, max 27.0 ms, late 3; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 6/1, tick 4216
+ STEPS median/p99 ms: tick 0.3/0.5, wait for screen 4.2/9.0, record 3D 5.3/8.4, wait for 2D 3.8/14.7, lend 2D and submit 1.4/2.6, (beside: paint 2D 7.7/18.4, lock and unlock) 1.6/3.3, all after the screen 11.4/22.7
+ DO early=1 at tick 4438
+ DO hint=0 at tick 4493
+ FRAMES 602 at scale 1, layer 1: interval median 16.7, p95 18.4, p99 21.1, max 24.3 ms, late 0; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 7/1, tick 4818
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 6.2/13.4, record 3D 5.0/9.1, wait for 2D 0.8/12.9, lend 2D and submit 1.4/2.5, (beside: paint 2D 7.8/18.0, lock and unlock) 1.6/2.9, all after the screen 9.2/19.4
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 19.0, max 20.8 ms, late 0; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 7/1, tick 5419
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 8.3/14.1, record 3D 4.8/9.3, wait for 2D 0.0/11.3, lend 2D and submit 1.3/2.5, (beside: paint 2D 7.7/18.1, lock and unlock) 1.6/2.9, all after the screen 7.1/17.6
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.3, p99 18.9, max 23.5 ms, late 0; 207396 triangles, 28 draws, objects 65, managed 14 MB, collections 8/1, tick 6020
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 8.3/14.1, record 3D 4.8/9.5, wait for 2D 0.0/11.4, lend 2D and submit 1.3/2.5, (beside: paint 2D 7.7/18.8, lock and unlock) 1.6/3.0, all after the screen 7.1/17.6
+== end 301 tenths C, memory 284
+

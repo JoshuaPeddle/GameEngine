@@ -1,0 +1,19 @@
+ .NET 11.0.1 android-arm64
+ Dot(a, b / c) = 8, expected 8
+ Dot(a, Divide(b, c)) = 8, expected 8
+== .NET 11, battery 299 tenths C
+ TOTAL 1.00 min, 3622 frames, median 16.6, p95 18.1, p99 18.7, longest 31.4 ms, late a minute 2.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = True, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.2/0.4, wait for screen 11.7/16.7, (beside: paint 2D 7.7/18.9, lock and unlock) 1.7/3.0, record 3D 1.2/2.8, wait for 2D 0.0/10.3, submit 1.4/2.9, all after the screen 4.0/13.4
+   raw layerName = f3e58e5 SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#8238
+   raw totalFrames = 3852
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=3851 17ms=1
+  screen: 3852 pictures, 0 more than 25 ms after the one before
+memory 200 MB
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 99 ms, tick 0, objects 30
+ SHOWN 215 ms after asking, tick 1
+ LOST in a frame
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 97 ms, tick 5054, objects 37
+ FAULT System.NullReferenceException: Arg_NullReferenceException
