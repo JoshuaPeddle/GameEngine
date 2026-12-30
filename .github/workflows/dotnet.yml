@@ -93,6 +93,7 @@ jobs:
             files=$(unzip -l "$RUNNER_TEMP"/feed/*."$platform"."$version".nupkg)
             grep -E "/libSkiaSharp\.(so|dylib|dll)$" <<< "$files"
             test "$(grep -c "/engine-packages/GameEngine\..*\.$version\.nupkg$" <<< "$files")" = 5
+            grep "licenses/ModelContextProtocol.txt$" <<< "$files"
           done
         done
     # A clean container has nothing but the SDK, as a machine that has never seen this repository.
