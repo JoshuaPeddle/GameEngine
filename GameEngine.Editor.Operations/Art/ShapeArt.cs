@@ -26,10 +26,10 @@ public sealed record Shape : ITidied
     [Also("type", "shape")]
     public required ShapeKind Kind { get; init; }
 
-    [Description("Left edge. For text, its horizontal centre.")]
+    [Description("Left edge. For a circle or text, its centre.")]
     public float? X { get; init; }
 
-    [Description("Top edge. For text, its baseline.")]
+    [Description("Top edge. For a circle, its centre. For text, its baseline.")]
     public float? Y { get; init; }
 
     public float? Width { get; init; }
@@ -82,14 +82,23 @@ public sealed record Shape : ITidied
     /// <summary>Takes the words of SVG, which say the same with other numbers.</summary>
     public static void Tidy(JsonObject given)
     {
-        var kind = given.Word("kind");
-        if (kind == "circle" && given.Number("r", "radius") is { } r)
-            Oval(given, given.Number("cx", "x") ?? r, given.Number("cy", "y") ?? r, r, r);
-        else if (kind == "circle" && given.Number("width") != null)
+        // SVG's word for no colour. A shape without either is reported as invisible.
+        foreach (var colour in new[] { "fill", "fillTo", "stroke" })
         {
-            given["kind"] = "ellipse";
-            given.Default("height", given["width"]!.DeepClone());
+            if (given.Word(colour) is "none" or "transparent")
+                given.Remove(colour);
         }
+
+        // A circle has one middle and one size, however they are written. Two that disagree are
+        // left as they are, to be refused.
+        var kind = given.Word("kind");
+        if (kind == "circle"
+            && Agreed(given.Number("cx"), given.Number("x")) is { } across && Agreed(given.Number("cy"), given.Number("y")) is { } down
+            && Agreed(Agreed(given.Number("r"), given.Number("radius")), Agreed(given.Number("width"), given.Number("height")) / 2) is { } radius
+            && !Disagree(given.Number("cx"), given.Number("x")) && !Disagree(given.Number("cy"), given.Number("y"))
+            && !Disagree(given.Number("r"), given.Number("radius")) && !Disagree(given.Number("width"), given.Number("height"))
+            && !Disagree(given.Number("r") ?? given.Number("radius"), (given.Number("width") ?? given.Number("height")) / 2))
+            Oval(given, across, down, radius, radius);
         else if (kind is "ellipse" or "oval" && given.Number("rx") is { } rx)
             Oval(given, given.Number("cx") ?? rx, given.Number("cy") ?? rx, rx, given.Number("ry") ?? rx);
         else if (kind is not ("polygon" or "path" or "text") && given.Number("rx") is { } corner)
@@ -121,6 +130,10 @@ public sealed record Shape : ITidied
                 point is JsonArray pair ? pair.Select(number => number?.DeepClone()) : [point?["x"]?.DeepClone(), point?["y"]?.DeepClone()])]);
     }
 
+    private static double? Agreed(double? one, double? other) => one ?? other;
+
+    private static bool Disagree(double? one, double? other) => one != null && other != null && Math.Abs(one.Value - other.Value) > 0.001;
+
     private static void Oval(JsonObject given, double x, double y, double across, double down)
     {
         given.Drop("cx", "cy", "r", "radius", "rx", "ry");
@@ -148,15 +161,15 @@ public sealed record ShapeArt : ITidied
 
     public static void Tidy(JsonObject given)
     {
-        if (given["size"] is JsonArray { Count: 2 } sides)
+        // Beside a width and height that say something else, 'size' stays and is refused.
+        var (wide, high) = given["size"] is JsonArray { Count: 2 } sides ? (sides[0], sides[1]) : (given["size"], given["size"]);
+        if (given["size"] != null && (given["width"] ?? wide)?.ToJsonString() == wide?.ToJsonString() && (given["height"] ?? high)?.ToJsonString() == high?.ToJsonString())
         {
-            given.Default("width", sides[0]?.DeepClone());
-            given.Default("height", sides[1]?.DeepClone());
+            given.Default("width", wide?.DeepClone());
+            given.Default("height", high?.DeepClone());
+            given.Drop("size");
         }
-        else
-            given.Default("width", given["size"]?.DeepClone());
 
-        given.Drop("size");
         given.Default("height", given["width"]?.DeepClone());
         given.Default("width", given["height"]?.DeepClone());
 
@@ -243,7 +256,7 @@ public sealed record ShapeArt : ITidied
                 return builder.Detach();
 
             case ShapeKind.Circle:
-                throw new OperationException($"{where} is a circle and needs 'cx', 'cy' and 'r'.");
+                throw new OperationException($"{where} is a circle and needs one middle, 'cx' and 'cy', and one size, 'r'. What it was given is missing one of them or says two different things.");
 
             case ShapeKind.Line:
                 throw new OperationException($"{where} is a line and needs 'points': x and y of both ends.");

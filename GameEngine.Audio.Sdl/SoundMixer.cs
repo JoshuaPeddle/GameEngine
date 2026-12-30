@@ -10,18 +10,32 @@ namespace GameEngine.Audio.Sdl
         // longer belongs to what the player just saw. Music has no such moment to miss.
         private const double LongestWaitSeconds = 0.25;
 
+        // Cutting a wave off in the middle, or changing its volume at once, is heard as a click.
+        private const int FadeFrames = SoundClip.Rate / 200;
+        private const float FadeStep = 1f / FadeFrames;
+
+        // Below this the sum is passed on as it is. Above, it bends towards the most there is.
+        private const float Knee = 0.8f;
+        private const double ReleaseSeconds = 0.3;
+
         private struct Voice
         {
             public Task<SoundClip?>? Clip;
             public int Position;
             public int Waited;
             public float Volume;
+            public float Heard;
             public bool Loops;
+            public bool Ending;
         }
 
         private readonly Voice[] _voices = new Voice[voices];
+
+        // What a voice was playing when something else took its place, on its way out.
+        private readonly Voice[] _leaving = new Voice[voices];
         private readonly Lock _gate = new();
         private float[] _sum = [];
+        private float _gain = 1;
 
         public bool Play(int voice, Task<SoundClip?> clip, float volume, bool loops)
         {
@@ -29,7 +43,11 @@ namespace GameEngine.Audio.Sdl
                 return false;
 
             lock (_gate)
-                _voices[voice] = new Voice { Clip = clip, Volume = volume, Loops = loops };
+            {
+                Leave(voice);
+                _voices[voice] = new Voice { Clip = clip, Volume = volume, Heard = volume, Loops = loops };
+            }
+
             return true;
         }
 
@@ -54,13 +72,24 @@ namespace GameEngine.Audio.Sdl
             if (voice < 0 || voice >= _voices.Length)
                 return;
             lock (_gate)
-                _voices[voice] = default;
+                Leave(voice);
         }
 
         public void StopAll()
         {
             lock (_gate)
-                Array.Clear(_voices);
+            {
+                for (int voice = 0; voice < _voices.Length; voice++)
+                    Leave(voice);
+            }
+        }
+
+        private void Leave(int voice)
+        {
+            ref var playing = ref _voices[voice];
+            if (playing is { Position: > 0, Heard: > 0 })
+                _leaving[voice] = playing with { Ending = true, Volume = 0 };
+            playing = default;
         }
 
         /// <summary>Writes the next stretch of sound, as interleaved stereo.</summary>
@@ -74,11 +103,40 @@ namespace GameEngine.Audio.Sdl
             lock (_gate)
             {
                 for (int index = 0; index < _voices.Length; index++)
+                {
                     Add(ref _voices[index], sum);
+                    Add(ref _leaving[index], sum);
+                }
             }
 
+            Level(sum, output);
+        }
+
+        // Many voices at once add up to more than fits. All of it is turned down together, which
+        // keeps its shape, and comes back slowly, which is not noticed.
+        private void Level(ReadOnlySpan<float> sum, Span<short> output)
+        {
+            float peak = 0;
+            foreach (float sample in sum)
+                peak = Math.Max(peak, Math.Abs(sample));
+
+            float wanted = peak > short.MaxValue ? short.MaxValue / peak : 1;
+            float recovered = Math.Min(1, _gain + (float)(output.Length / (double)SoundClip.Channels / SoundClip.Rate / ReleaseSeconds));
+            float end = Math.Min(wanted, recovered);
+            float start = Math.Min(_gain, 1);
+            int ramp = Math.Min(output.Length, FadeFrames / 2 * SoundClip.Channels);
+
             for (int index = 0; index < output.Length; index++)
-                output[index] = (short)Math.Clamp(sum[index], short.MinValue, short.MaxValue);
+            {
+                float gain = index < ramp ? start + (end - start) * index / ramp : end;
+                float level = sum[index] * gain / short.MaxValue;
+                float size = Math.Abs(level);
+                if (size > Knee)
+                    level = MathF.CopySign(Knee + (1 - Knee) * MathF.Tanh((size - Knee) / (1 - Knee)), level);
+                output[index] = (short)(level * short.MaxValue);
+            }
+
+            _gain = end;
         }
 
         private static void Add(ref Voice voice, Span<float> sum)
@@ -100,26 +158,40 @@ namespace GameEngine.Audio.Sdl
                 return;
             }
 
-            for (int written = 0; written < sum.Length;)
+            var samples = clip.Samples;
+            for (int index = 0; index + 1 < sum.Length; index += SoundClip.Channels)
             {
-                int count = Math.Min(sum.Length - written, clip.Samples.Length - voice.Position);
-                var samples = clip.Samples.AsSpan(voice.Position, count);
-                for (int index = 0; index < count; index++)
-                    sum[written + index] += samples[index] * voice.Volume;
-
-                written += count;
-                voice.Position += count;
-                if (voice.Position < clip.Samples.Length)
-                    continue;
-
-                if (!voice.Loops)
+                if (voice.Position >= samples.Length)
                 {
-                    voice = default;
-                    return;
+                    if (!voice.Loops)
+                    {
+                        voice = default;
+                        return;
+                    }
+
+                    voice.Position = 0;
                 }
 
-                voice.Position = 0;
+                sum[index] += samples[voice.Position] * voice.Heard;
+                sum[index + 1] += samples[voice.Position + 1] * voice.Heard;
+                voice.Position += SoundClip.Channels;
+
+                if (voice.Heard == voice.Volume)
+                    continue;
+
+                voice.Heard = voice.Heard < voice.Volume
+                    ? Math.Min(voice.Volume, voice.Heard + FadeStep)
+                    : Math.Max(voice.Volume, voice.Heard - FadeStep);
+                if (voice is not { Ending: true, Heard: 0 })
+                    continue;
+
+                voice = default;
+                return;
             }
+
+            // Over, and known to be over before the next stretch is asked for.
+            if (!voice.Loops && voice.Position >= samples.Length)
+                voice = default;
         }
     }
 }

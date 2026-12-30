@@ -59,17 +59,69 @@ public class SoundMixerTests
 
         Assert.That(Render(mixer, 7).Where((_, index) => index % 2 == 0), Is.EqualTo(new short[] { 100, 200, 300, 100, 200, 300, 100 }).Within(1));
         mixer.Stop(0);
+        Assert.That(mixer.IsPlaying(0), Is.False);
+        Render(mixer, SoundClip.Rate / 100);
         Assert.That(Render(mixer, 2), Is.All.Zero);
     }
 
-    [Test]
-    public void TooMuchAtOnceIsCutOffAndDoesNotWrapAround()
+    private static Task<SoundClip?> Sine(double frequency, double seconds) => Task.FromResult<SoundClip?>(SoundClip.Decode(Tone(frequency, seconds)));
+
+    private static int BiggestStep(short[] output) =>
+        Enumerable.Range(1, output.Length / 2 - 1).Max(frame => Math.Abs(output[frame * 2] - output[(frame - 1) * 2]));
+
+    // A click is a step in the wave that the sound itself does not have.
+    [TestCase("stop")]
+    [TestCase("replace")]
+    [TestCase("volume")]
+    [TestCase("all")]
+    public void NothingClicksWhenASoundIsCutShort(string how)
     {
         var mixer = new SoundMixer(2);
-        mixer.Play(0, Clip(30_000), 1, loops: false);
-        mixer.Play(1, Clip(30_000), 1, loops: false);
+        mixer.Play(0, Sine(440, 1), 1, loops: false);
+        var before = Render(mixer, 1024 + 25);
+        var natural = BiggestStep(before);
 
-        Assert.That(Render(mixer, 1)[0], Is.EqualTo(short.MaxValue));
+        switch (how)
+        {
+            case "stop": mixer.Stop(0); break;
+            case "replace": mixer.Play(0, Sine(440, 1), 0, loops: false); break;
+            case "volume": mixer.SetVolume(0, 0); break;
+            default: mixer.StopAll(); break;
+        }
+
+        Assert.That(BiggestStep([.. before, .. Render(mixer, 1024)]), Is.LessThan(natural * 1.5));
+        Assert.That(Render(mixer, 1024), Is.All.Zero);
+    }
+
+    [Test]
+    public void ThirtyTwoLoudVoicesKeepTheirShape()
+    {
+        var mixer = new SoundMixer(32);
+        for (var voice = 0; voice < 32; voice++)
+            mixer.Play(voice, Sine(200 + voice * 37, 1), 1, loops: false);
+
+        var output = Render(mixer, SoundClip.Rate / 2).Where((_, index) => index % 2 == 0).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(output.Max(), Is.GreaterThan(25_000), "loud stays loud");
+            Assert.That(output.Count(sample => Math.Abs((int)sample) >= 32_700), Is.LessThan(output.Length / 200), "and is not cut off flat");
+        });
+    }
+
+    [Test]
+    public void AfterLoudComesQuietAtItsOwnLevelAgain()
+    {
+        var mixer = new SoundMixer(9);
+        for (var voice = 0; voice < 8; voice++)
+            mixer.Play(voice, Sine(300, 0.2), 1, loops: false);
+        Render(mixer, SoundClip.Rate / 5);
+        for (var wait = 0; wait < 100; wait++)
+            Render(mixer, 441);
+
+        mixer.Play(8, Clip([.. Enumerable.Repeat((short)1000, 500)]), 1, loops: false);
+
+        Assert.That(Render(mixer, 400)[600], Is.EqualTo(1000).Within(3));
     }
 
     [Test]
@@ -188,9 +240,9 @@ public class SdlAudioBackendTests
     {
         using var backend = new SdlAudioBackend(_folder);
 
-        backend.TryPlay(1, "Gone", "gone.wav", SoundType.SoundEffect, 1, 0);
-
-        Assert.That(() => backend.UnavailableReason, Does.Contain("gone.wav cannot be played").After(3000, 20));
+        Assert.That(backend.TryPlay(1, "Gone", "gone.wav", SoundType.SoundEffect, 1, 0), Is.False);
+        Assert.That(backend.IsPlaying(1), Is.False);
+        Assert.That(backend.UnavailableReason, Does.Contain("gone.wav cannot be played"));
         Assert.That(backend.IsAvailable, Is.True, "one bad file does not take the others with it");
     }
 

@@ -347,8 +347,8 @@ stuck, and what changed:
 Playing a package by hand before these runs found one more: a shipped game shows an FPS counter, and
 the preview hid it. It no longer does, and `release_check` warns about it.
 
-What a client still cannot do, and says so: hear the sounds, run the finished package, or change
-the title and icon of the desktop window.
+What a client still cannot do, and says so: hear the sounds, or run the finished package. The desktop
+window's title and icon, which every client asked for, now follow `project_configure`.
 
 ## Next: spots where nothing happens
 

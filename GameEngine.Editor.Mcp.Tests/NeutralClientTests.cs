@@ -156,6 +156,29 @@ public class NeutralClientTests
         Assert.That(blank.Data["looks"]!["paintedPercent"]!.GetValue<int>(), Is.Zero, "a picture drawn outside its frame is noticed without seeing it");
     }
 
+    // Two answers to one question. Picking one of them would draw something nobody asked for.
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "width": 10, "fill": "#ffffff" }] }""", "one size")]
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "x": 10, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "one middle")]
+    [TestCase("""{ "size": 64, "width": 32, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "has no 'size'")]
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "none" }] }""", "needs a fill or a stroke")]
+    public async Task AContradictionIsRefusedAndNotSettled(string shapes, string expected) =>
+        Assert.That(await Refused("asset_add", $$"""{ "name": "Odd", "shapes": {{shapes}} }"""), Does.Contain(expected));
+
+    [TestCase("""{ "kind": "circle", "x": 32, "y": 32, "width": 32, "fill": "#ffcc00", "stroke": "none" }""")]
+    [TestCase("""{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "x": 32, "width": 32, "fill": "#ffcc00" }""")]
+    public async Task ACirclesPositionIsAlwaysItsMiddle(string circle)
+    {
+        using var image = await Drawn($$"""{ "size": 64, "shapes": [{{circle}}] }""");
+
+        Assert.That((image.GetPixel(32, 18).Alpha, image.GetPixel(46, 32).Alpha, image.GetPixel(32, 50).Alpha), Is.EqualTo(((byte)255, (byte)255, (byte)0)));
+    }
+
+    [TestCase("""[{ "frequency": 440, "duration": 250 }]""", "tones[0].seconds is 250, and has to be from 0.01 to 5. For 250 milliseconds, write 0.25.")]
+    [TestCase("""[{ "frequency": 440, "ms": 100, "seconds": 0.2 }]""", "tones[0] has no 'ms'")]
+    [TestCase("""[{ "frequency": 440, "seconds": 0.2, "volume": 80 }]""", "tones[0].volume is 80, and has to be from 0 to 1")]
+    public async Task AToneSaysWhichNumberIsWrong(string tones, string expected) =>
+        Assert.That(await Refused("asset_add", $$"""{ "name": "Odd", "tones": {{tones}} }"""), Does.Contain(expected));
+
     [Test]
     public async Task LinesAndSvgPointsAreDrawn()
     {

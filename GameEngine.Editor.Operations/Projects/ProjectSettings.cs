@@ -114,7 +114,8 @@ public sealed partial class ProjectSettings(OpenProject project)
         .. HeadFiles(GamePlatform.Android, "AndroidManifest.xml")
             .Select(file => new Spot(file, "(?<=android:label=\")[^\"]*(?=\")", SecurityEscape, System.Net.WebUtility.HtmlDecode!)),
         .. HeadFiles(GamePlatform.Android, "MainActivity.cs").Select(file => CSharpString(file, "Label")),
-        .. HeadFiles(GamePlatform.Browser, "index.html").Select(file => Element(file, "title"))
+        .. HeadFiles(GamePlatform.Browser, "index.html").Select(file => Element(file, "title")),
+        .. HeadFiles(GamePlatform.Desktop, "Program.cs").Select(file => CSharpString(file, "WindowTitle"))
     ];
 
     private List<Spot> ApplicationIdSpots() =>

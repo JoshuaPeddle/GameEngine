@@ -546,6 +546,8 @@ public class EditorServerTests
         var whole = await _server.DoAsync("project_open", new { name = "Hopper" });
         await _server.DoAsync("files_write", new { path = "src/Hopper/Half.cs", content = "namespace Hopper; public class Half { void Do() { " });
         var unbuilt = await _server.DoAsync("project_open", new { name = "Hopper" });
+        for (var later = 1; later <= 7; later++)
+            await _server.DoAsync("files_write", new { path = $"later{later}.txt", content = "not the cause" });
         await _server.DoAsync("game_build", new { });
 
         await using (var next = await EditorServer.StartAsync(Projects, State))
@@ -555,13 +557,16 @@ public class EditorServerTests
             {
                 Assert.That(whole["summary"]!.GetValue<string>(), Is.EqualTo("Opened Hopper."));
                 Assert.That(unbuilt["summary"]!.GetValue<string>(), Does.Contain("has not been built since this change").And.Contain("Half.cs"));
-                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("did not compile when last built since this change").And.Contain("Half.cs"));
+                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("did not compile when last built since these changes, the first one first").And.Contain("Half.cs"));
+                Assert.That(broken["summary"]!.GetValue<string>().IndexOf("Half.cs", StringComparison.Ordinal), Is.LessThan(broken["summary"]!.GetValue<string>().IndexOf("later1.txt", StringComparison.Ordinal)));
+                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("and 3 more"));
                 Assert.That(broken["build"]!["errors"]![0]!["file"]!.GetValue<string>(), Is.EqualTo("src/Hopper/Half.cs"));
             });
         }
 
         await _server.DoAsync("project_open", new { name = "Hopper" });
-        await Undo();
+        for (var change = 0; change < 8; change++)
+            await Undo();
         await _server.DoAsync("game_build", new { });
         Assert.That((await _server.DoAsync("project_open", new { name = "Hopper" }))["summary"]!.GetValue<string>(), Is.EqualTo("Opened Hopper."));
     }

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using GameEngine.Editor.Operations.Catalog;
 
@@ -39,9 +40,15 @@ public sealed record Tone : ITidied
 
     public static void Tidy(JsonObject given)
     {
-        if (given.Number("ms", "durationMs", "milliseconds") is { } milliseconds)
-            given.Default("seconds", milliseconds / 1000);
-        given.Drop("ms", "durationMs", "milliseconds");
+        foreach (var name in new[] { "ms", "durationMs", "milliseconds" })
+        {
+            // With 'seconds' beside it there are two lengths, and the strict check names both.
+            if (given.Number(name) is not { } milliseconds || given["seconds"] != null)
+                continue;
+            given["seconds"] = milliseconds / 1000;
+            given.Remove(name);
+        }
+
         if (given.Word("wave") == "noise")
             given.Default("frequency", 1000);
     }
@@ -56,6 +63,9 @@ public static class ToneMaker
 
     public static byte[] ToWav(IReadOnlyList<Tone> tones)
     {
+        // Each by itself first, because a single wrong number usually makes the sum wrong as well.
+        for (var index = 0; index < tones.Count; index++)
+            Check(tones[index], index);
         if (tones.Count == 0 || tones.Sum(tone => tone.Seconds) > MaxSeconds)
             throw new OperationException($"tones needs at least one tone and at most {MaxSeconds} seconds in all.");
 
@@ -81,12 +91,24 @@ public static class ToneMaker
         return buffer.ToArray();
     }
 
+    private static void Check(Tone tone, int index)
+    {
+        var volume = tone.Volume ?? 0.5;
+        string Wrong(string what, double value, string allowed) => $"tones[{index}].{what} is {value.ToString(CultureInfo.InvariantCulture)}, and has to be {allowed}.";
+        if (tone.Seconds is < 0.01 or > 5)
+            throw new OperationException(Wrong("seconds", tone.Seconds, "from 0.01 to 5")
+                + (tone.Seconds is >= 10 and <= 5000 ? $" For {tone.Seconds.ToString(CultureInfo.InvariantCulture)} milliseconds, write {(tone.Seconds / 1000).ToString(CultureInfo.InvariantCulture)}." : string.Empty));
+        if (tone.Frequency is < 20 or > 12_000)
+            throw new OperationException(Wrong("frequency", tone.Frequency, "from 20 to 12000 hertz"));
+        if (tone.ToFrequency is { } end and (< 20 or > 12_000))
+            throw new OperationException(Wrong("toFrequency", end, "from 20 to 12000 hertz"));
+        if (volume is < 0 or > 1)
+            throw new OperationException(Wrong("volume", volume, "from 0 to 1"));
+    }
+
     private static IEnumerable<double> Play(Tone tone, int index)
     {
         var volume = tone.Volume ?? 0.5;
-        if (tone.Frequency is < 20 or > 12_000 || tone.ToFrequency is < 20 or > 12_000 || tone.Seconds is < 0.01 or > 5 || volume is < 0 or > 1)
-            throw new OperationException($"tones[{index}] is out of range: frequency 20 to 12000, seconds 0.01 to 5, volume 0 to 1.");
-
         var count = (int)(tone.Seconds * Rate);
         var samples = new double[count];
         var random = new Random(index + 1);
