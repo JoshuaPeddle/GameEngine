@@ -16,8 +16,9 @@ and imported models, shadows, sky and physics, on desktop and one phone.
   display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
 - **No change to the engine was needed** for 3D to appear in its own headless capture.
 - **The largest unknown is still a phone.** Step 1 of the plan tests that and nothing else.
-- **15 to 22 agent sessions** to something that can be announced. The browser comes after, and seven
-  rules keep the way to it open.
+- **20 to 30 agent sessions** to something that can be announced, by the plan as
+  [corrected after the phone test](https://github.com/JoshuaPeddle/GameEngine/pull/122). The table below is the first version, and
+  its 15 to 22 are out of date. The browser comes after, and seven rules keep the way to it open.
 
 ![A valley from four views, drawn in the container](graphics-3d/headless-valley.jpg)
 
@@ -408,6 +409,8 @@ The test changed the design four times: `look` and `measure` accept a running sc
 thing's name, several models fit in one call, and `scene3d_create` replaces the start scene everywhere.
 
 ## 5. Plan
+
+**Out of date:** [#122](https://github.com/JoshuaPeddle/GameEngine/pull/122) replaces the steps, the effort and the rules for stopping.
 
 A session is as in [the exploration](18-3d-graphics.md#tiers): one focused agent session ending in a reviewable
 pull request. Effort is judgement. Waiting for review and devices will take longer than the work.
