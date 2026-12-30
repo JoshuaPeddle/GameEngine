@@ -16,8 +16,9 @@ public sealed class SoftRules : ITask
     public string? WarningsAsErrors { get; set; }
 
     /// <summary>
-    /// Whether the build was started with -warnaserror. MSBuild answers this wrongly in a project
-    /// that lists any warnings of its own as errors, as the SDK does, so StrictBuild.proj asks it.
+    /// Whether the build may have been started with -warnaserror. MSBuild answers wrongly in a
+    /// project that lists any warnings of its own as errors, as the SDK does, so StrictBuild.proj
+    /// asks it. A process MSBuild starts to share the work is not told at all, so there it may.
     /// </summary>
     [Output]
     public bool Strict { get; set; }
@@ -27,8 +28,9 @@ public sealed class SoftRules : ITask
 
     public bool Execute()
     {
-        Strict |= BuildEngine is IBuildEngine8 engine && engine.ShouldTreatWarningAsError("GAME000");
 #pragma warning disable RS1035 // This is a step of the build, not an analyzer.
+        Strict |= Environment.CommandLine.IndexOf("nodemode:1", StringComparison.OrdinalIgnoreCase) >= 0
+            || (BuildEngine is IBuildEngine8 engine && engine.ShouldTreatWarningAsError("GAME000"));
         string settings = string.Concat(ConfigFiles.Select(file => file.GetMetadata("FullPath")).Where(File.Exists).Select(File.ReadAllText));
 #pragma warning restore RS1035
         Shown = [.. Rules.Soft.Where(id => !Strict && !IsNamed(WarningsAsErrors, id)

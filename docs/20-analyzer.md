@@ -35,6 +35,9 @@ raises each to a warning when that cannot fail the build:
 - **`-p:WarningsNotAsErrors=...`** on the command line does not change that.
 - **`-warnaserror`** on the command line turns every warning into an error, so under it they stay
   suggestions and are not printed. Build once without it to see them.
+- **A build large enough for MSBuild to share between processes** may compile the game in one that
+  is not told about `-warnaserror`. There too they are not printed. Building the game's own project
+  always prints them.
 - **A severity in `.editorconfig` wins:** `dotnet_diagnostic.GAME002.severity = error` makes that rule
   fail the build, and `none` turns it off. With `TreatWarningsAsErrors`, `warning` fails it too. The
   same goes for a rule named in `WarningsAsErrors`.

@@ -69,6 +69,7 @@ expect 'warnings as errors in the project' 0 "$warnings"
 expect 'warnings as errors on the command line' 0 "$warnings" -p:TreatWarningsAsErrors=true
 expect 'WarningsNotAsErrors on the command line' 0 "$warnings" -p:WarningsNotAsErrors=CS0168
 expect '-warnaserror' 0 '' -warnaserror
+MSBUILDNOINPROCNODE=1 expect '-warnaserror in a process that shares the work' 0 '' -warnaserror
 expect 'one rule in WarningsAsErrors' 1 'error GAME002 warning GAME004 warning GAME006 warning GAME007' -p:WarningsAsErrors=GAME002
 
 printf 'root = true\n[*.cs]\n' > .editorconfig
