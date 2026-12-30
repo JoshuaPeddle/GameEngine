@@ -1,6 +1,8 @@
 using System.Reflection;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using GameEngine.Editor.ViewModels;
 
@@ -49,6 +51,12 @@ public class GameStateTests
         await Until(() => Editor.Game.Phase == GamePhase.Running, "it runs");
         Assert.That(Editor.SelectedTab, Is.EqualTo((int)EditorTab.Level));
         await Until(HasPicture, "the game is drawn");
+
+        var reached = false;
+        _window.AddHandler(InputElement.KeyDownEvent, (_, key) => reached = key.Handled, RoutingStrategies.Bubble, handledEventsToo: true);
+        _window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.None);
+        _window.KeyReleaseQwerty(PhysicalKey.W, RawInputModifiers.None);
+        Assert.That(reached, Is.True, "the keyboard goes to the game");
 
         Play();
         Assert.That(Editor.Game.Phase, Is.EqualTo(GamePhase.Paused));

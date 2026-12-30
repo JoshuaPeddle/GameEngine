@@ -97,7 +97,7 @@
           <Border Classes="Now" Classes.Fresh="{Binding Live.IsFresh}" Margin="0,0,10,0">
             <DockPanel>
               <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8">
-                <TextBlock Classes="Small Quiet" Text="Latest step"/>
+                <TextBlock Classes="Small Quiet" Text="{Binding Live.LatestItem.Who, FallbackValue=''}"/>
                 <TextBlock Classes="Small Quiet" Text="{Binding Live.LatestAgo}"/>
               </StackPanel>
               <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Content="Show it" Margin="0,6,0,0"
@@ -128,7 +128,7 @@
           <StackPanel Margin="14,2,14,12" Spacing="8" MaxWidth="760" HorizontalAlignment="Left">
             <TextBlock Classes="Title" Text="Let an AI assistant work on this game while you watch"/>
             <TextBlock Classes="Quiet" TextWrapping="Wrap"
-                       Text="Run this once in a terminal, then ask your assistant for a change. Every step it takes is listed here, shown where it happens, and can be undone."/>
+                       Text="Connect it once, then start a new session and ask for a change. Every step it takes is listed here, shown where it happens, and can be undone."/>
             <uc:ConnectLine/>
           </StackPanel>
         </ScrollViewer>

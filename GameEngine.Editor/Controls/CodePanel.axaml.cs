@@ -13,6 +13,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using AvaloniaEdit.Rendering;
 using AvaloniaEdit.TextMate;
+using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.ViewModels;
 using TextMateSharp.Grammars;
 
@@ -24,6 +25,7 @@ namespace GameEngine.Editor.Controls
         private CodeWorkspaceViewModel? _workspace;
         private CodeEditorViewModel? _document;
         private bool _showing;
+        private readonly ColourCheck _colours;
 
         public CodePanel()
         {
@@ -31,7 +33,9 @@ namespace GameEngine.Editor.Controls
 
             var registry = new RegistryOptions(ThemeName.DarkPlus);
             Editor.InstallTextMate(registry).SetGrammar(registry.GetScopeByLanguageId(registry.GetLanguageByExtension(".cs").Id));
+            _colours = new ColourCheck(Editor.TextArea.TextView);
             Editor.TextArea.TextView.BackgroundRenderers.Add(_changedLines);
+            Problems = new ProblemMarks(Editor);
             AutomationProperties.SetName(CaretStatus, "Caret position");
             Editor.TextArea.Caret.PositionChanged += (_, _) =>
                 CaretStatus.Text = $"Ln {Editor.TextArea.Caret.Line}, Col {Editor.TextArea.Caret.Column}";
@@ -43,6 +47,11 @@ namespace GameEngine.Editor.Controls
             SaveAsButton.Click += async (_, _) => await SaveAsAsync();
             DataContextChanged += (_, _) => Watch(DataContext as CodeWorkspaceViewModel);
         }
+
+        public ProblemMarks Problems { get; }
+
+        private void ShowProblems() => Problems.Show(_document is not { IsBusy: false } || _workspace == null ? []
+            : _workspace.Problems.Where(problem => problem.FilePath.Length > 0 && ConfinedFolder.RealPath(problem.FilePath) == ConfinedFolder.RealPath(_document.FilePath)));
 
         /// <summary>Where the caret is, for the line below the code. Whoever holds this panel places it.</summary>
         public TextBlock CaretStatus { get; } = new() { Name = "CaretStatus", Text = "Ln 1, Col 1", Classes = { "Small", "Quiet" } };
@@ -69,6 +78,8 @@ namespace GameEngine.Editor.Controls
         {
             if (e.PropertyName == nameof(CodeWorkspaceViewModel.Document))
                 ShowDocument(_workspace?.Document);
+            else if (e.PropertyName == nameof(CodeWorkspaceViewModel.Problems))
+                ShowProblems();
         }
 
         private void ShowDocument(CodeEditorViewModel? document)
@@ -81,6 +92,7 @@ namespace GameEngine.Editor.Controls
                 document.PropertyChanged += OnDocumentChanged;
             ShowText();
             ShowChangedLines();
+            ShowProblems();
         }
 
         private void OnDocumentChanged(object? sender, PropertyChangedEventArgs e) => Dispatcher.UIThread.Post(() =>
@@ -98,10 +110,12 @@ namespace GameEngine.Editor.Controls
                 return;
 
             _showing = true;
+            _colours.Expect();
             var caret = Editor.CaretOffset;
             Editor.Text = text;
             Editor.CaretOffset = Math.Min(caret, text.Length);
             _showing = false;
+            ShowProblems();
         }
 
         private void ShowChangedLines()

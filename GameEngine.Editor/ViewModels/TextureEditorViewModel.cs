@@ -1,10 +1,12 @@
 using Avalonia.Media.Imaging;
 using GameEngine.Editor.Models;
+using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.Services;
 using ReactiveUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Unit = ReactiveUI.Primitives.RxVoid;
 
@@ -31,7 +33,33 @@ public class TextureEditorViewModel : ViewModelBase
         OpenImageCommand = ReactiveCommand.CreateFromTask(OpenImage);
         CloseImageCommand = ReactiveCommand.CreateFromTask(CloseImage);
         ImportTextureCommand = ReactiveCommand.CreateFromTask(ImportTexture);
+        Textures.CollectionChanged += (_, _) => LookForWanted();
     }
+
+    private string? _wanted;
+
+    /// <summary>
+    /// Shows the texture made from a file, now or as soon as it is in the list: somebody else has
+    /// only just written it.
+    /// </summary>
+    public void ShowPicture(string file)
+    {
+        _wanted = file;
+        LookForWanted();
+    }
+
+    private void LookForWanted()
+    {
+        if (_wanted is not { } wanted || Textures.FirstOrDefault(texture => IsSameFile(texture.Path, wanted)) is not { } found)
+            return;
+
+        // It may be replaced by a newer picture in a moment, so it stays wanted.
+        SelectedTexture = found;
+        _wanted = wanted;
+    }
+
+    private static bool IsSameFile(string one, string other) =>
+        one.Length > 0 && ConfinedFolder.RealPath(one) == ConfinedFolder.RealPath(other);
 
     public TextureEditorViewModel() // Designer constructor
     {
@@ -72,6 +100,8 @@ public class TextureEditorViewModel : ViewModelBase
         set
         {
             this.RaiseAndSetIfChanged(ref _selectedTexture, value);
+            if (value != null)
+                _wanted = null;
             TellWhatIsShown();
             _ = MeasureAsync(value);
         }

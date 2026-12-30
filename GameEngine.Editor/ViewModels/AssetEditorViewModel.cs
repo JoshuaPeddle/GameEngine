@@ -44,6 +44,7 @@ namespace GameEngine.Editor.ViewModels
             LevelEditor = new LevelEditorViewModel(this);
             Live = new LiveProjectViewModel(this);
             Game = new GameStateViewModel(this);
+            LevelEditor.SceneCatalog.DiagnosticsFound += found => Code.Problems = found;
             Game.PropertyChanged += (_, _) => this.RaisePropertyChanged(nameof(NoProblemsText));
         }
 
@@ -60,6 +61,7 @@ namespace GameEngine.Editor.ViewModels
             LevelEditor = new LevelEditorViewModel(this);
             Live = new LiveProjectViewModel(this);
             Game = new GameStateViewModel(this);
+            LevelEditor.SceneCatalog.DiagnosticsFound += found => Code.Problems = found;
             Game.PropertyChanged += (_, _) => this.RaisePropertyChanged(nameof(NoProblemsText));
         }
 
@@ -237,7 +239,7 @@ namespace GameEngine.Editor.ViewModels
         /// </summary>
         public async Task CheckAssetsAsync()
         {
-            if (_checkingAssets || AssetsChangedOutside || !AssetsChangedOnDisk())
+            if (_checkingAssets || AssetsChangedOutside || !AssetsChangedOnDisk() && !HasNewerPictures())
                 return;
 
             if (HasUnsavedAssets)
@@ -245,6 +247,10 @@ namespace GameEngine.Editor.ViewModels
             else
                 await TryReloadAssetsAsync(evenIfUnsaved: false);
         }
+
+        // A picture can be drawn again without anything changing in the list that names it.
+        private bool HasNewerPictures() => !HasUnsavedAssets && _savedAssets.Textures.Any(texture =>
+            texture.Written != default && File.Exists(texture.Path) && File.GetLastWriteTimeUtc(texture.Path) != texture.Written);
 
         private bool _checkingAssets;
 

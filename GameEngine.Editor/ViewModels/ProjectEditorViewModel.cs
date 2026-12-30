@@ -3,6 +3,7 @@ using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Services;
 using ReactiveUI;
 using ReactiveUI.Binding;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System;
 using System.IO;
@@ -49,6 +50,45 @@ namespace GameEngine.Editor.ViewModels
         }
 
         public string WaitingText => $"Open {Path.GetFileNameWithoutExtension(WaitingProject)}? {_parentViewModel?.UnsavedSummary}.";
+
+        /// <summary>The finished little games on the first screen.</summary>
+        public IReadOnlyList<SampleGame> Samples => SampleGames.All;
+
+        private bool _isPreparing;
+        public bool IsPreparing
+        {
+            get => _isPreparing;
+            private set => this.RaiseAndSetIfChanged(ref _isPreparing, value);
+        }
+
+        /// <summary>Opens the reader's own copy of a sample and runs it.</summary>
+        public async Task OpenSampleAsync(SampleGame sample)
+        {
+            if (IsPreparing)
+                return;
+
+            IsPreparing = true;
+            NewProjectStatus = $"Preparing {sample.Title}. The first time takes a moment.";
+            try
+            {
+                var made = await SampleGames.PrepareAsync(sample, SampleGames.FolderFor(EditorSettings.Current.Folder), EnginePackages.Find(null));
+                NewProjectStatus = made.Success ? string.Empty : made.Message;
+                if (made.ProjectPath is not { } projectFile)
+                    return;
+
+                await OpenAsync(projectFile);
+                if (ProjectFolderPath == projectFile)
+                    await _parentViewModel.Game.PlayAsync();
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationException)
+            {
+                NewProjectStatus = $"{sample.Title} could not be prepared: {problem.Message}";
+            }
+            finally
+            {
+                IsPreparing = false;
+            }
+        }
 
         public ReactiveCommand<Unit, Unit> DropAndOpenCommand { get; }
 

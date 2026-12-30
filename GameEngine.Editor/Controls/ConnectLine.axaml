@@ -10,13 +10,15 @@
           <TextBlock x:Name="CopyText" Text="Copy"/>
         </StackPanel>
       </Button>
-      <ComboBox x:Name="Client" SelectedIndex="0" Width="150" HorizontalAlignment="Left" AutomationProperties.Name="Which assistant">
+      <ComboBox x:Name="Client" SelectedIndex="0" Width="180" HorizontalAlignment="Left" AutomationProperties.Name="Which assistant">
         <ComboBoxItem Content="Claude Code"/>
-        <ComboBoxItem Content="Codex and others"/>
+        <ComboBoxItem Content="Codex"/>
+        <ComboBoxItem Content="Any other assistant"/>
       </ComboBox>
     </DockPanel>
+    <TextBlock x:Name="What" Classes="Quiet" TextWrapping="Wrap"/>
     <!-- Wrapped, because a command that is cut off looks broken. -->
-    <TextBox x:Name="Command" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{DynamicResource CodeFont}" FontSize="12"
+    <TextBox x:Name="Command" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" FontFamily="{DynamicResource CodeFont}" FontSize="12"
              AutomationProperties.Name="Command that connects an assistant"/>
   </StackPanel>
 </UserControl>

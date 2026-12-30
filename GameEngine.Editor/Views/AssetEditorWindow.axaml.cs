@@ -37,6 +37,7 @@ public partial class AssetEditorWindow : Window
         RestoreSize();
         NameWindow();
         _editor.ProjectEditor.PropertyChanged += (_, _) => NameWindow();
+        LowerSplitter.DragCompleted += (_, _) => Lower.OnDragged();
         ShowLowerPane();
         _editor.ProjectEditor.PropertyChanged += (_, _) => ShowLowerPane();
 

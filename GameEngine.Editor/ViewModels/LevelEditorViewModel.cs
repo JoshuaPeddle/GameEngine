@@ -161,6 +161,7 @@ namespace GameEngine.Editor.ViewModels
                 this.RaisePropertyChanged(nameof(IsShowingLevel));
                 this.RaisePropertyChanged(nameof(IsShowingGame));
                 this.RaisePropertyChanged(nameof(IsShowingNothing));
+                this.RaisePropertyChanged(nameof(ShowsBoxes));
                 this.RaisePropertyChanged(nameof(IsSimulating));
                 TellWhatIsShown();
             }
@@ -228,8 +229,8 @@ namespace GameEngine.Editor.ViewModels
         public void CloseLevel()
         {
             WaitingLevel = null;
-            ScenesReloading?.Invoke();
             Showing = LevelViewContent.Nothing;
+            ScenesReloading?.Invoke();
             Level.Close();
         }
 
@@ -278,11 +279,12 @@ namespace GameEngine.Editor.ViewModels
                 return;
 
             Fault = null;
+            Inspector.Select(null);
             AssetEditorViewModel?.Live.HideAgentPicture();
             IsEngineRunning = true;
             Showing = LevelViewContent.Game;
             SceneSelected?.Invoke(type);
-            Status.Message = $"Running {type.Name}. Click an entity to see what it holds.";
+            Status.Message = $"Running {type.Name}. The keyboard goes to the game. Click something in it to see what it holds.";
         }
 
         /// <summary>Shows the level as it is written, standing still, so that every edit is seen at once.</summary>
@@ -356,13 +358,61 @@ namespace GameEngine.Editor.ViewModels
             var scene = new LevelDocumentScene(
                 level,
                 documentIds,
-                () => new Assets("assets.json", Controls.EngineView.CreateProjectAssetSource(projectFolder)),
+                PreviewAssets(projectFolder),
                 PreviewSize?.Invoke());
 
             Fault = null;
             _previewScene = scene;
             Showing = LevelViewContent.Level;
             handler(scene);
+        }
+
+        private (string Project, DateTime Written, int Count) _previewStamp;
+        private Lazy<Assets>? _previewAssets;
+
+        // The same pictures serve every preview until one of them is written again. An engine may
+        // still draw with the ones before, so those are left to the collector.
+        private Func<Assets> PreviewAssets(string projectFile)
+        {
+            var folder = Path.GetDirectoryName(projectFile)!;
+            var files = Directory.Exists(Path.Combine(folder, "assets"))
+                ? Directory.EnumerateFiles(Path.Combine(folder, "assets"), "*", SearchOption.AllDirectories) : [];
+            var written = files.Append(Path.Combine(folder, "assets.json")).Select(File.GetLastWriteTimeUtc).ToList();
+            var stamp = (projectFile, written.Max(), written.Count);
+            if (_previewAssets == null || stamp != _previewStamp)
+            {
+                _previewStamp = stamp;
+                _previewAssets = new Lazy<Assets>(() => new Assets("assets.json", Controls.EngineView.CreateProjectAssetSource(projectFile)));
+            }
+
+            var assets = _previewAssets;
+            return () => assets.Value;
+        }
+
+        private int _framesPerSecond;
+
+        /// <summary>How often the canvas was drawn in the last second.</summary>
+        public int FramesPerSecond
+        {
+            get => _framesPerSecond;
+            set => this.RaiseAndSetIfChanged(ref _framesPerSecond, value);
+        }
+
+        private bool _boxesInLevel = true;
+        private bool _boxesInGame;
+
+        /// <summary>
+        /// Draws what things collide with. On for a level, which is made of them, and off for a game,
+        /// which should look like itself.
+        /// </summary>
+        public bool ShowsBoxes
+        {
+            get => IsShowingGame ? _boxesInGame : _boxesInLevel;
+            set
+            {
+                (_boxesInLevel, _boxesInGame) = IsShowingGame ? (_boxesInLevel, value) : (value, _boxesInGame);
+                this.RaisePropertyChanged();
+            }
         }
 
         // A pick reports a runtime id. Only the preview knows which document row produced it,

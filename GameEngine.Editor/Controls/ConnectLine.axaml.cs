@@ -9,7 +9,7 @@ using GameEngine.Editor.ViewModels;
 
 namespace GameEngine.Editor.Controls
 {
-    // The one line to run in a terminal so that an assistant can work on the games in a folder.
+    // What to run or to paste once, so that an assistant can work on the games in a folder.
     public partial class ConnectLine : UserControl
     {
         public ConnectLine()
@@ -23,7 +23,12 @@ namespace GameEngine.Editor.Controls
         {
             var folder = (TopLevel.GetTopLevel(this)?.DataContext as AssetEditorViewModel)?.GamesFolder
                 ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games");
-            Command.Text = Client.SelectedIndex == 0 ? Product.ConnectClaude(folder) : Product.ConnectOther(folder);
+            (What.Text, Command.Text) = Client.SelectedIndex switch
+            {
+                0 => ("Run this once in a terminal.", Product.ConnectClaude(folder)),
+                1 => ("Run this once in a terminal.", Product.ConnectCodex(folder)),
+                _ => ("Put this entry in the file where it keeps its MCP servers.", Product.ConnectOther(folder))
+            };
         }
 
         private async void Copy(object? sender, RoutedEventArgs e)

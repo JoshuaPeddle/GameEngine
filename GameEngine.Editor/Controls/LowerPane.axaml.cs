@@ -49,7 +49,7 @@ namespace GameEngine.Editor.Controls
             SizeChanged += (_, _) => Arrange();
         }
 
-        public bool IsFolded => Bounds.Height < SmallestOpen / 2;
+        public bool IsFolded => Bounds.Height < (FoldedHeight + SmallestOpen) / 2;
 
         private RowDefinition? Row => (this.GetVisualParent() as Grid)?.RowDefinitions[Grid.GetRow(this)];
 
@@ -84,6 +84,15 @@ namespace GameEngine.Editor.Controls
         {
             if (Row is { } row && folded != IsFolded)
                 row.Height = new GridLength(folded ? FoldedHeight : _openHeight);
+        }
+
+        /// <summary>The border above was dragged. Between one line and enough to read there is nothing useful.</summary>
+        public void OnDragged()
+        {
+            var folded = IsFolded;
+            if (Row is { } row && Bounds.Height < SmallestOpen)
+                row.Height = new GridLength(folded ? FoldedHeight : SmallestOpen);
+            SetByHand(folded);
         }
 
         private void Fold(object? sender, RoutedEventArgs e) => SetByHand(!IsFolded);

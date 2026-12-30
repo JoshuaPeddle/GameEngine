@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using GameEngine.Editor.Magic;
 using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 
@@ -97,6 +98,15 @@ namespace GameEngine.Editor.ViewModels
 
             SelectedFile = file;
             return true;
+        }
+
+        private IReadOnlyList<CompileDiagnostic> _problems = [];
+
+        /// <summary>What the last build found, to be marked where it is.</summary>
+        public IReadOnlyList<CompileDiagnostic> Problems
+        {
+            get => _problems;
+            set => this.RaiseAndSetIfChanged(ref _problems, value);
         }
 
         /// <summary>Asks whoever shows the code to go to a line of the open file.</summary>

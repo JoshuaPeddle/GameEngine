@@ -13,6 +13,7 @@ namespace GameEngine.Editor.Controls
 
         private bool _isOnScreen;
         private GridLength _listWidth;
+        private GridLength _detailsWidth;
         private double? _lastRightWidth; // remembers width before collapse
         private const double CollapseThreshold = 40; // px threshold after drag
 
@@ -40,6 +41,7 @@ namespace GameEngine.Editor.Controls
                     if (change.PropertyName == nameof(LevelEditorViewModel.Showing))
                         ArrangeFor(vm.IsShowingGame);
                 };
+                vm.Inspector.PropertyChanged += (_, _) => ShowRunningEntity(vm);
                 if (vm.AssetEditorViewModel?.ProjectEditor is { } project)
                     project.PropertyChanged += (_, change) =>
                     {
@@ -73,6 +75,22 @@ namespace GameEngine.Editor.Controls
                 _listWidth = list.Width;
             list.MinWidth = game ? 0 : SmallestList;
             list.Width = game ? new GridLength(0) : _listWidth;
+            if (DataContext is LevelEditorViewModel vm)
+                ShowRunningEntity(vm);
+        }
+
+        // The column on the right is about one thing in the game, so it waits until there is one.
+        private void ShowRunningEntity(LevelEditorViewModel vm)
+        {
+            var wanted = !vm.IsShowingGame || vm.Inspector.HasEntitySelection;
+            if (wanted == RightPanel.IsVisible)
+                return;
+
+            RightPanel.IsVisible = ViewportSplitter.IsVisible = wanted;
+            var column = WorkspaceGrid.ColumnDefinitions[4];
+            if (!wanted)
+                _detailsWidth = column.Width;
+            column.Width = wanted ? _detailsWidth : new GridLength(0);
         }
 
         private void HideAgentPicture(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>

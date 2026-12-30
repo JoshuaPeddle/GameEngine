@@ -1,13 +1,55 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
 	<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Two samples may draw the same picture, which the check for default items takes for a mistake. -->
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <!-- The samples of the first screen: scenes of the demo, with the pictures and sounds they use. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\GameEngine.Demo\assets.json" LogicalName="Samples/assets.json" />
+    <EmbeddedResource Include="..\GameEngine.Demo\SceneVoidSiege.cs" LogicalName="Samples/VoidSiege/SceneVoidSiege.cs" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\arena.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/arena.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\boss.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/boss.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\cover.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/cover.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\gunner.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/gunner.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\hostile.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/hostile.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\hunter.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/hunter.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\pilot.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/pilot.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\ring.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/ring.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\scrap.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/scrap.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\shot.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/shot.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\spark.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/spark.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\void-siege\splitter.png" LogicalName="Samples/VoidSiege/assets/images/void-siege/splitter.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\sounds\hit.wav" LogicalName="Samples/VoidSiege/assets/sounds/hit.wav" />
+    <EmbeddedResource Include="..\GameEngine.Demo\SceneAstralRelay.cs" LogicalName="Samples/AstralRelay/SceneAstralRelay.cs" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\astral-relay\arena-final.png" LogicalName="Samples/AstralRelay/assets/images/astral-relay/arena-final.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\astral-relay\core.png" LogicalName="Samples/AstralRelay/assets/images/astral-relay/core.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\astral-relay\hunter.png" LogicalName="Samples/AstralRelay/assets/images/astral-relay/hunter.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\astral-relay\player.png" LogicalName="Samples/AstralRelay/assets/images/astral-relay/player.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\sounds\hit.wav" LogicalName="Samples/AstralRelay/assets/sounds/hit.wav" />
+    <EmbeddedResource Include="..\GameEngine.Demo\SceneTetris.cs" LogicalName="Samples/FallingBlocks/SceneTetris.cs" />
+    <EmbeddedResource Include="..\GameEngine.Demo\TetrisBoard.cs" LogicalName="Samples/FallingBlocks/TetrisBoard.cs" />
+    <EmbeddedResource Include="..\GameEngine.Demo\Tetromino.cs" LogicalName="Samples/FallingBlocks/Tetromino.cs" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\i.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/i.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\o.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/o.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\t.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/t.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\s.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/s.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\z.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/z.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\j.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/j.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\l.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/l.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\tetris\wall.png" LogicalName="Samples/FallingBlocks/assets/images/tetris/wall.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\SceneSnake.cs" LogicalName="Samples/Snake/SceneSnake.cs" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\snakeHead.png" LogicalName="Samples/Snake/assets/images/snakeHead.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\snakeBody.png" LogicalName="Samples/Snake/assets/images/snakeBody.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\snakeFood.png" LogicalName="Samples/Snake/assets/images/snakeFood.png" />
+    <EmbeddedResource Include="..\GameEngine.Demo\assets\images\brickBlock.png" LogicalName="Samples/Snake/assets/images/brickBlock.png" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

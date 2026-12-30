@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using GameEngine.Editor.Controls;
+using GameEngine.Editor.Magic;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.Services;
@@ -213,6 +214,109 @@ public class EditorLookTests
         Show(Sizes[1], withGame: false);
 
         Assert.That(_window.IsVisible, Is.True);
+    }
+
+    [AvaloniaTest]
+    public void TheSelectedEntityIsOutlinedInThePictureAndALevelIsThereAtOnceWhenOneComesBack()
+    {
+        Show(Sizes[0], withGame: true);
+        Editor.SelectedTab = (int)EditorTab.Level;
+        var level = Editor.LevelEditor.Level;
+        level.SelectedLevelEntity = level.LevelEntities[0];
+        Assert.That(() => { Settle(); return Outlined(); }, Is.GreaterThan(20).After(5000, 50));
+
+        level.SelectedLevelEntity = null;
+        Settle();
+        Assert.That(Outlined(), Is.Zero);
+
+        level.SelectedLevelEntity = level.LevelEntities[0];
+        Editor.SelectedTab = (int)EditorTab.Project;
+        Settle();
+        Editor.SelectedTab = (int)EditorTab.Level;
+        Settle();
+        Assert.That(Outlined(), Is.GreaterThan(20), "without waiting for the level to be loaded again");
+    }
+
+    [AvaloniaTest]
+    public void ProblemsAreMarkedWhereTheyAreAndMoveWithTheCode()
+    {
+        Show(Sizes[0], withGame: true);
+        Editor.SelectedTab = (int)EditorTab.Code;
+        Settle();
+        var panel = _window.GetVisualDescendants().OfType<CodePanel>().Single();
+        var code = _window.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().Single();
+        Assert.That(() => { Settle(); return code.Text; }, Does.Contain("score").After(5000, 20));
+        var scene = Path.Combine(_folder, "HopScene.cs");
+
+        Editor.Code.Problems =
+        [
+            new CompileDiagnostic("CS0246", "error", "What is this?", scene, 3, 17),
+            new CompileDiagnostic("CS1002", "error", "; expected", scene, 1, 22),
+            new CompileDiagnostic("CS0103", "error", "Elsewhere", Path.Combine(_folder, "Actors", "Player.cs"), 1, 1)
+        ];
+        var score = code.Text.IndexOf("score", StringComparison.Ordinal);
+        Assert.Multiple(() =>
+        {
+            Assert.That(panel.Problems.Count, Is.EqualTo(2), "only those of the open file");
+            Assert.That(panel.Problems.At(score + 2)?.Message, Is.EqualTo("What is this?"));
+            Assert.That(panel.Problems.At(0), Is.Null);
+        });
+
+        code.Document.Insert(0, "// a new first line\n");
+        Assert.That(panel.Problems.At(score + 22)?.Message, Is.EqualTo("What is this?"));
+        Assert.That(() => { Settle(); return _window.CaptureRenderedFrame(); }, Throws.Nothing);
+
+        Editor.Code.Problems = [];
+        Assert.That(panel.Problems.Count, Is.Zero);
+    }
+
+    // The colours are worked out in the background and can arrive just when a line is laid out.
+    // Once in a dozen openings or so that used to leave lines without any, so it takes many.
+    [AvaloniaTest]
+    public void EveryLineOfAnOpenedFileGetsItsColours()
+    {
+        for (var file = 0; file < 2; file++)
+            Write($"Many{file}.cs", string.Concat(Enumerable.Range(0, 60).Select(line => $"public class Part{line}Of{file} {{ public int Number => {line}; }}\n")));
+        Show(Sizes[0], withGame: true);
+        Editor.SelectedTab = (int)EditorTab.Code;
+        Settle();
+        var view = _window.GetVisualDescendants().OfType<AvaloniaEdit.Rendering.TextView>().Single();
+
+        for (var opening = 0; opening < 60; opening++)
+        {
+            Editor.Code.Show(Path.Combine(_folder, $"Many{opening % 2}.cs"));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < 4000 && (!view.Document.Text.Contains($"Of{opening % 2} ") || Grey() > 0))
+            {
+                Settle();
+                Thread.Sleep(5);
+            }
+
+            Assert.That(Grey(), Is.Zero, $"lines without colours after opening {opening}");
+        }
+
+        int Grey()
+        {
+            view.EnsureVisualLines();
+            return view.VisualLines.Count(line => line.FirstDocumentLine.Length > 0
+                && line.Elements.Select(element => element.TextRunProperties.ForegroundBrush?.ToString()).Distinct().Count() < 2);
+        }
+    }
+
+    // How many points of the picture have the colour that says: this is what you chose.
+    private int Outlined()
+    {
+        var canvas = _window.GetVisualDescendants().OfType<EngineView>().Single();
+        var corner = canvas.TranslatePoint(default, _window)!.Value;
+        using var frame = _window.CaptureRenderedFrame()!;
+        using var stream = new MemoryStream();
+        frame.Save(stream, PngBitmapEncoderOptions.Default);
+        using var picture = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+        var count = 0;
+        for (var y = (int)corner.Y; y < corner.Y + canvas.Bounds.Height; y++)
+        for (var x = (int)corner.X; x < corner.X + canvas.Bounds.Width; x++)
+            count += picture.GetPixel(x, y) == new SkiaSharp.SKColor(0x7F, 0xB2, 0xFF) ? 1 : 0;
+        return count;
     }
 
     private LowerPane Lower => _window.GetVisualDescendants().OfType<LowerPane>().Single();

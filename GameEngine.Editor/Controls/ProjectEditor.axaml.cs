@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using GameEngine.Editor.Services;
 using GameEngine.Editor.Theme;
 using GameEngine.Editor.ViewModels;
 
@@ -104,6 +105,12 @@ public partial class ProjectEditor : UserControl
         else
             (tile.IsHitTestVisible, tile.Focusable) = (false, false);
         return tile;
+    }
+
+    private async void OpenSample(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is ProjectEditorViewModel project && (sender as Control)?.DataContext is SampleGame sample)
+            await project.OpenSampleAsync(sample);
     }
 
     private void OpenRecent(object? sender, RoutedEventArgs e)

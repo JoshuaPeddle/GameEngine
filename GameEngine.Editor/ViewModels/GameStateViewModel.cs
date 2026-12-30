@@ -110,6 +110,10 @@ namespace GameEngine.Editor.ViewModels
 
         public async Task PlayAsync()
         {
+            // The view may just have begun to build the game by itself.
+            while (Scenes.IsBusy)
+                await Task.Delay(50);
+
             if (!Scenes.IsBuilt || Scenes.HasErrors || _editor.Code.NewestChange > Scenes.BuiltAt)
                 await BuildAsync();
 

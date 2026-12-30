@@ -5,6 +5,8 @@
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
              xmlns:uc="clr-namespace:GameEngine.Editor.Controls"
+             xmlns:conv="clr-namespace:GameEngine.Editor.Converters"
+             xmlns:services="clr-namespace:GameEngine.Editor.Services"
              xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
              x:Class="GameEngine.Editor.Controls.ProjectEditor"
              x:DataType="vm:ProjectEditorViewModel">
@@ -18,6 +20,14 @@
       <Setter Property="MinWidth" Value="118"/>
       <Setter Property="Padding" Value="14,10"/>
       <Setter Property="CornerRadius" Value="8"/>
+    </Style>
+    <Style Selector="Button.Sample">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Top"/>
     </Style>
     <Style Selector="Button.Recent">
       <Setter Property="Background" Value="Transparent"/>
@@ -74,11 +84,41 @@
         <Border Classes="Card" Grid.Column="1">
           <StackPanel Spacing="10">
             <TextBlock Classes="Title" Text="Let an AI assistant build it"/>
-            <TextBlock Classes="Quiet" TextWrapping="Wrap" Text="Run this once in a terminal, then tell your assistant what game you want. Open that game here to watch it grow."/>
+            <TextBlock Classes="Quiet" TextWrapping="Wrap" Text="Connect it once, then start a new session and tell it what game you want. Open that game here to watch it grow."/>
             <uc:ConnectLine/>
           </StackPanel>
         </Border>
       </Grid>
+
+      <StackPanel Spacing="10">
+        <TextBlock Classes="Title" Text="Or play one first, and see how it is made"/>
+        <ItemsControl ItemsSource="{Binding Samples}" IsEnabled="{Binding !IsPreparing}" AutomationProperties.Name="Sample games">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Rows="1" ColumnSpacing="12"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="services:SampleGame">
+              <Button Classes="Sample" Click="OpenSample" AutomationProperties.Name="{Binding Title, StringFormat='Open and play {0}'}">
+                <StackPanel>
+                  <Border CornerRadius="7,7,0,0" ClipToBounds="True" Height="112" Background="{DynamicResource GroundBrush}">
+                    <Image Source="{Binding Picture, Converter={x:Static conv:PictureConverter.Instance}}" Stretch="UniformToFill"/>
+                  </Border>
+                  <StackPanel Margin="12,9,12,12" Spacing="4">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                    <TextBlock Classes="Small Quiet" Text="{Binding Line}" TextWrapping="Wrap" Height="32"/>
+                    <StackPanel Classes="Labelled" Margin="0,3,0,0">
+                      <theme:Icon Kind="Play" Width="11" Height="11" Foreground="{DynamicResource RunningBrush}"/>
+                      <TextBlock Text="Open and play"/>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
 
       <StackPanel Spacing="6">
         <DockPanel>

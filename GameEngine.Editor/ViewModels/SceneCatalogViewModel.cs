@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
 using GameEngine.Editor.Magic;
+using GameEngine.Editor.Services;
 using ReactiveUI;
 using ReactiveUI.Binding;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -116,6 +117,7 @@ namespace GameEngine.Editor.ViewModels
         public ReactiveCommand<Unit, Unit> EditSceneCommand { get; }
 
         public event Action<string>? EditRequested;
+        public event Action<IReadOnlyList<CompileDiagnostic>>? DiagnosticsFound;
         public event Action<Type>? SceneSelected;
         public event Action? ScenesReloading;
 
@@ -126,6 +128,7 @@ namespace GameEngine.Editor.ViewModels
                 _diagnostics.Add(diagnostic);
 
             HasDiagnostics = _diagnostics.Count > 0;
+            DiagnosticsFound?.Invoke(diagnostics);
             this.RaisePropertyChanged(nameof(HasErrors));
         }
 
@@ -169,6 +172,13 @@ namespace GameEngine.Editor.ViewModels
                 LoadProblem = null;
                 _loadedProject = projectPath;
                 _status.Message = "Building the game's scenes...";
+                if (PackageRestore.IsNeeded(projectPath))
+                {
+                    _status.Message = "Fetching the packages this game needs. This happens once.";
+                    await PackageRestore.RunAsync(projectPath);
+                    _status.Message = "Building the game's scenes...";
+                }
+
                 if (_sceneService == null || forceReload)
                 {
                     if (_sceneService != null)

@@ -32,6 +32,8 @@ namespace GameEngine.Editor.ViewModels
 
         public bool IsByPerson => Done.Operation is SavedHere or UndoneHere;
 
+        public string Who => IsByPerson ? "Your latest step" : "Latest step";
+
         /// <summary>One small word to scan the list by, as on the cards of the logic graph.</summary>
         public string Kind => Done.Operation switch
         {

@@ -80,18 +80,21 @@ namespace GameEngine.Editor.ViewModels
 
         private ActivityItem? _latestItem;
 
-        /// <summary>The newest step an assistant took. What a person saved here is in the list but not this.</summary>
+        /// <summary>The newest step, whoever took it.</summary>
         public ActivityItem? LatestItem
         {
             get => _latestItem;
-            private set
-            {
-                this.RaiseAndSetIfChanged(ref _latestItem, value);
-                this.RaisePropertyChanged(nameof(HasAssistant));
-            }
+            private set => this.RaiseAndSetIfChanged(ref _latestItem, value);
         }
 
-        public bool HasAssistant => LatestItem != null;
+        private bool _hasAssistant;
+
+        /// <summary>An assistant has worked on this game, now or at some time before.</summary>
+        public bool HasAssistant
+        {
+            get => _hasAssistant;
+            private set => this.RaiseAndSetIfChanged(ref _hasAssistant, value);
+        }
 
         private string _latestAgo = string.Empty;
         public string LatestAgo
@@ -211,6 +214,7 @@ namespace GameEngine.Editor.ViewModels
             Activity.Clear();
             HideAgentPicture();
             LatestItem = null;
+            HasAssistant = false;
             UndoProblem = null;
             _lastEvent = default;
             _files = new ConfinedFolder(GameProject.RootOf(projectFile));
@@ -320,9 +324,10 @@ namespace GameEngine.Editor.ViewModels
             _lastEvent = done.At;
             Latest = done.Summary;
             var item = new ActivityItem(done, isNew);
+            LatestItem = item;
             if (!item.IsByPerson)
             {
-                LatestItem = item;
+                HasAssistant = true;
                 if (isNew)
                     StepTaken?.Invoke();
             }
@@ -340,10 +345,16 @@ namespace GameEngine.Editor.ViewModels
                 return;
             }
 
-            if (done.Files.LastOrDefault() is not { } file || _files == null || _game == null)
+            if (_files == null || _game == null)
                 return;
 
-            var full = Path.Combine(_files.Root, file.Replace('/', Path.DirectorySeparatorChar));
+            // A picture is more to look at than the list it was entered in.
+            var changed = done.Files.Select(name => (Name: name, Full: Path.Combine(_files.Root, name.Replace('/', Path.DirectorySeparatorChar)))).ToList();
+            var picture = changed.LastOrDefault(one => one.Full.StartsWith(_game.AssetsFolder + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            var (file, full) = picture.Name != null ? picture : changed.LastOrDefault();
+            if (file == null)
+                return;
+
             if (full.StartsWith(_game.LevelsFolder, StringComparison.Ordinal))
             {
                 // The editor knows its files by the path it was given, which may lead here through a link.
@@ -373,6 +384,7 @@ namespace GameEngine.Editor.ViewModels
             }
             else if (full.StartsWith(_game.AssetsFolder, StringComparison.Ordinal))
             {
+                _editor.TextureEditor.ShowPicture(full);
                 _editor.SelectedTab = (int)EditorTab.Textures;
             }
         }

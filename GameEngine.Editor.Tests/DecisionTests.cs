@@ -244,7 +244,7 @@ public class DecisionTests
             Assert.That(File.ReadAllText(LevelFile("Hop", "level1")), Is.EqualTo(before));
             Assert.That(Tags, Does.Not.Contain("coin"), "the open level shows it at once");
             Assert.That(_editor.Live.NextUndo, Is.Null);
-            Assert.That(_editor.Live.LatestItem!.Kind, Is.EqualTo("LEVEL"), "what the person does is not told as the assistant's step");
+            Assert.That(_editor.Live.LatestItem!.Who, Is.EqualTo("Your latest step"), "what the person does is not told as the assistant's step");
         });
 
         var history = await Call(operations, "history", new { });
@@ -280,5 +280,41 @@ public class DecisionTests
         ObservableExtensions.Subscribe(_editor.Live.ShowCommand.Execute(_editor.Live.LatestItem!));
 
         Assert.That((_editor.SelectedTab, _editor.Code.SelectedFile?.Name), Is.EqualTo(((int)EditorTab.Code, "src/Hop/HopScene.cs")));
+    }
+
+    [AvaloniaTest]
+    public async Task FollowingShowsAPictureAsSoonAsItIsMadeAndAgainWhenItIsReplaced()
+    {
+        await using var agent = new EditorSession(new EditorSessionOptions { ProjectsFolder = Path.Combine(_folder, "games"), StateFolder = State });
+        var operations = await ConnectAsync(agent);
+        _editor.Live.Follow = true;
+
+        await Draw(replace: false);
+        var first = await Shown(null);
+        await Draw(replace: true);
+        var second = await Shown(first);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_editor.SelectedTab, Is.EqualTo((int)EditorTab.Textures));
+            Assert.That((first.Path, second.Path), Is.EqualTo((second.Path, first.Path)));
+        });
+
+        Task Draw(bool replace) => Call(operations, "asset_add", new
+        {
+            name = "Lamp", replace, shapes = new { width = 8, height = 8, frames = new[] { new[] { new { kind = "circle", cx = 4, cy = 4, r = replace ? 2 : 4, fill = "#ffcc00" } } } }
+        });
+
+        async Task<Models.Texture> Shown(Models.Texture? before)
+        {
+            for (var patience = 0; patience < 200 && (_editor.TextureEditor.SelectedTexture is null || _editor.TextureEditor.SelectedTexture == before); patience++)
+            {
+                _editor.Live.Tick();
+                await Task.Delay(20);
+            }
+
+            Assert.That(_editor.TextureEditor.SelectedTexture, Is.Not.Null.And.Not.SameAs(before));
+            return _editor.TextureEditor.SelectedTexture!;
+        }
     }
 }
