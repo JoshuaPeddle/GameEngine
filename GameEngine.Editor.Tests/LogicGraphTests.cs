@@ -694,6 +694,31 @@ public class LogicGraphTests
         Wait(() => Graph.Scene!.Name == "MenuScene");
     }
 
+    // Its Stop button goes with it.
+    [TestCase("hiding the graph"), TestCase("a small window"), TestCase("another project")]
+    [AvaloniaTest]
+    public void AGameThatCannotBeSeenAnyMoreEnds(string because)
+    {
+        Open();
+        Edit("HopScene.cs");
+        var id = StartPlaying();
+        var folder = Graph.Preview.Game!.Folder;
+
+        if (because == "hiding the graph")
+            _panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph")).IsChecked = false;
+        else if (because == "a small window")
+            _window.Width = 760;
+        else
+        {
+            File.WriteAllText(PathOf("Other.csproj"), "<Project />");
+            Editor.ProjectEditor.ProjectFolderPath = PathOf("Other.csproj");
+        }
+
+        Wait(() => IsGone(id) && !Directory.Exists(folder));
+        Assert.That(Graph.IsPlaying, Is.False);
+        Assert.That(Graph.Status, Does.Not.Contain("Playing"));
+    }
+
     [TestCase(false), TestCase(true)]
     [AvaloniaTest]
     public void LeavingTheTabOrTheEditorEndsTheGame(bool closes)
@@ -711,6 +736,7 @@ public class LogicGraphTests
             Dispatcher.UIThread.RunJobs();
 
         Assert.That((IsGone(id), Directory.Exists(folder)), Is.EqualTo((true, false)));
+        Assert.That(Graph.Status, Does.Not.Contain("Playing"));
     }
 
     [AvaloniaTest]
@@ -720,6 +746,7 @@ public class LogicGraphTests
         File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "while (lives >= 0) { }"));
         Edit("HopScene.cs");
         var id = StartPlaying();
+        var folder = Graph.Preview.Game!.Folder;
 
         Wait(() =>
         {
@@ -728,7 +755,10 @@ public class LogicGraphTests
             Assert.That(Stopwatch.GetElapsedTime(began).TotalSeconds, Is.LessThan(1), "the window has to answer meanwhile");
             return Graph.Status.Contains("never ends", StringComparison.Ordinal);
         });
-        Wait(() => IsGone(id));
+        // Nothing is left to stop: the button plays again, and the folder is gone by itself.
+        Assert.That(PlayButton.Content, Is.EqualTo("Play and trace"));
+        Wait(() => IsGone(id) && !Directory.Exists(folder));
+        Assert.That(Graph.Status, Does.Contain("never ends"));
     }
 
     [AvaloniaTest]
