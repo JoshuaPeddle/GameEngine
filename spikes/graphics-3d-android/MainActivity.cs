@@ -70,8 +70,9 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     public void SurfaceChanged(ISurfaceHolder holder, Android.Graphics.Format format, int width, int height)
     {
+        if (_loop!.Showing) { _loop.Resize(width, height); return; }
         nint window = ANativeWindow_fromSurface(JNIEnv.Handle, holder.Surface!.Handle);
-        _loop!.Begin(window, width, height, () => ANativeWindow_release(window));
+        _loop.Begin(window, width, height, () => ANativeWindow_release(window));
     }
 
     public void SurfaceDestroyed(ISurfaceHolder holder) => _loop!.End();
@@ -98,7 +99,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             if (intent?.GetStringExtra("do") is not { } wanted) return;
             if (wanted == "rotate")
             {
-                _loop!.Expect();
                 owner.RequestedOrientation = owner.RequestedOrientation == ScreenOrientation.Landscape ? ScreenOrientation.Portrait : ScreenOrientation.Landscape;
             }
             else _loop!.Do(wanted);

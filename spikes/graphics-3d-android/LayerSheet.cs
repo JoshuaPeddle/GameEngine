@@ -52,12 +52,15 @@ public sealed unsafe class LayerSheet : IDisposable
 
     private readonly Renderer _renderer;
     private readonly List<Slot> _slots = [];
-    private readonly Action _work;
+    private readonly System.Threading.Thread _painter;
+    private readonly SemaphoreSlim _wanted = new(0), _done = new(0);
+    private Exception? _problem;
+    private bool _closing;
     private Slot _slot;
     private int _next;
     private Action<SKCanvas>? _paint;
-    private Task? _task;
 
+    public int Thread { get; private set; }
     public int Width { get; }
     public int Height { get; }
     public double PaintMilliseconds { get; private set; }
@@ -67,7 +70,7 @@ public sealed unsafe class LayerSheet : IDisposable
     public LayerSheet(Gpu gpu, Renderer renderer, int width, int height)
     {
         if (!gpu.CanShareBuffers) throw new NotSupportedException("This phone's driver cannot share pictures with the processor.");
-        (_renderer, Width, Height, _work) = (renderer, width, height, Work);
+        (_renderer, Width, Height) = (renderer, width, height);
         for (int i = 0; i < Count; i++)
         {
             var wanted = new Description { Width = (uint)width, Height = (uint)height, Layers = 1, Format = 1, Usage = ReadOften | WriteOften | Sampled };
@@ -82,6 +85,23 @@ public sealed unsafe class LayerSheet : IDisposable
         }
         gpu.ThrowOnError();
         _slot = _slots[0];
+        _painter = new System.Threading.Thread(Run) { Name = "2D", IsBackground = true };
+        _painter.Start();
+        _done.Wait();
+    }
+
+    private void Run()
+    {
+        Thread = Android.OS.Process.MyTid();
+        _done.Release();
+        while (true)
+        {
+            _wanted.Wait();
+            if (_closing) return;
+            try { Work(); }
+            catch (Exception problem) { _problem = problem; }
+            _done.Release();
+        }
     }
 
     public void Start(Action<SKCanvas> paint)
@@ -89,7 +109,7 @@ public sealed unsafe class LayerSheet : IDisposable
         _slot = _slots[_next];
         _next = (_next + 1) % Count;
         _paint = paint;
-        _task = Task.Run(_work);
+        _wanted.Release();
     }
 
     private void Work()
@@ -108,7 +128,11 @@ public sealed unsafe class LayerSheet : IDisposable
         LockMilliseconds = locking + Stopwatch.GetElapsedTime(at).TotalMilliseconds;
     }
 
-    public void Wait() => _task!.GetAwaiter().GetResult();
+    public void Wait()
+    {
+        _done.Wait();
+        if (_problem is not null) throw new InvalidOperationException("Painting 2D failed.", _problem);
+    }
 
     public void Lend()
     {
@@ -136,6 +160,9 @@ public sealed unsafe class LayerSheet : IDisposable
 
     public void Dispose()
     {
+        _closing = true;
+        _wanted.Release();
+        _painter.Join();
         foreach (var slot in _slots)
         {
             _renderer.DropFront(slot.Front);

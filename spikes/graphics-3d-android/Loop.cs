@@ -13,7 +13,7 @@ using Texture = WebGpuSharp.Texture;
 
 namespace Proof3D;
 
-public sealed record Settings(float Scale = 1, float LayerScale = 1, uint Samples = 4, int Shadow = 1024);
+public sealed record Settings(float Scale = 1, float LayerScale = 1, uint Samples = 4, int Shadow = 1024, bool Early = true, bool Hint = true);
 
 // One thread, one loop: wait for the screen, tick the engine, paint 2D and record 3D from that same tick, show both at once.
 public sealed class Loop
@@ -24,6 +24,7 @@ public sealed class Loop
     private readonly Dictionary<string, List<double>> _steps = [];
     private readonly List<double> _intervals = [];
     private Gpu? _gpu;
+    private Extent? _extent;
     private Renderer? _renderer;
     private TextureFormat _format;
     private LayerSheet? _sheet;
@@ -32,9 +33,13 @@ public sealed class Loop
     private (int Width, int Height) _size;
     private volatile bool _running, _lost;
     private volatile string? _wanted;
+    private volatile Extent? _resized;
     private Settings _settings = new();
     private Thread? _thread;
-    private long _asked;
+    private long _asked, _at;
+    private bool _ready;
+    private double _interval;
+    private Hint? _hint;
 
     public Loop(IAssetSource assets, Action<string> log)
     {
@@ -58,14 +63,26 @@ public sealed class Loop
     {
         End();
         _running = true;
+        _resized = new Extent(width, height);
         _thread = new Thread(() =>
         {
-            try { while (_running && Run(window, width, height)) { } }
+            try { while (_running && Run(window)) { } }
             catch (Exception problem) { _log("FAULT " + problem); }
             finally { release(); }
         }) { Name = "frames" };
         _thread.Start();
     }
+
+    // A turned screen keeps its window, and a window can hold only one GPU surface, so only the size changes.
+    public bool Showing => _thread is { IsAlive: true };
+
+    public void Resize(int width, int height)
+    {
+        _resized = new Extent(width, height);
+        Expect();
+    }
+
+    private sealed record Extent(int Width, int Height);
 
     public void End()
     {
@@ -85,7 +102,7 @@ public sealed class Loop
     [DllImport("webgpu_dawn")] private static extern void wgpuDeviceDestroy(nuint device);
 
     // Returns true to go again with a new device.
-    private unsafe bool Run(nint window, int width, int height)
+    private bool Run(nint window)
     {
         long began = Stopwatch.GetTimestamp();
         Surface? surface = null;
@@ -99,7 +116,16 @@ public sealed class Loop
         }
         else surface = MakeSurface(_gpu.Instance, window);
         var gpu = _gpu;
-        surface.Configure(new SurfaceConfiguration { Device = gpu.Device, Format = _format, Usage = TextureUsage.RenderAttachment, Width = (uint)width, Height = (uint)height, PresentMode = PresentMode.Fifo });
+        int width = 0, height = 0;
+        void Fit(Extent size)
+        {
+            if (_ready) Discard();
+            (width, height) = (size.Width, size.Height);
+            surface.Configure(new SurfaceConfiguration { Device = gpu.Device, Format = _format, Usage = TextureUsage.RenderAttachment, Width = (uint)width, Height = (uint)height, PresentMode = PresentMode.Fifo });
+            _log($"SIZE {width}x{height}");
+        }
+        Fit(_resized ?? _extent!);
+        (_extent, _resized) = (new Extent(width, height), null);
         _renderer ??= new Renderer(gpu, _settings.Samples, _settings.Shadow, _format);
         _size = default;
         _log($"READY {gpu.AdapterName}, {_format}, {width}x{height}, {(fresh ? "new" : "kept")} device in {Stopwatch.GetElapsedTime(began).TotalMilliseconds:0} ms, tick {_scene.Ticks}, objects {WebGpuSafeHandle.GetTotalActiveHandles()}");
@@ -109,6 +135,9 @@ public sealed class Loop
             while (_running)
             {
                 if (_wanted is { } wanted) { _wanted = null; Obey(wanted); }
+                if (_resized is { } resized) { (_extent, _resized) = (resized, null); Fit(resized); }
+                _at = Stopwatch.GetTimestamp();
+                if (_settings.Early && !_ready) Prepare(width, height);
                 var current = surface.GetCurrentTexture();
                 if (_lost) { _log("LOST"); break; }
                 if (current.Texture is null || current.Status is SurfaceGetCurrentTextureStatus.Outdated or SurfaceGetCurrentTextureStatus.Lost)
@@ -131,8 +160,11 @@ public sealed class Loop
                 Report();
             }
         }
+        // A device can be lost inside any call, and the news of it may come a moment after the call has failed.
+        catch (InvalidOperationException) when (SpinWait.SpinUntil(() => _lost, 200)) { _log("LOST in a frame"); }
         finally
         {
+            if (_ready) Discard();
             if (!_lost) gpu.Queue.OnSubmittedWorkSync();
             surface.Unconfigure();
             Lifetime.Free(surface);
@@ -143,26 +175,40 @@ public sealed class Loop
                 _sheet?.Dispose();
                 _sheet = null;
                 _renderer!.Dispose();
-                wgpuDeviceDestroy((nuint)WebGPUMarshal.GetHandle(gpu.Device));
+                Destroy(gpu.Device);
                 (_renderer, _gpu) = (null, null);
-                Expect();
+                if (_asked == 0) Expect();
             }
         }
         return _lost;
     }
 
-    private void Frame(Texture screen, int width, int height, double interval)
-    {
-        var renderer = _renderer!;
-        long at = Stopwatch.GetTimestamp(), start = at;
-        void Step(string name)
-        {
-            long now = Stopwatch.GetTimestamp();
-            if (!_steps.TryGetValue(name, out var list)) _steps[name] = list = [];
-            list.Add((now - at) * 1000.0 / Stopwatch.Frequency);
-            at = now;
-        }
+    private static void Destroy(Device device) => wgpuDeviceDestroy((nuint)WebGPUMarshal.GetHandle(device));
 
+    // Drops a frame that was prepared and will not be shown.
+    private void Discard()
+    {
+        _sheet!.Wait();
+        _engine.ReleaseRenderSnapshot();
+        _ready = false;
+    }
+
+    private void Step(string name)
+    {
+        long now = Stopwatch.GetTimestamp();
+        Note(name, (now - _at) * 1000.0 / Stopwatch.Frequency);
+        _at = now;
+    }
+
+    private void Note(string name, double value)
+    {
+        if (!_steps.TryGetValue(name, out var list)) _steps[name] = list = [];
+        list.Add(value);
+    }
+
+    // Moves the game on and starts painting its 2D layer. Both layers of the coming frame belong to this tick.
+    private void Prepare(int width, int height)
+    {
         int w = (int)(width * _settings.LayerScale), h = (int)(height * _settings.LayerScale);
         if ((width, height) != _size || _sheet is null || _sheet.Width != w)
         {
@@ -171,40 +217,43 @@ public sealed class Loop
             _engine.SizeChanged(width, height);
             _gpu!.Queue.OnSubmittedWorkSync();
             _sheet?.Dispose();
-            _sheet = new LayerSheet(_gpu, renderer, w, h);
+            _sheet = new LayerSheet(_gpu, _renderer!, w, h);
+            _hint?.Dispose();
+            _hint = new Hint(16_000_000, Android.OS.Process.MyTid(), _sheet.Thread);
         }
-        int ticks = Math.Clamp((int)Math.Round(interval * 60), 1, 4);
+        int ticks = Math.Clamp((int)Math.Round(_interval * 60), 1, 4);
         for (int i = 0; i < ticks; i++) _engine.Tick(1 / 60.0);
-        Step("tick");
-
-        // The snapshot does not change, so 2D is painted beside the recording of 3D and still belongs to this tick.
         _snapshot = _engine.GetRenderSnapshot();
         _sheet.Start(_paint);
-        Step("start 2D");
+        _ready = true;
+        Step("tick");
+    }
 
-        renderer.Layer = _sheet.Front;
+    private void Frame(Texture screen, int width, int height, double interval)
+    {
+        _interval = interval;
+        Step("wait for screen");
+        long start = _at;
+        if (!_ready) Prepare(width, height);
+        _ready = false;
+        _renderer!.Layer = _sheet!.Front;
         var view = screen.CreateView();
         var encoder = _gpu!.Device.CreateCommandEncoder();
-        renderer.Draw(encoder, _scene.World, _scene.World.Camera, view, width, height, _settings.Scale);
+        _renderer.Draw(encoder, _scene.World, _scene.World.Camera, view, width, height, _settings.Scale);
         Step("record 3D");
         _sheet.Wait();
         _engine.ReleaseRenderSnapshot();
         Step("wait for 2D");
         _sheet.Lend();
-        Step("lend 2D");
         _gpu.Submit(encoder);
         _sheet.TakeBack();
         Lifetime.Free(view);
-        Step("submit");
-        void Note(string name, double value)
-        {
-            if (!_steps.TryGetValue(name, out var list)) _steps[name] = list = [];
-            list.Add(value);
-        }
-        Note("(beside: paint", _sheet.PaintMilliseconds);
+        Step("lend 2D and submit");
+        Note("(beside: paint 2D", _sheet.PaintMilliseconds);
         Note("lock and unlock)", _sheet.LockMilliseconds);
-        if (!_steps.TryGetValue("all", out var all)) _steps["all"] = all = [];
-        all.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        double all = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        Note("all after the screen", all);
+        if (_settings.Hint) _hint!.Report((long)((all + _sheet.PaintMilliseconds) * 1e6));
         if (_engine.Fault is { } fault) throw new InvalidOperationException(fault.ToString());
         lock (_gpu.Errors) if (!_lost && _gpu.Errors.Count > 0) throw new InvalidOperationException(_gpu.Errors[0]);
     }
@@ -230,6 +279,8 @@ public sealed class Loop
         switch (words[0])
         {
             case "loss": Expect(); wgpuDeviceForceLoss((nuint)WebGPUMarshal.GetHandle(_gpu!.Device), 1, default); break;
+            case "early": _settings = _settings with { Early = Value() > 0 }; break;
+            case "hint": _settings = _settings with { Hint = Value() > 0 }; break;
             case "scale": _settings = _settings with { Scale = Value() }; break;
             case "layer": _settings = _settings with { LayerScale = Value() }; break;
             case "marks": foreach (var (in3D, in2D) in _scene.MarkPlaces()) _log($"MARK 3D {in3D.X:0.0000} {in3D.Y:0.0000} 2D {in2D.X:0.0000} {in2D.Y:0.0000} aspect {_scene.Aspect:0.0000}"); break;

@@ -8,6 +8,7 @@ using static GameEngine.Core.Pointer;
 namespace Proof3D;
 
 // Both layers show the number of the tick that made them, as eight squares each: white is 1, black is 0.
+// The 2D layer does so at its top and at its bottom, so that a torn one would show too.
 public sealed class ProofScene : Scene3D
 {
     public const int Bits = 8;
@@ -15,6 +16,7 @@ public sealed class ProofScene : Scene3D
     private static readonly SKRect Button = new(1040, 300, 1240, 390);
     private readonly List<CTransform> _sprites = [];
     private readonly CAnimation[] _marks2D = new CAnimation[Bits];
+    private readonly CAnimation[] _marksTop = new CAnimation[Bits];
     private readonly Thing[] _marks3D = new Thing[Bits];
     private Animation _white = null!, _black = null!;
     private CText _text = null!, _status = null!;
@@ -51,10 +53,10 @@ public sealed class ProofScene : Scene3D
         var random = new Random(5);
         float Any(float span) => (random.NextSingle() - 0.5f) * span;
         var kinds = Enumerable.Range(0, 24).Select(i => i % 4 == 0 ? Load("house") : Load("tree")).ToArray();
-        for (int i = 0; i < 2000; i++)
+        for (int i = 0; i < 2100; i++)
         {
             float x = Any(320), z = Any(320);
-            if (x * x + z * z < 200) continue;
+            if (x * x + z * z < 200 || MathF.Abs(MathF.Sqrt(x * x + z * z) - 15) < 7) continue;
             var thing = world.Place($"thing {i}", kinds[i % (i % 7 == 0 ? 24 : 23)], new Vector3(x, world.GroundAt(x, z) - 0.3f, z), Any(360));
             thing.Scale = 0.7f + random.NextSingle() * 0.6f;
         }
@@ -88,7 +90,11 @@ public sealed class ProofScene : Scene3D
             Entities.CreateEntity("sprite").With(place).With(new CAnimation(Square(44, SKColor.FromHsv(i * 18, 70, 95, 200))));
         }
         Entities.CreateEntity("ring").With(_ring = new CTransform(new Vec2(0, 0))).With(new CAnimation(Square(120, SKColors.Yellow, round: true)));
-        for (int i = 0; i < Bits; i++) Entities.CreateEntity("mark").With(new CTransform(new Vec2(470 + i * 48, 640))).With(_marks2D[i] = new CAnimation(_black));
+        for (int i = 0; i < Bits; i++)
+        {
+            Entities.CreateEntity("mark").With(new CTransform(new Vec2(470 + i * 48, 640))).With(_marks2D[i] = new CAnimation(_black));
+            Entities.CreateEntity("mark").With(new CTransform(new Vec2(470 + i * 48, 18))).With(_marksTop[i] = new CAnimation(_black));
+        }
         _text = Text(640, 60, 40, "");
         _status = Text(640, 110, 22, "");
         Entities.CreateEntity("button").With(new CTransform(new Vec2(Button.MidX, Button.MidY))).With(new CAnimation(Plate()));
@@ -117,8 +123,10 @@ public sealed class ProofScene : Scene3D
         {
             _dragged = e.Position;
             var place = ToPicture(e.Position);
-            var hit = World.Pick(World.Camera.At, World.Camera.Through(place, Aspect));
-            if (hit is null) LastTap = "nothing";
+            var along = World.Camera.Through(place, Aspect);
+            var hit = World.Pick(World.Camera.At, along);
+            if (hit is null && along.Y < 0) { Taps3D++; LastTap = "ground"; }
+            else if (hit is null) LastTap = "sky";
             else { Taps3D++; LastTap = hit.Name; if (hit.Name.StartsWith("crate", StringComparison.Ordinal)) hit.Tint = hit.Tint == Vector3.One ? new Vector3(0.4f, 1.6f, 0.5f) : Vector3.One; }
         }
         Tapped?.Invoke($"{LastTap} at {e.Position.X:0},{e.Position.Y:0}; 2D {Taps2D}, 3D {Taps3D}");
@@ -154,7 +162,7 @@ public sealed class ProofScene : Scene3D
             bool on = (Ticks >> i & 1) == 1;
             _marks3D[i].At = at + ahead * 1.2f + right * ((i - 3.5f) * 0.065f) - up * 0.36f;
             (_marks3D[i].Heading, _marks3D[i].Pitch, _marks3D[i].Tint) = (heading, pitch, on ? Vector3.One : Vector3.Zero);
-            _marks2D[i].Animation = on ? _white : _black;
+            _marks2D[i].Animation = _marksTop[i].Animation = on ? _white : _black;
         }
         for (int i = 0; i < _sprites.Count; i++) _sprites[i].Position = new Vec2(640 + 560 * Math.Sin(_time * 0.9 + i * 0.314), 190 + 60 * Math.Sin(_time * 2.1 + i * 0.6));
         if (world.Camera.Project(_ball.At, Aspect) is { } seen) _ring.Position = ToLayer(seen);
