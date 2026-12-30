@@ -14,10 +14,15 @@ Mobile lifecycle, touch, Back, keep-awake and haptics are in
 | `GameEngine.Runner.Winforms` | WinForms host |
 | `GameEngine.Editor` | Scene and level editor (Avalonia) |
 | `GameEngine.Editor.Desktop` | Editor entry point |
+| `GameEngine.Editor.Operations` | Everything the editor can do, without a UI |
+| `GameEngine.Editor.Mcp` | MCP server that lets an AI agent make and play games ([design](15-editor-mcp.md)) |
+| `GameEngine.Editor.Cli` | The same operations as commands |
+| `GameEngine.Editor.PlayWorker` | Runs a scene for the editor operations in its own process |
 | `GameEngine.Editor.ImageGen` | ComfyUI client for generating sprite art |
 | `GameEngine.Core.Tests` | Unit and integration tests for the engine |
 | `GameEngine.Demo.Tests` | Headless smoke tests that drive every demo scene |
 | `GameEngine.Editor.Tests` | Headless view-model tests for the editor |
+| `GameEngine.Editor.Mcp.Tests` | Tests that make a game through the real MCP server |
 | `templates` | The `dotnet new gameengine-game` template pack |
 
 ## Running

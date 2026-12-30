@@ -1337,32 +1337,8 @@
             "description": "Android only: make an .aab for Google Play instead of an .apk."
           },
           "androidSigning": {
-            "type": "object",
-            "properties": {
-              "keystoreVariable": {
-                "type": "string",
-                "description": "Name of the environment variable that holds the path of the keystore file. The user declares these names with --signing-variable when starting the server."
-              },
-              "keystorePasswordVariable": {
-                "type": "string",
-                "description": "Name of the environment variable that holds the keystore password."
-              },
-              "keyAlias": {
-                "type": "string",
-                "description": "Alias of the key in the keystore. An alias is not a secret."
-              },
-              "keyPasswordVariable": {
-                "type": "string",
-                "description": "Name of the environment variable that holds the key password. Defaults to the keystore password."
-              }
-            },
-            "required": [
-              "keystoreVariable",
-              "keystorePasswordVariable",
-              "keyAlias"
-            ],
-            "additionalProperties": false,
-            "description": "Android only: sign with your own key, after the build, which never sees it. Without it, a debug key that stores refuse is used."
+            "type": "string",
+            "description": "Android only: name of the user's signing file, without its extension, to sign with their own key. The user sets it up with --signing-file when starting the server. Without it, a debug key that stores refuse is used."
           },
           "iosSigning": {
             "type": "object",

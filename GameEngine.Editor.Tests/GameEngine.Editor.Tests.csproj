@@ -8,6 +8,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Avalonia.Headless.NUnit" />
     <PackageReference Include="coverlet.collector">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -29,9 +30,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Editor\GameEngine.Editor.csproj" />
+    <!-- SceneProjectCompilerTests opens this project, so it has to be restored; nothing links to it. -->
+    <ProjectReference Include="..\GameEngine.Demo\GameEngine.Demo.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="NUnit.Framework" />
+    <AssemblyMetadata Include="RepositoryRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))" />
     <Content Include="../GameEngine.Runner.Winforms/MainView.cs" Link="RunnerSources/MainView.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

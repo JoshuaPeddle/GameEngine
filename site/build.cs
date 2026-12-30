@@ -746,9 +746,19 @@ static partial class InstallCommands
         """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Pattern();
 
+    private static string Line(Match match)
+    {
+        var text = match.Result("$_");
+        var end = text.IndexOf('\n', match.Index);
+        return end < 0 ? text[match.Index..] : text[match.Index..end];
+    }
+
     public static IEnumerable<string> Ids(string text) =>
         Pattern().Matches(Regex.Replace(text, @"\\\r?\n\s*", " "))
             .Where(match => match.Value.Split('\n').Length == 1)
+            // From a folder on this machine and nowhere else. An address would be a feed anyone may fill,
+            // and --add-source would still ask nuget.org.
+            .Where(match => !Regex.IsMatch(Line(match), @"\s--source[\s=](?!\s*[""']?https?:)\S"))
             .Select(match => match.Groups["id"].Value)
             .Where(id => !id.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase))
             .Distinct();

@@ -412,11 +412,7 @@ Arguments:
 - `platform` (one of `desktop`, `browser`, `android`, `ios`, required)
 - `runtime` (string): Desktop only: osx-arm64, osx-x64, win-x64, win-arm64, linux-x64 or linux-arm64. Defaults to this machine's.
 - `appBundle` (boolean): Android only: make an .aab for Google Play instead of an .apk.
-- `androidSigning` (object): Android only: sign with your own key, after the build, which never sees it. Without it, a debug key that stores refuse is used.
-  - `keystoreVariable` (string, required): Name of the environment variable that holds the path of the keystore file. The user declares these names with --signing-variable when starting the server.
-  - `keystorePasswordVariable` (string, required): Name of the environment variable that holds the keystore password.
-  - `keyAlias` (string, required): Alias of the key in the keystore. An alias is not a secret.
-  - `keyPasswordVariable` (string): Name of the environment variable that holds the key password. Defaults to the keystore password.
+- `androidSigning` (string): Android only: name of the user's signing file, without its extension, to sign with their own key. The user sets it up with --signing-file when starting the server. Without it, a debug key that stores refuse is used.
 - `iosSigning` (object): iOS only: make a signed .ipa for devices.
   - `certificate` (string, required): Name of the signing certificate in the login keychain, like 'Apple Distribution: Studio (TEAMID)'.
   - `profile` (string, required): Name of the installed provisioning profile.

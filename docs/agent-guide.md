@@ -26,12 +26,8 @@ The tool is **not on nuget.org yet**, so there is no install command to give you
 ```bash
 git clone https://github.com/JoshuaPeddle/GameEngine.git
 cd GameEngine
-git fetch origin pull/113/head
-git checkout FETCH_HEAD
 dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
 ```
-
-The two `git` lines in the middle fetch [pull request 113](https://github.com/JoshuaPeddle/GameEngine/pull/113), because the agent tools are still under review and not in the main branch.
 
 A note about verifying workloads at the end is harmless. The last line of output names the folder. Check it:
 
