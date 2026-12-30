@@ -35,6 +35,50 @@
         </Style>
       </ControlTheme>
 
+      <!-- A folder is an arrow and a name, a file a drawing and a name, both starting at the same
+           place, so that a deep tree still leaves room for long names. -->
+      <ControlTheme x:Key="TreeArrow" TargetType="ToggleButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="Transparent" Width="20" Height="28">
+              <theme:Icon x:Name="Arrow" Kind="Next" Width="12" Height="12" Foreground="{DynamicResource QuietBrush}" HorizontalAlignment="Left"/>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:checked /template/ theme|Icon#Arrow">
+          <Setter Property="Kind" Value="Down"/>
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="{x:Type TreeViewItem}" TargetType="TreeViewItem">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <StackPanel>
+              <Border x:Name="PART_LayoutRoot" Background="{TemplateBinding Background}" CornerRadius="5" MinHeight="{DynamicResource TargetSize}" Padding="6,0" Focusable="True">
+                <DockPanel>
+                  <ToggleButton x:Name="PART_ExpandCollapseChevron" DockPanel.Dock="Left" Theme="{StaticResource TreeArrow}"
+                                IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"/>
+                  <ContentPresenter x:Name="PART_HeaderPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                    VerticalAlignment="Center" Focusable="False"/>
+                </DockPanel>
+              </Border>
+              <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" IsVisible="{TemplateBinding IsExpanded}" Margin="12,0,0,0"/>
+            </StackPanel>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:empty /template/ ToggleButton#PART_ExpandCollapseChevron">
+          <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="^ /template/ Border#PART_LayoutRoot:pointerover">
+          <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+          <Setter Property="Background" Value="{DynamicResource ChosenBrush}"/>
+        </Style>
+      </ControlTheme>
+
       <ControlTheme x:Key="{x:Type theme:EmptyState}" TargetType="theme:EmptyState">
         <Setter Property="HorizontalAlignment" Value="Center"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
@@ -111,7 +155,7 @@
     <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
     <Setter Property="CornerRadius" Value="5"/>
   </Style>
-  <Style Selector="ListBoxItem:selected TextBlock.Quiet, TreeViewItem:selected > TextBlock.Quiet">
+  <Style Selector="ListBoxItem:selected TextBlock.Quiet">
     <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
   </Style>
   <Style Selector="TreeView">
@@ -147,6 +191,9 @@
   </Style>
   <Style Selector="TextBlock.Changed">
     <Setter Property="Foreground" Value="{DynamicResource ChangedInkBrush}"/>
+  </Style>
+  <Style Selector="ListBoxItem:selected TextBlock.Changed, TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter TextBlock.Changed">
+    <Setter Property="Foreground" Value="{DynamicResource ChangedOnChosenBrush}"/>
   </Style>
 
   <!-- A letter or a unit inside a field. -->

@@ -201,7 +201,7 @@ namespace GameEngine.Editor.Controls
 
             _codeShare = CodeShare;
             _bothShown = both;
-            // The list of files takes 200 of the code's side.
+            // The list of files takes 230 of the code's side.
             (code.MinWidth, graph.MinWidth) = both ? (620, 360) : (0, 0);
             line.Width = new GridLength(both ? 4 : 0);
             code.Width = both ? new GridLength(_codeShare, GridUnitType.Star) : shown ? new GridLength(0) : GridLength.Star;

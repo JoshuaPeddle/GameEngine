@@ -5,20 +5,27 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using GameEngine.Editor.Magic;
+using GameEngine.Editor.Services;
 using GameEngine.Editor.Theme;
 using GameEngine.Editor.ViewModels;
 
 namespace GameEngine.Editor.Controls
 {
     // What an assistant is doing to the game, and what the last build complained about. It lies
-    // along the bottom, where it takes no width from the code, the graph or the level.
+    // along the bottom, where it takes no width from the code, the graph or the level, and is one
+    // line high until there is something to see.
     public partial class LowerPane : UserControl
     {
         private const double FoldedHeight = 36;
         private const double SmallestOpen = 110;
 
-        private double _openHeight = 168;
-        private GridLength _heightBefore;
+        private const string HeightSetting = "lower.height";
+        private const string OpenSetting = "lower.open";
+
+        private double _openHeight = EditorSettings.Current.Get(HeightSetting) ?? 168;
+        private bool _isWantedOpen = EditorSettings.Current.Get(OpenSetting) == 1;
+        // Folded by hand while this game is open: then an assistant's steps do not open it again.
+        private bool _isWantedFolded;
         private AssetEditorViewModel? _editor;
 
         public LowerPane()
@@ -27,10 +34,17 @@ namespace GameEngine.Editor.Controls
             DataContextChanged += (_, _) =>
             {
                 if (_editor != null)
+                {
                     _editor.PropertyChanged -= OnEditorChanged;
+                    _editor.Live.StepTaken -= OnStepTaken;
+                }
+
                 _editor = DataContext as AssetEditorViewModel;
                 if (_editor != null)
+                {
                     _editor.PropertyChanged += OnEditorChanged;
+                    _editor.Live.StepTaken += OnStepTaken;
+                }
             };
             SizeChanged += (_, _) => Arrange();
         }
@@ -45,7 +59,25 @@ namespace GameEngine.Editor.Controls
             FoldIcon.Kind = IsFolded ? IconKind.Up : IconKind.Down;
             ToolTip.SetTip(FoldButton, IsFolded ? "Open this pane" : "Fold this pane away");
             if (Bounds.Height >= SmallestOpen)
+            {
                 _openHeight = Bounds.Height;
+                EditorSettings.Current.Set(HeightSetting, _openHeight);
+            }
+        }
+
+        private void OnStepTaken()
+        {
+            if (!_isWantedFolded)
+                SetFolded(false);
+        }
+
+        // What a person chooses is kept for the next start. What opens by itself is not.
+        private void SetByHand(bool folded)
+        {
+            _isWantedFolded = folded;
+            _isWantedOpen = !folded;
+            EditorSettings.Current.Set(OpenSetting, folded ? 0 : 1);
+            SetFolded(folded);
         }
 
         public void SetFolded(bool folded)
@@ -54,7 +86,7 @@ namespace GameEngine.Editor.Controls
                 row.Height = new GridLength(folded ? FoldedHeight : _openHeight);
         }
 
-        private void Fold(object? sender, RoutedEventArgs e) => SetFolded(!IsFolded);
+        private void Fold(object? sender, RoutedEventArgs e) => SetByHand(!IsFolded);
 
         private void OnEditorChanged(object? sender, PropertyChangedEventArgs e)
         {
@@ -69,10 +101,9 @@ namespace GameEngine.Editor.Controls
                 return;
 
             IsEnabled = !away;
-            if (away)
-                _heightBefore = row.Height;
+            _isWantedFolded = false;
             row.MinHeight = away ? 0 : FoldedHeight;
-            row.Height = away ? new GridLength(0) : _heightBefore;
+            row.Height = new GridLength(away ? 0 : _isWantedOpen ? _openHeight : FoldedHeight);
         }
 
         private void PickAssistant(object? sender, RoutedEventArgs e) => Pick(problems: false);
@@ -83,7 +114,7 @@ namespace GameEngine.Editor.Controls
         {
             if (_editor != null)
                 _editor.ShowsProblems = problems;
-            SetFolded(false);
+            SetByHand(folded: false);
         }
 
         private void ShowChosen(object? sender, RoutedEventArgs e)

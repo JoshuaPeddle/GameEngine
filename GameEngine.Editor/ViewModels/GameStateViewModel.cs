@@ -108,6 +108,8 @@ namespace GameEngine.Editor.ViewModels
 
             if (Scenes.IsBuilt && !Scenes.HasErrors)
                 Level.PlayScene();
+            if (Level.IsShowingGame && _editor.Code.Unsaved is [var first, ..])
+                Level.Status.Message = $"Running {Scenes.SelectedScene} as it was last saved. {System.IO.Path.GetFileName(first.FilePath)} has edits that are not in it.";
         }
 
         private void Look(object? sender, PropertyChangedEventArgs? change)

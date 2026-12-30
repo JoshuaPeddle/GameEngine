@@ -76,7 +76,7 @@
         <Border DockPanel.Dock="Top" Classes="PaneHead">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-              <Button Classes="IconOnly Plain" Command="{Binding Level.AddEntityCommand}" ToolTip.Tip="Add an entity. Shift and a click in the picture puts one there." AutomationProperties.Name="Add entity">
+              <Button Classes="IconOnly Plain" Command="{Binding Level.AddEntityCommand}" IsEnabled="{Binding Level.LevelFilePath, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="Add an entity. Shift and a click in the picture puts one there." AutomationProperties.Name="Add entity">
                 <theme:Icon Kind="Add" Width="14" Height="14"/>
               </Button>
               <Button Classes="IconOnly Plain" Command="{Binding Level.RemoveEntityCommand}" ToolTip.Tip="Remove the selected entity" AutomationProperties.Name="Remove entity">

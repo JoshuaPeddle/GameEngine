@@ -3,19 +3,20 @@
              xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
              x:Class="GameEngine.Editor.Controls.ConnectLine">
   <StackPanel Spacing="8">
-    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-      <ComboBox x:Name="Client" SelectedIndex="0" Width="136" AutomationProperties.Name="Which assistant">
-        <ComboBoxItem Content="Claude Code"/>
-        <ComboBoxItem Content="Codex and others"/>
-      </ComboBox>
-      <TextBox x:Name="Command" Grid.Column="1" IsReadOnly="True" FontFamily="{DynamicResource CodeFont}" FontSize="12"
-               AutomationProperties.Name="Command that connects an assistant"/>
-      <Button x:Name="CopyButton" Grid.Column="2" Click="Copy" AutomationProperties.Name="Copy the command">
+    <DockPanel>
+      <Button x:Name="CopyButton" DockPanel.Dock="Right" Click="Copy" AutomationProperties.Name="Copy the command">
         <StackPanel Classes="Labelled">
           <theme:Icon x:Name="CopyIcon" Kind="Copy" Width="14" Height="14"/>
           <TextBlock x:Name="CopyText" Text="Copy"/>
         </StackPanel>
       </Button>
-    </Grid>
+      <ComboBox x:Name="Client" SelectedIndex="0" Width="150" HorizontalAlignment="Left" AutomationProperties.Name="Which assistant">
+        <ComboBoxItem Content="Claude Code"/>
+        <ComboBoxItem Content="Codex and others"/>
+      </ComboBox>
+    </DockPanel>
+    <!-- Wrapped, because a command that is cut off looks broken. -->
+    <TextBox x:Name="Command" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{DynamicResource CodeFont}" FontSize="12"
+             AutomationProperties.Name="Command that connects an assistant"/>
   </StackPanel>
 </UserControl>

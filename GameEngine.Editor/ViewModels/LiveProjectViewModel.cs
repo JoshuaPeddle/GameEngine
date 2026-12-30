@@ -53,6 +53,9 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>Takes back the newest change that was made through the operations, whoever asked for it.</summary>
         public ReactiveCommand<Unit, Unit> UndoLatestCommand { get; }
 
+        /// <summary>Raised when an assistant has done something while the game is open here.</summary>
+        public event Action? StepTaken;
+
         /// <summary>Goes to what a step changed.</summary>
         public ReactiveCommand<ActivityItem, Unit> ShowCommand { get; }
 
@@ -317,7 +320,12 @@ namespace GameEngine.Editor.ViewModels
             Latest = done.Summary;
             var item = new ActivityItem(done, isNew);
             if (!item.IsByPerson)
+            {
                 LatestItem = item;
+                if (isNew)
+                    StepTaken?.Invoke();
+            }
+
             Activity.Insert(0, item);
             if (Activity.Count > ShownEvents)
                 Activity.RemoveAt(Activity.Count - 1);

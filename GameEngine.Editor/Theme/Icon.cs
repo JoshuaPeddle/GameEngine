@@ -10,7 +10,7 @@ namespace GameEngine.Editor.Theme
     public enum IconKind
     {
         None, Mark, Game, Level, Code, Texture, Animation, Generate, Play, Pause, Stop, Build, Undo, Redo, Save, Add, Remove,
-        Up, Down, Folder, File, Open, Copy, Check, Failed, Assistant, Follow, Sound, Refresh, Clock, Edit
+        Up, Down, Next, Folder, File, Open, Copy, Check, Failed, Assistant, Follow, Sound, Refresh, Clock, Edit
     }
 
     // Line drawings on a field of 16 by 16, in the colour of the text beside them. Drawn for this
@@ -40,6 +40,7 @@ namespace GameEngine.Editor.Theme
             [IconKind.Remove] = ("M3,4.6 H13 M6.2,4.4 V2.6 H9.8 V4.4 M4.4,4.8 L5,13.4 H11 L11.6,4.8", ""),
             [IconKind.Up] = ("M3.6,10 L8,5.6 L12.4,10", ""),
             [IconKind.Down] = ("M3.6,6 L8,10.4 L12.4,6", ""),
+            [IconKind.Next] = ("M6,3.6 L10.4,8 L6,12.4", ""),
             [IconKind.Folder] = ("M1.8,12.8 V3.4 H6.2 L7.8,5.2 H14.2 V12.8 Z", ""),
             [IconKind.File] = ("M3.6,1.8 H9.4 L12.4,4.8 V14.2 H3.6 Z M9.2,2 V5 H12.2", ""),
             [IconKind.Open] = ("M1.8,12.8 V3.4 H6 L7.6,5.2 H12.4 V7 M1.8,12.8 L4.2,7.2 H14.8 L12.4,12.8 Z", ""),

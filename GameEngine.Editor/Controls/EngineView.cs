@@ -71,6 +71,12 @@ namespace GameEngine.Editor.Controls
             if (engine == null || viewModel == null)
                 return;
 
+            if (!viewModel.IsShowingLevel)
+            {
+                viewModel.Status.Message = "Go back to the level to put something in it.";
+                return;
+            }
+
             var screenPoint = new Vec2(screenPosition.X, screenPosition.Y);
 
             engine.Post(e =>
@@ -374,8 +380,8 @@ namespace GameEngine.Editor.Controls
 
                 var options = renderSystem.options;
                 var viewport = renderSystem.ViewportFor(new Vec2(Bounds.Width, Bounds.Height));
-                using var line = new SKPaint { Color = new SKColor(0xFF, 0x8C, 0x00), Style = SKPaintStyle.Stroke, IsAntialias = true };
-                using var glow = new SKPaint { Color = new SKColor(0xFF, 0x8C, 0x00, 0x48) };
+                using var line = new SKPaint { Color = new SKColor(0xC9, 0x8A, 0x2B), Style = SKPaintStyle.Stroke, IsAntialias = true };
+                using var glow = new SKPaint { Color = new SKColor(0xC9, 0x8A, 0x2B, 0x60) };
 
                 canvas.Save();
                 canvas.Translate((float)viewport.OffsetX, (float)viewport.OffsetY);

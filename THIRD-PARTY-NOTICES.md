@@ -64,6 +64,9 @@ All of the above are compatible with redistributing GameEngine under MIT.
 
 ## Assets
 
+The editor's icons and mark are drawn in code for this project (`GameEngine.Editor/Theme/Icon.cs`) and
+are covered by the same licence as the rest of it.
+
 Demo art and audio under `GameEngine.Demo/assets/` are covered by
 [`GameEngine.Demo/assets/LICENSE`](GameEngine.Demo/assets/LICENSE).
 

@@ -93,7 +93,10 @@ namespace GameEngine.Editor.ViewModels
 
             Match(Roots, wanted, null);
             if (_code.SelectedFile is { } selected)
-                Reveal(selected);
+            {
+                if (Selected?.File != selected)
+                    Reveal(selected);
+            }
             else if (isFirst && _shown.Count > 0)
                 Open(Find(_shown[0]));
         }

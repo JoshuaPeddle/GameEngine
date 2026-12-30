@@ -43,7 +43,7 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="*" MinHeight="180"/>
         <RowDefinition Height="Auto"/>
-        <RowDefinition Height="168" MinHeight="36" MaxHeight="420" theme:Remember.Size="window.lower"/>
+        <RowDefinition Height="36" MinHeight="36" MaxHeight="420"/>
       </Grid.RowDefinitions>
 
       <TabControl x:Name="Views" Classes="Rail" TabStripPlacement="Left" Padding="0" SelectedIndex="{Binding SelectedTab, Mode=TwoWay}">

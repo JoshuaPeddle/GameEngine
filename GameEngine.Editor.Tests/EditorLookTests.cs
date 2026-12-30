@@ -5,11 +5,14 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using GameEngine.Editor.Controls;
+using GameEngine.Editor.Operations.Projects;
+using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.Services;
 using GameEngine.Editor.Theme;
 using GameEngine.Editor.ViewModels;
@@ -188,7 +191,6 @@ public class EditorLookTests
         Editor.SelectedTab = (int)EditorTab.Level;
         Settle();
         Find("WorkspaceGrid").ColumnDefinitions[0].Width = new GridLength(275);
-        Find("Workplace").RowDefinitions[2].Height = new GridLength(230);
         Settle();
         _window.Close();
 
@@ -197,11 +199,7 @@ public class EditorLookTests
         Editor.SelectedTab = (int)EditorTab.Level;
         Settle();
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(Find("WorkspaceGrid").ColumnDefinitions[0].ActualWidth, Is.EqualTo(275));
-            Assert.That(Find("Workplace").RowDefinitions[2].ActualHeight, Is.EqualTo(230));
-        });
+        Assert.That(Find("WorkspaceGrid").ColumnDefinitions[0].ActualWidth, Is.EqualTo(275));
 
         Grid Find(string name) => _window.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == name);
     }
@@ -217,23 +215,69 @@ public class EditorLookTests
         Assert.That(_window.IsVisible, Is.True);
     }
 
-    [AvaloniaTest]
-    public void TheLowerPaneFoldsToItsHeadAndOpensAgain()
+    private LowerPane Lower => _window.GetVisualDescendants().OfType<LowerPane>().Single();
+
+    private void Press(string name)
     {
-        Show(Sizes[0], withGame: true);
-        var pane = _window.GetVisualDescendants().OfType<LowerPane>().Single();
-        var open = pane.Bounds.Height;
-
-        pane.SetFolded(true);
+        _window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Settle();
-        Assert.That((pane.IsFolded, pane.Bounds.Height), Is.EqualTo((true, 36)));
-
-        Editor.ShowProblems();
-        Settle();
-        Assert.That((pane.IsFolded, pane.Bounds.Height), Is.EqualTo((false, open)), "asking for the problems opens it");
     }
 
-    [Test]
+    private void AssistantWorks()
+    {
+        var state = new ProjectState(Path.Combine(_folder, "state"), new ConfinedFolder(GameProject.RootOf(Path.Combine(_folder, "Hop.csproj"))).Root);
+        new ActivityLog(state, "assistant").Record("level_edit", true, "Added 1 entity.", ["levels/level1.json"]);
+        Editor.Live.Tick();
+        Settle();
+    }
+
+    [AvaloniaTest]
+    public void TheLowerPaneIsOneLineUntilAnAssistantWorksOrProblemsAreAskedFor([Values] bool problems)
+    {
+        Show(Sizes[0], withGame: true);
+        Assert.That((Lower.IsFolded, Lower.Bounds.Height), Is.EqualTo((true, 36)));
+
+        if (problems)
+            Editor.ShowProblems();
+        else
+            AssistantWorks();
+        Settle();
+
+        Assert.That((Lower.IsFolded, Lower.Bounds.Height), Is.EqualTo((false, 168)));
+    }
+
+    [AvaloniaTest]
+    public void ALowerPaneThatWasFoldedByHandStaysFolded()
+    {
+        Show(Sizes[0], withGame: true);
+        AssistantWorks();
+        Press("FoldButton");
+        Assert.That(Lower.IsFolded, Is.True);
+
+        Thread.Sleep(5);
+        AssistantWorks();
+
+        Assert.That(Lower.IsFolded, Is.True);
+    }
+
+    [AvaloniaTest]
+    public void TheLowerPaneStartsAsItWasLeftByHandAndOnlyThen([Values] bool byHand)
+    {
+        Show(Sizes[0], withGame: true);
+        if (byHand)
+            Press("FoldButton");
+        else
+            AssistantWorks();
+        Assert.That(Lower.IsFolded, Is.False);
+        _window.Close();
+
+        EditorSettings.Current = new EditorSettings(EditorSettings.Current.Folder);
+        Show(Sizes[0], withGame: true);
+
+        Assert.That(Lower.IsFolded, Is.EqualTo(!byHand));
+    }
+
+    [AvaloniaTest]
     public void EveryIconHasADrawing() =>
         Assert.That(Enum.GetValues<IconKind>().Where(kind => !Icon.Has(kind)), Is.Empty);
 }

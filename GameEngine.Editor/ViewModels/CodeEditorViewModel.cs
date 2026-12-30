@@ -94,7 +94,8 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>Shows a change someone else made to the file. Unsaved edits are never replaced.</summary>
         public void CheckDisk()
         {
-            if (!File.Exists(FilePath) || File.GetLastWriteTimeUtc(FilePath) == _loadedWriteTime)
+            // Before it has been read there is nothing here that could be older than the file.
+            if (!_initialized || !File.Exists(FilePath) || File.GetLastWriteTimeUtc(FilePath) == _loadedWriteTime)
                 return;
 
             _loadedWriteTime = File.GetLastWriteTimeUtc(FilePath);

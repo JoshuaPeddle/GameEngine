@@ -143,6 +143,11 @@ Adding a component means touching `ComponentSchemas`, the factory, the editor fo
   Write project files only through `ChangeJournal`, which is what makes everything undoable, and
   take every path from a caller, or from a file in a project, through `ConfinedFolder`. Start
   programs through `ProcessRunner`, which ends them with the server and hides the environment.
+- **The editor has one look.** Colours, sizes, control styles and icons live in `GameEngine.Editor/Theme`,
+  and views use their keys instead of values of their own. A colour other than ink and quiet means
+  something: blue is where you are, mint is running, amber was just changed, red failed. The name and
+  mark of the product come from `Product.cs`. `EditorLookTests` draws every view at two sizes and
+  measures contrast, target sizes and names for screen readers.
 - **Write scenes with the short forms.** `CreateEntity(..).With(..)`, `Input.OnPressed`,
   `MapKeys` and `MapDirections`, `contact.TryMatch`, `LoadAssets()` and `ChangeScene(..)`.
   They throw on the mistakes the longer forms ignore. `Destroy()` is permanent and applies at
