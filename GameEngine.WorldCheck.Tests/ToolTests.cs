@@ -105,6 +105,18 @@ public class ToolTests
     }
 
     [Test]
+    public void PartsOfABuildingKeepTheirOwnHeights()
+    {
+        var feature = new Feature
+        {
+            Index = 0, Polygon = new Polygon([[new P2(0, 0), new P2(20, 0), new P2(20, 10), new P2(0, 10)]]),
+            Properties = System.Text.Json.JsonDocument.Parse("""{"base":100,"height":5,"roof":"flat","parts":[{"outline":[[[0,0],[10,0],[10,10],[0,10]]],"height":9,"roof":"flat"}]}""").RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value)
+        };
+        var model = BuildingModel.From(feature, _ => 0);
+        Assert.Multiple(() => { Assert.That(model.RoofAt(new P2(5, 5)), Is.EqualTo(109)); Assert.That(model.RoofAt(new P2(15, 5)), Is.EqualTo(105)); Assert.That(model.Top, Is.EqualTo(109)); });
+    }
+
+    [Test]
     public void CapturesSurviveTheTripThroughFiles()
     {
         var frame = new ModelRenderer(SyntheticWorld.Create(3).Package()).Top("a", default, 64, 128);
@@ -146,6 +158,26 @@ public class ToolTests
         var findings = new SeamCheck().Run(new CheckContext(town.Package(), null, [], new CheckOptions { Area = SyntheticWorld.Area })).SelectMany(Judge.Findings).ToArray();
         Assert.That(findings, Is.Not.Empty);
         Assert.That(findings.Select(f => f.X), Is.All.EqualTo(41.5).Within(3));
+    }
+
+    [Test]
+    public void TheCrowdedEdgeOfAWoodIsNotASeam()
+    {
+        var town = SyntheticWorld.Create(5);
+        var random = new Random(1);
+        for (int i = 0; i < 900; i++) town.Trees.Add(new TownTree(new P2(40 + 60 * Math.Pow(random.NextDouble(), 1.2), -150 + random.NextDouble() * 300), 4, 1));
+        Assert.That(new SeamCheck().Run(new CheckContext(town.Package(), null, [], new CheckOptions { Area = SyntheticWorld.Area })).SelectMany(Judge.Findings), Is.Empty);
+    }
+
+    [TestCase(0, 0)]
+    [TestCase(3.4, 1)]
+    public void ACentreLineAlongTheEdgeIsReported(double aside, int findings)
+    {
+        static System.Text.Json.JsonElement Value(object v) => SyntheticWorld.Value(v);
+        var road = new Feature { Index = 0, Line = [new P2(-100, 0), new P2(100, 0)], Properties = new Dictionary<string, System.Text.Json.JsonElement> { ["class"] = Value("primary"), ["width"] = Value(8.0), ["lanes"] = Value(2) } };
+        var line = new Feature { Index = 0, Line = [new P2(-80, aside), new P2(80, aside)], Properties = new Dictionary<string, System.Text.Json.JsonElement> { ["kind"] = Value("centre"), ["road"] = Value(0) } };
+        var package = new LayerSet { Layers = [new Layer(new LayerInfo { Id = "roads", Theme = "roads" }, [road]), new Layer(new LayerInfo { Id = "paint", Theme = "paint" }, [line])] };
+        Assert.That(new PaintCheck().Run(new CheckContext(package, null, [], new CheckOptions())).SelectMany(Judge.Findings).Count(), Is.EqualTo(findings));
     }
 
     [Test]

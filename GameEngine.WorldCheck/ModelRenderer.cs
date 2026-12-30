@@ -4,20 +4,36 @@ public sealed record BuildingModel(int Index, Polygon Footprint, double Base, do
 {
     private readonly OrientedRect _rect = Footprint.MinimumRect();
     public double RidgeOffset { get; init; }
+    public IReadOnlyList<BuildingModel> Parts { get; init; } = [];
 
     public static BuildingModel From(Feature f, Func<P2, double> ground)
     {
         double height = f.Number("height", 5), eave = f.Number("eave", height);
         string roof = f.Text("roof", "flat");
-        return new BuildingModel(f.Index, f.Polygon!, f.Number("base") is var b && double.IsFinite(b) ? b : ground(f.Polygon!.Centroid), height, Math.Min(eave, height), roof, f.Number("ridge", f.Polygon!.MinimumRect().Axis.Bearing)) { RidgeOffset = f.Number("ridge_off", 0) };
+        return new BuildingModel(f.Index, f.Polygon!, f.Number("base") is var b && double.IsFinite(b) ? b : ground(f.Polygon!.Centroid), height, Math.Min(eave, height), roof, f.Number("ridge", f.Polygon!.MinimumRect().Axis.Bearing)) { RidgeOffset = f.Number("ridge_off", 0), Parts = PartsOf(f, ground) };
     }
 
-    public double Top => Base + Height;
+    // Large buildings may come in parts, each with its own height above the same base.
+    private static BuildingModel[] PartsOf(Feature f, Func<P2, double> ground)
+    {
+        if (!f.Properties.TryGetValue("parts", out var parts) || parts.ValueKind != System.Text.Json.JsonValueKind.Array) return [];
+        double floor = f.Number("base") is var b && double.IsFinite(b) ? b : ground(f.Polygon!.Centroid);
+        return [.. parts.EnumerateArray().Select(p =>
+        {
+            double Number(string name, double fallback) => p.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : fallback;
+            var outline = new Polygon([.. p.GetProperty("outline").EnumerateArray().Select(r => r.EnumerateArray().Select(q => new P2(q[0].GetDouble(), q[1].GetDouble())).ToArray())]);
+            double height = Number("height", 5);
+            return new BuildingModel(f.Index, outline, floor, height, Math.Min(Number("eave", height), height), p.TryGetProperty("roof", out var roof) ? roof.GetString()! : "flat", Number("ridge", 0)) { RidgeOffset = Number("ridge_off", 0) };
+        })];
+    }
+
+    public double Top => Base + (Parts.Count > 0 ? Parts.Max(p => p.Height) : Height);
 
     public double RoofAt(P2 p)
     {
+        if (Parts.Count > 0 && Parts.Where(q => q.Footprint.Contains(p)).Select(q => (double?)q.RoofAt(p)).Max() is { } part) return part;
         double rise = Height - Eave;
-        if (Roof == "flat" || rise <= 0) return Top;
+        if (Roof == "flat" || rise <= 0) return Base + Height;
         var axis = P2.FromBearing(Ridge);
         bool along = Lines.AngleBetween(axis.Bearing, _rect.Axis.Bearing, 180) < 45;
         double halfAcross = Math.Max(0.5, (along ? _rect.Width : _rect.Length) / 2), halfAlong = (along ? _rect.Length : _rect.Width) / 2;

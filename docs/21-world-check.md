@@ -82,7 +82,8 @@ gzipped (`.gz`), or PNG. Every layer has:
 | `complete`, `complete_above_m2` | `false`, or the size from which on a missing feature means something |
 | rasters | `format`, `width`, `height`, `spacing`, `west_x`, `north_y`, `scale`, `offset`, `nodata`, `classes` |
 
-A feature may carry `date`, `estimated` (quantities set by rule), and `from` (the family it was taken from).
+A feature may carry `date`, `estimated` (quantities set by rule), and `from` (the family it was taken from). A building may have `parts`, a list of
+`{outline, height, eave, roof, ridge, ridge_off}` with the outline as polygon rings, for roofs at different heights.
 
 ## What a game must offer
 
@@ -99,10 +100,11 @@ Without a capture command the checker still compares package, sources and eviden
 |---|---|
 | roads | presence, sideways offset, width, smooth road bed, surface, lanes, drawn height, dark joints |
 | junctions | paved area, number of arms, lines painted across side roads |
+| paint | centre lines that stray from where the lanes meet, centre lines missing against evidence |
 | buildings | presence, position, rotation, size, height, roof kind, roof rise, ridge direction, kind, roof shape of large buildings point by point |
 | trees | cover (share of the ground under crowns seen from straight above), height, wires stored as trees |
 | parking | vehicles on flat paved lots stored as bushes |
-| water, terrain, poles, signs, paint | presence, size, height, position, centre line |
+| water, terrain, poles, signs | presence, size, height, position |
 | seams | things lined up along the map grid, steps in rasters; needs no evidence |
 | views | skyline against photos, after estimating and removing the photo's own pose error |
 
