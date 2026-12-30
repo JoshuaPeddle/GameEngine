@@ -27,6 +27,18 @@ dotnet add package GameEngine.Core            # the engine, UI-agnostic
 dotnet add package GameEngine.Runner.Avalonia # the Avalonia GameView, if you want a host
 ```
 
+### With an AI agent
+
+```bash
+dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
+claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+```
+
+Then ask for a game. The agent creates the project, writes its scenes and levels, plays it
+without a window, looks at screenshots and runs its tests. Open the same project in the editor
+to watch. Codex, the trust model and the sandbox image are in
+[the editor for agents](docs/15-editor-mcp.md).
+
 ---
 
 ## Layout
@@ -39,10 +51,15 @@ dotnet add package GameEngine.Runner.Avalonia # the Avalonia GameView, if you wa
 | `GameEngine.Runner.Winforms` | WinForms host |
 | `GameEngine.Editor` | Scene and level editor (Avalonia) |
 | `GameEngine.Editor.Desktop` | Editor entry point |
+| `GameEngine.Editor.Operations` | Everything the editor can do, without a UI |
+| `GameEngine.Editor.Mcp` | MCP server that lets an AI agent make and play games ([setup](docs/15-editor-mcp.md)) |
+| `GameEngine.Editor.Cli` | The same operations as commands |
+| `GameEngine.Editor.PlayWorker` | Runs a scene for the editor operations in its own process |
 | `GameEngine.Editor.ImageGen` | ComfyUI client for generating sprite art |
 | `GameEngine.Core.Tests` | Unit and integration tests for the engine |
 | `GameEngine.Demo.Tests` | Headless smoke tests that drive every demo scene |
 | `GameEngine.Editor.Tests` | Headless view-model tests for the editor |
+| `GameEngine.Editor.Mcp.Tests` | Tests that make a game through the real MCP server |
 | `templates` | The `dotnet new gameengine-game` template pack |
 
 ## Running

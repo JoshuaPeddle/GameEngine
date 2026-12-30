@@ -17,10 +17,12 @@ namespace GameEngine.Editor.Magic
         private readonly LevelFile _level;
         private readonly IReadOnlyList<Guid> _documentIds;
         private readonly Func<Assets> _assets;
-        private readonly Dictionary<int, Guid> _runtimeToDocument = new();
+        private volatile IReadOnlyDictionary<int, Guid> _runtimeToDocument = new Dictionary<int, Guid>();
 
-        public LevelDocumentScene(LevelFile level, IReadOnlyList<Guid> documentIds, Func<Assets> assets)
+        public LevelDocumentScene(
+            LevelFile level, IReadOnlyList<Guid> documentIds, Func<Assets> assets, (int Width, int Height)? size = null)
         {
+            (VirtualWidth, VirtualHeight) = size ?? (1600, 1600);
             ArgumentNullException.ThrowIfNull(level);
             ArgumentNullException.ThrowIfNull(documentIds);
             ArgumentNullException.ThrowIfNull(assets);
@@ -30,9 +32,9 @@ namespace GameEngine.Editor.Magic
             _assets = assets;
         }
 
-        public override int VirtualWidth => 1600;
+        public override int VirtualWidth { get; }
 
-        public override int VirtualHeight => 1600;
+        public override int VirtualHeight { get; }
 
         public override void Initialize(
             EntityManager entityManager,
@@ -40,14 +42,17 @@ namespace GameEngine.Editor.Magic
             AudioSystem? audioPlayer,
             Action<Scene?> resetScene)
         {
-            _runtimeToDocument.Clear();
+            var runtimeToDocument = new Dictionary<int, Guid>();
 
             var loader = LevelManager.CreateLoader(_assets());
             loader.LoadLevel(_level, entityManager, inputManager, audioPlayer, (index, entity) =>
             {
                 if (index < _documentIds.Count)
-                    _runtimeToDocument[entity.Id] = _documentIds[index];
+                    runtimeToDocument[entity.Id] = _documentIds[index];
             });
+
+            // Published whole, because the paint thread reads it to place highlights.
+            _runtimeToDocument = runtimeToDocument;
         }
 
         public Guid? DocumentIdOf(int runtimeEntityId) =>

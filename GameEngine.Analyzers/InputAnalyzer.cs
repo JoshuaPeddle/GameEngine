@@ -77,7 +77,10 @@ public sealed class InputAnalyzer : DiagnosticAnalyzer
         {
             if (inner is IAnonymousFunctionOperation or ILocalFunctionOperation) return false;
             if (inner.Parent is not IBlockOperation block) continue;
-            foreach (var statement in block.Operations.TakeWhile(statement => statement != inner))
+            var earlier = block.Operations.TakeWhile(statement => statement != inner).ToList();
+            if (earlier.SelectMany(statement => statement.DescendantsAndSelf()).OfType<IInvocationOperation>()
+                .Any(call => call.TargetMethod.Name is "RemoveAction" or "Reset")) return false;
+            foreach (var statement in earlier)
                 if (statement is IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod.Name: "MapKeys", Instance: { } mapped } map }
                     && IsSame(mapped, input) && EngineTypes.Argument(map, "actionName") is { } name && IsSame(name.Value, action.Value))
                     return true;

@@ -32,7 +32,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Core\GameEngine.Core.csproj" />
+    <ProjectReference Include="..\GameEngine.Editor.Graph\GameEngine.Editor.Graph.csproj" />
     <ProjectReference Include="..\GameEngine.Editor.ImageGen\GameEngine.Editor.ImageGen.csproj" />
+    <ProjectReference Include="..\GameEngine.Editor.Operations\GameEngine.Editor.Operations.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Update="Controls\TextureEditor.axaml.cs">

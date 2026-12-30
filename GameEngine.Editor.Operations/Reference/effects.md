@@ -1,0 +1,19 @@
+All of this needs: using GameEngine.Core.Effects;
+
+Camera response, through the scene's Engine:
+  Engine!.CameraEffects.Shake(8, 0.25);        amplitude in pixels, seconds
+  Engine!.CameraEffects.ZoomPunch(0.08, 0.2);
+  Engine!.CameraEffects.HitStop(0.06);         freezes for a moment
+
+Following the player: give an entity tagged "camera" a CCamera and set its Position in Update. MinX, MaxX, MinY and MaxY keep it inside the level.
+
+Particles: make a ParticleEmitter from ParticleOptions, add it to systems.Get<ParticleSystem>(), then call Burst(count) or set Rate. Texture and Region are required, so give it a small white dot. See the types ParticleOptions, ParticleEmitter and ParticleSystem.
+
+Background and full-screen looks are SkSL shaders in RenderEffects:
+  Engine!.RenderOptions.Effects = new RenderEffects { Background = new RuntimeShader(source, SKColors.Navy) };
+A shader can declare the uniforms time, resolution and camera:
+  uniform float time; uniform float2 resolution;
+  half4 main(float2 p) { return half4(p.x / resolution.x, 0.2, 0.4, 1); }
+If it does not compile, the fallback colour is drawn and RuntimeShader.Error says why. Make shaders once, not every tick.
+
+Many identical sprites: entities.CreateSpriteBatch draws thousands in one call. See SpriteBatch.

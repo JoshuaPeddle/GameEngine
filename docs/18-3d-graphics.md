@@ -141,6 +141,46 @@ Dawn's October 2026 Android release from its GitHub page. Results from one short
 2340x1080, desktop quality and 4x MSAA: 19.5 ms median and 41 ms at the 95th percentile between frames,
 the battery at 25 C. That is about 50 fps and visibly uneven, so phones need lower quality levels.
 
+### Vector arithmetic on Android
+
+A later driving test on the same phone found that `System.Numerics` can return a wrong answer there. A
+`Vector3` sits in a register with room for four numbers. Dividing one `Vector3` by another leaves 0 / 0 in
+the unused place, and some later operations include it. The same code is right on macOS.
+
+28 forms were compared with plain arithmetic on a Galaxy S24 Ultra (Android 17, .NET 10.0.10, Release
+build). 9 were wrong:
+
+| Form, where `b` and `c` are `Vector3` | On the phone |
+|---|---|
+| `Vector3.Dot(a, b / c)`, `Dot(b / c, a)`, `Dot(a, b / c * 2)` | NaN |
+| `var q = b / c;` then `Vector3.Dot(a, q)` | NaN |
+| `Vector3.Dot(a, Vector3.Min(b / c, b))` | NaN |
+| `Vector3.Distance(a, b / c)`, `DistanceSquared(a, b / c)` | NaN |
+| `Vector3.Normalize(b / c)` | NaN |
+| `b / c == q`, for equal values | `false` |
+
+`Length`, `Cross`, `Transform`, division by a single number and every `Vector2` form tested were right.
+
+| Build of a minimal test app | `Vector3.Dot(a, b / c)` |
+|---|---|
+| Release, compiled ahead of time (the default) | NaN |
+| Release, compiled on the device | NaN |
+| Release, interpreter | Right |
+| Release, CoreCLR runtime | Right |
+| Debug | Right |
+
+Only one phone was tested. The 2D engine is not affected: it has its own `Vec2` in 64 bits.
+
+Rules for a 3D package:
+
+1. Never divide one vector by another. Store the inverse and multiply, or work on the components. Putting
+   the result in a variable first is not enough. Enforce this at build time with
+   `Microsoft.CodeAnalysis.BannedApiAnalyzers`, by banning `op_Division(Vector3, Vector3)` and
+   `Vector3.Divide(Vector3, Vector3)`.
+2. Keep a self-test that runs the table above and a fixed physics drive, and run it on an Android device
+   from a Release build before each release. A pass on a desktop or in a Debug build proves nothing here.
+3. When a device finds a fault, record the state bit for bit and replay it on every platform as a test.
+
 ### Known faults in the spike
 
 - MSAA is resolved before tone mapping, so very bright edges still look jagged.
@@ -232,7 +272,8 @@ The M4 figure is from the Unlimited variant, so the ratios are rough.
 ## Main risks
 
 1. **Phones.** One Android phone has run the renderer. Composition with Avalonia, iOS, other Android GPUs
-   and their driver faults are untested. This is the first thing tier 1 should do.
+   and their driver faults are untested. This is the first thing tier 1 should do. The runtime can also
+   compute differently there: see [Vector arithmetic on Android](#vector-arithmetic-on-android).
 2. **Upkeep.** A renderer needs care with every OS, driver, Dawn and Avalonia release. Pin versions
    and keep rendered-image tests.
 3. **Two native libraries.** Dawn and wgpu-native share a C API but differ in extensions, and browser

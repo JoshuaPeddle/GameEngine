@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 
 namespace GameEngine.Editor.ViewModels
 {
@@ -127,6 +128,39 @@ namespace GameEngine.Editor.ViewModels
         public void Apply() => entities.Remove(entity);
 
         public void Undo() => entities.Insert(Math.Clamp(index, 0, entities.Count), entity);
+    }
+
+    // The level as someone else saved it. Going through the history like any other edit is what
+    // lets the author take an agent's change back with the undo they already know.
+    public sealed class ReplaceEntitiesEdit(
+        ObservableCollection<LevelEntityViewModel> entities,
+        LevelEntityViewModel[] before,
+        LevelEntityViewModel[] after)
+        : ILevelEdit
+    {
+        public string Description => "changes made outside the editor";
+
+        public void Apply() => Replace(after);
+
+        public void Undo() => Replace(before);
+
+        private void Replace(LevelEntityViewModel[] wanted)
+        {
+            for (var index = entities.Count - 1; index >= 0; index--)
+            {
+                if (!wanted.Contains(entities[index]))
+                    entities.RemoveAt(index);
+            }
+
+            for (var index = 0; index < wanted.Length; index++)
+            {
+                if (index < entities.Count && ReferenceEquals(entities[index], wanted[index]))
+                    continue;
+
+                entities.Remove(wanted[index]);
+                entities.Insert(index, wanted[index]);
+            }
+        }
     }
 
     public sealed class RenameEntityEdit(LevelEntityViewModel entity, string before, string after)

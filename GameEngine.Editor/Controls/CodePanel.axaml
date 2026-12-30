@@ -1,0 +1,54 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:edit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+             xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
+             x:Class="GameEngine.Editor.Controls.CodePanel"
+             x:DataType="vm:CodeWorkspaceViewModel">
+  <Grid ColumnDefinitions="260,5,*" Margin="8">
+    <Border Grid.Column="0" BorderBrush="#444" BorderThickness="1" Padding="4">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Files" FontWeight="Bold" Margin="2"/>
+        <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
+                 AutomationProperties.Name="Source files">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:CodeFile">
+              <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Path}" TextTrimming="PrefixCharacterEllipsis"/>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <GridSplitter Grid.Column="1" Width="5" Background="#333" ResizeDirection="Columns"/>
+
+    <DockPanel Grid.Column="2">
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+        <Button x:Name="SaveButton" Content="Save" Command="{Binding Document.SaveCommand}" HotKey="Ctrl+S"/>
+        <Button x:Name="SaveAsButton" Content="Save As..." HotKey="Ctrl+Shift+S"/>
+        <TextBlock Text="{Binding Document.WindowTitle}" VerticalAlignment="Center" AutomationProperties.Name="Open file"/>
+      </StackPanel>
+      <Border DockPanel.Dock="Top" Background="#5A3E16" Padding="8,6" CornerRadius="3" Margin="0,0,0,6"
+              IsVisible="{Binding Document.ChangedOnDisk, FallbackValue=False}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="This file was changed outside the editor while you have unsaved edits." VerticalAlignment="Center"/>
+          <Button Content="Take that version" Click="TakeTheirs"/>
+          <Button Content="Keep mine" Click="KeepMine"/>
+        </StackPanel>
+      </Border>
+      <TextBlock DockPanel.Dock="Top" Text="{Binding Document.SaveProblem, FallbackValue={x:Null}}" Foreground="#E08070" Margin="0,0,0,6"
+                 IsVisible="{Binding Document.SaveProblem, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"/>
+      <Border DockPanel.Dock="Bottom" Padding="6" Background="#2A2A2A">
+        <TextBlock x:Name="CaretStatus" Text="Ln 1, Col 1" AutomationProperties.Name="Caret position"/>
+      </Border>
+      <edit:TextEditor x:Name="Editor"
+                       ShowLineNumbers="True"
+                       FontFamily="Cascadia Code,Consolas,Menlo,Monospace"
+                       FontSize="14"
+                       Background="#1E1E1E"
+                       Foreground="#FFFFFF"
+                       HorizontalScrollBarVisibility="Auto"
+                       VerticalScrollBarVisibility="Auto"
+                       AutomationProperties.Name="Source code"/>
+    </DockPanel>
+  </Grid>
+</UserControl>

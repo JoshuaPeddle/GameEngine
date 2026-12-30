@@ -70,6 +70,8 @@ public sealed partial class ScriptStats
     private long ownBytes;
     private long ownTicks;
     private long serial;
+    private long clockTicks;
+    private long clockReadings;
 
     private Recording frame = new();
     private Recording total = new();
@@ -165,8 +167,17 @@ public sealed partial class ScriptStats
         if (depth == open.Length) Array.Resize(ref open, depth * 2);
         long bytes = Bytes(), pause = PauseTicks(), compile = CompileTicks();
         long now = Stopwatch.GetTimestamp();
+        if ((++serial & 63) == 0)
+        {
+            long again = Stopwatch.GetTimestamp();
+            clockTicks += again - now;
+            clockReadings++;
+            now = again;
+        }
+
         ownTicks += now - entered;
-        open[depth] = new OpenScope(scope, ++serial, bytes, pause, compile, now - ownTicks);
+        bool runs = scope != parent || (scope >= 0 && scopes[scope].Matches(scopes[scope].Parent, key, kind));
+        open[depth] = new OpenScope(scope, serial, bytes, pause, compile, now - ownTicks, runs);
         return depth++;
     }
 
@@ -187,15 +198,31 @@ public sealed partial class ScriptStats
     {
         operationDepth = 0;
         ChargeLookups(ended.Scope);
-        if (ended.Scope < 0 || ended.Scope == CurrentScope) return;
+        Add(Metric.Readings, 1);
+        if (ended.Scope < 0) return;
+        frame.Scope(ended.Scope)[(int)Metric.Readings]++;
+        if (ended.Runs) frame.Scope(ended.Scope)[(int)Metric.Calls]++;
+        if (ended.Scope == CurrentScope) return;
 
+        long pause = PauseTicks() - ended.PauseTicks, compile = CompileTicks() - ended.CompileTicks;
         var values = frame.Scope(ended.Scope);
         values[(int)Metric.Ticks] += now - ended.Ticks;
         values[(int)Metric.Bytes] += Bytes() - ended.Bytes;
-        values[(int)Metric.PauseTicks] += PauseTicks() - ended.PauseTicks;
-        values[(int)Metric.CompileTicks] += CompileTicks() - ended.CompileTicks;
-        values[(int)Metric.Calls]++;
+        values[(int)Metric.PauseTicks] += pause;
+        values[(int)Metric.CompileTicks] += compile;
+        Exclude(now - ended.Ticks - pause - compile);
     }
+
+    // Time the open scope is not charged for as its own code: an inner scope's, or an operation's.
+    private void Exclude(long ticks)
+    {
+        if (depth > 0) open[depth - 1].Excluded += ticks;
+    }
+
+    // Runs only while the open scope's own code does, as its self time is reckoned.
+    private long OwnCodeClock() => Stopwatch.GetTimestamp() - ownTicks - PauseTicks() - CompileTicks() - open[depth - 1].Excluded;
+
+    internal LoopStart StartLoop() => attached == this && depth > 0 ? new LoopStart(open[depth - 1].Serial, OwnCodeClock()) : default;
 
     internal void ExitTo(int target)
     {
@@ -229,7 +256,9 @@ public sealed partial class ScriptStats
         values[(int)Cost.Count] += count;
         values[(int)Cost.Visited] += visited;
         if (start.Depth > 0) return;
-        values[(int)Cost.Ticks] += ended - ownTicks - start.Ticks;
+        long ticks = ended - ownTicks - start.Ticks;
+        values[(int)Cost.Ticks] += ticks;
+        Exclude(ticks);
         values[(int)Cost.Bytes] += bytes - start.Bytes;
         ownTicks += Stopwatch.GetTimestamp() - ended;
     }
@@ -240,7 +269,7 @@ public sealed partial class ScriptStats
         if (CurrentScope < 0) return;
         int index = FindOperation(CurrentScope, ScriptOperation.TagSearch, caller, line);
         if (index < 0) return;
-        operations[index].HasSeen(tag, frames);
+        operations[index].Detail = tag;
         frame.Operation(index)[(int)Cost.Misses]++;
     }
 
@@ -261,7 +290,7 @@ public sealed partial class ScriptStats
     }
 
     // The loop's time includes its body, so it is kept as evidence and never taken off the scope.
-    internal void Walked(string caller, int line, long visited, long began)
+    internal void Walked(string caller, int line, long visited, LoopStart began)
     {
         if (attached != this || CurrentScope < 0) return;
         int index = FindOperation(CurrentScope, ScriptOperation.EntityWalk, caller, line);
@@ -269,7 +298,7 @@ public sealed partial class ScriptStats
         var values = frame.Operation(index);
         values[(int)Cost.Count]++;
         values[(int)Cost.Visited] += visited;
-        values[(int)Cost.LoopTicks] += Stopwatch.GetTimestamp() - began;
+        if (open[depth - 1].Serial == began.Serial) values[(int)Cost.LoopTicks] += OwnCodeClock() - began.Ticks;
     }
 
     internal void Collided(ReadOnlySpan<(Entity Entity, CBoundingBox Box, CTransform Transform)> colliders, long pairs, int contacts)
