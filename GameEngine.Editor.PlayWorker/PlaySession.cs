@@ -36,11 +36,14 @@ internal sealed class PlaySession
         _sounds = sounds;
         _tickSeconds = 1.0 / tickRate;
         _releaseSnapshot = typeof(Engine).GetMethod("ReleaseRenderSnapshot", Type.EmptyTypes)?.CreateDelegate<Action>(engine);
+        _slow = new SlowScripts(engine);
+        _slow.Start();
     }
 
     // For the answer to the first request only.
     private string? _note;
     private readonly HashSet<string> _said = [];
+    private readonly SlowScripts _slow;
 
     public static PlaySession Start(string gameAssembly, PlayRequest request, PlayLog log)
     {
@@ -99,6 +102,13 @@ internal sealed class PlaySession
         PlayDescription.AddLogs(state, _log, _sounds);
         foreach (var note in describe.TooLarge().Where(_said.Add))
             notes.Add(note);
+        if (_slow.Report() is { } slow)
+        {
+            state["slowScripts"] = slow;
+            if (_said.Add("slow"))
+                notes.Add("The game's own code takes longer than a tick should. 'slowScripts' says which part, and what to do where that is known. This is a debug build, which is slower than a released game.");
+        }
+
         if (notes.Count > 0)
             state["notes"] = notes;
 

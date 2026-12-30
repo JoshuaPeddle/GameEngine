@@ -32,7 +32,7 @@ internal sealed class RunOperations(EditorSession session)
 
     [Operation("play_start", "Start playing a scene or level", OpenWorld = true,
         Example = """{"steps":[{"hold":["Right"],"ticks":60},{"hold":["Space"],"ticks":5},{"ticks":30,"screenshot":true}]}""")]
-    [Description("Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.")]
+    [Description("Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played, timings, and which code is slow when some is. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.")]
     public Task<OperationResult> Start(
         [Description("Scene class name.")] string? scene = null,
         [Description("Level to show without a scene, like levels/level1.json.")] string? level = null,

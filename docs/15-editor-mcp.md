@@ -357,12 +357,13 @@ little could reach it. An agent that plays its own game tends to miss that. Play
 report cheaply how long the player has been in one place without being touched, as a hint that a
 spot is safe.
 
-## Next: slow scripts
+## Slow code
 
-The engine is gaining reports that name slow or allocating scene code. They belong in the state
-that `play_start` and `play_step` return, next to `performance`, as their documented JSON. The
-worker runs whatever engine the game references, so it has to ask for them in a way that an older
-engine can answer with nothing.
+When at least a quarter of the ticks of a play took longer than the engine's budget for game logic,
+the answer has `slowScripts`: how long they took, and up to three causes with the scene method, its
+share of the time and, where the counts prove it, what to do. It comes from the engine's
+[script reports](19-script-reports.md), which are always on here. Nothing is said when nothing was
+slow, and a game on an engine from before those reports plays as usual, without it.
 
 ## Publishing, as designed
 
