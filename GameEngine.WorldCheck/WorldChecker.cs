@@ -50,20 +50,25 @@ public static class WorldChecker
         var time = limit ?? TimeSpan.FromMinutes(30);
         if (time <= TimeSpan.Zero) throw new ArgumentException("The time limit for captures must be more than 0.");
         Directory.CreateDirectory(output);
-        var start = new ProcessStartInfo(command[0]) { WorkingDirectory = Path.GetDirectoryName(command[0]) is { Length: > 0 } d ? d : Environment.CurrentDirectory, RedirectStandardOutput = true };
+        var start = new ProcessStartInfo(command[0]) { WorkingDirectory = Path.GetDirectoryName(command[0]) is { Length: > 0 } d ? d : Environment.CurrentDirectory, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (string a in pass ? command[1..].Concat(["--requests", Path.GetFullPath(requests), "--out", Path.GetFullPath(output)]) : command[1..]) start.ArgumentList.Add(a);
         using var process = Started(start);
+        // The game gets streams of its own. With ours, a process it leaves behind would keep whoever reads this tool's output waiting.
+        string last = "";
         process.OutputDataReceived += (_, _) => { };
+        process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) last = " Its last message was: " + e.Data.Trim(); };
         process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        process.StandardInput.Close();
         // Waiting for the end of the output would wait for every process the game left behind, so only the game itself is watched.
         var clock = Stopwatch.StartNew();
         while (!process.HasExited && clock.Elapsed < time) Thread.Sleep(20);
         if (!process.HasExited)
         {
             process.Kill(true);
-            throw new InvalidOperationException($"The capture command did not finish within {time.TotalSeconds:0} seconds and was stopped.");
+            throw new InvalidOperationException($"The capture command did not finish within {time.TotalSeconds:0} seconds and was stopped.{last}");
         }
-        if (process.ExitCode != 0) throw new InvalidOperationException($"The capture command ended with code {process.ExitCode}.");
+        if (process.ExitCode != 0) throw new InvalidOperationException($"The capture command ended with code {process.ExitCode}.{last}");
     }
 
     private static Process Started(ProcessStartInfo start)

@@ -90,6 +90,20 @@ public class RobustnessTests
         Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(16));
     }
 
+    [Test, Platform(Exclude = "Win")]
+    public void WhoeverReadsTheToolIsNotHeldUpByWhatTheGameLeavesBehind()
+    {
+        Package(roads: """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"width":7},"geometry":{"type":"LineString","coordinates":[[0,0],[200,0]]}}]}""");
+        var clock = Stopwatch.StartNew();
+        var (code, error) = Tool("run", Write("check.json", """{"package":"package.json","capture_command":["/bin/sh","-c","(sleep 40 &); echo no graphics card >&2; sleep 40"],"capture_timeout_s":2}"""), "--quick", "--out", Path.Combine(_folder, "out"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(25));
+            Assert.That(code, Is.EqualTo(2));
+            Assert.That(error, Does.Contain("2 seconds").And.Contain("no graphics card"));
+        });
+    }
+
     [TestCase("""{"package":"package.json","capture_command":["/no/such/game"]}""", "/no/such/game")]
     [TestCase("""{"package":"package.json","capture_command":["/no/such/game"],"capture_timeout_s":-1}""", "capture_timeout_s")]
     [TestCase("""{"package":"package.json","capture_timeout_s":0}""", "capture_timeout_s")]

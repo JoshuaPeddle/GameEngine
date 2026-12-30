@@ -193,7 +193,9 @@ public class ReviewTests
         Assert.Multiple(() =>
         {
             Assert.That(c.Registration, Is.Empty);
-            Assert.That(f.Count(x => x is { Quantity: "offset", Cause: Cause.Processing }), Is.GreaterThan(0.8 * m.Count(x => x.Quantity == "offset")));
+            // Streets that run along the shift barely move sideways, so only about half of them can show it.
+            Assert.That(f.Count(x => x is { Quantity: "offset", Cause: Cause.Processing }), Is.GreaterThan(0.4 * m.Count(x => x.Quantity == "offset")));
+            Assert.That(f.Where(x => x.Quantity == "offset").Select(x => x.Cause), Has.All.EqualTo(Cause.Processing));
         });
     }
 
