@@ -67,3 +67,8 @@ All of the above are compatible with redistributing GameEngine under MIT.
 
 Demo art and audio under `GameEngine.Demo/assets/` are covered by
 [`GameEngine.Demo/assets/LICENSE`](GameEngine.Demo/assets/LICENSE).
+
+The tests of the world check use half a kilometre square of real ground,
+[`GameEngine.WorldCheck.Tests/RealGround/`](GameEngine.WorldCheck.Tests/RealGround/SOURCES.txt): lidar heights that contain information
+licensed under the Open Government Licence - Canada, and street lines (c) OpenStreetMap contributors under the Open Database License 1.0.
+These two files keep their own licences and are in no package.
