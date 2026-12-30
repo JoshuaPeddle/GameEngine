@@ -5,7 +5,7 @@ namespace GameEngine.Editor.Graph.Layout;
 
 public enum NodeStyle { Event, Table, Card, Decision, Loop, Method, State, Note }
 
-public enum RowKind { Set, Move, Timer, Spawn, Remove, Sound, Say, Scene, Look, Call, Code, Detail, OnlyIf, If, Else, Try, Always, Stop, More }
+public enum RowKind { Set, Move, Timer, Spawn, Remove, Sound, Say, Scene, Look, Call, Code, Detail, OnlyIf, If, Else, Try, Always, Wait, Stop, More }
 
 public enum WireStyle { Next, Branch, Call, Transition }
 

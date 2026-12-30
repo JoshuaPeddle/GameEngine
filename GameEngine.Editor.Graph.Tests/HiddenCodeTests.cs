@@ -53,6 +53,8 @@ public class HiddenCodeTests
 
     // The words a reader must meet somewhere under the line, following every link.
     [TestCase("Health = 0;", "Dead = yes")]
+    [TestCase("var all = new List<Action> { Finish }; foreach (var each in all) each();", "Score = 100")]
+    [TestCase("var all = new Dictionary<int, Action> { [1] = Finish }; all[1]();", "Score = 100")]
     [TestCase("var all = new Dictionary<int, Action> { [1] = () => score = 100 }; all[1]();", "Score = 100")]
     [TestCase("var all = new[] { () => score = 100 }; all[0]();", "Score = 100")]
     [TestCase("Action go = () => score = 100; System.Threading.Tasks.Task.Run(go);", "Score = 100")]
@@ -105,8 +107,7 @@ public class HiddenCodeTests
     [TestCase("using (var g = new Guard()) { score++; }", "try\n  Score +1\nafterwards, even if it failed or stopped\n  Finish with g")]
     public void TheLineSaysThatMoreHappens(string body, string expected) => Assert.That(Outline.Of(Read(body), "frame"), Is.EqualTo(expected));
 
-    [TestCase("var all = new List<Action> { Finish }; foreach (var each in all) each();")]
-    [TestCase("var all = new Dictionary<int, Action> { [1] = Finish }; all[1]();")]
+    [TestCase("var pair = ((Action)Finish, 1); pair.Item1();")]
     [TestCase("dynamic d = purse; score = d + 1;")]
     public void WhatCannotBeFollowedIsAdmitted(string body) => Assert.That(Deep(body), Does.Contain("not shown"), Deep(body));
 
@@ -119,6 +120,7 @@ public class HiddenCodeTests
     private static StateMachine Map(string body) => Sources.Update("if (phase == Phase.Menu && go) phase = Phase.Play;\n" + body, Phases, Types).Machines.Single();
 
     [TestCase("if (phase == Phase.Play) Stage = Phase.Menu;", "Play", "Menu")]
+    [TestCase("if (phase == Phase.Play) { var all = new List<Action> { () => phase = Phase.Pause }; all[0](); }", "Play", "Pause")]
     [TestCase("if (phase == Phase.Pause) { later = () => phase = Phase.Play; later?.Invoke(); }", "Pause", "Play")]
     [TestCase("if (phase == Phase.Play && go) phase = phase == Phase.Play ? Phase.Pause : Phase.Play;", "Play", "Pause")]
     [TestCase("phase = phase == Phase.Play ? Phase.Pause : Phase.Play;", "Play", "Pause")]
@@ -133,7 +135,7 @@ public class HiddenCodeTests
 
     [TestCase("Take(ref phase);")]
     [TestCase("ref var p = ref phase; p = Phase.Pause;")]
-    [TestCase("var all = new List<Action> { () => phase = Phase.Pause }; all[0]();")]
+    [TestCase("var pair = ((Action)(() => phase = Phase.Pause), 1); pair.Item1();")]
     [TestCase("later = () => phase = Phase.Pause;")]
     [TestCase("System.Enum.TryParse(\"Play\", out phase);")]
     [TestCase("(phase, go) = Both(); (Phase, bool) Both() => (Phase.Play, true);")]

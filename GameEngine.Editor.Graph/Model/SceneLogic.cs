@@ -2,7 +2,7 @@ namespace GameEngine.Editor.Graph.Model;
 
 // `Code` is a statement the reader could not put into words: it is shown as written. `Detail`
 // is one it understood and judged to be bookkeeping: it is hidden by default, and counted.
-public enum StepKind { State, Motion, Timer, Spawn, Remove, Sound, Say, Scene, Visual, Call, Code, Detail }
+public enum StepKind { State, Motion, Timer, Spawn, Remove, Sound, Say, Scene, Visual, Call, Wait, Code, Detail }
 
 public enum TriggerKind { Start, Key, Pointer, Button, Signal, Frame }
 

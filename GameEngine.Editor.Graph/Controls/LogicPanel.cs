@@ -48,6 +48,9 @@ public sealed class LogicPanel : UserControl
     private readonly Stack<LogicPage> history = new();
     private readonly HashSet<string> toggled = [];
     private readonly LogicWorkspace workspace;
+    private const string PlayNote = "Play runs the game's own code with your permissions, like starting the game. Its saves go to a temporary folder. This is not a sandbox for code you do not trust.";
+    // Said before the button is pressed, since afterwards is too late.
+    private readonly TextBlock playNote = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 0, 12, 6), TextWrapping = TextWrapping.Wrap, Text = PlayNote };
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
     private LogicProject? project;
     // The version of the code the graph on screen was read from.
@@ -98,8 +101,9 @@ public sealed class LogicPanel : UserControl
 
         var middle = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
+        DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
-        middle.Children.AddRange([bar, legend, Canvas]);
+        middle.Children.AddRange([bar, playNote, legend, Canvas]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -124,7 +128,7 @@ public sealed class LogicPanel : UserControl
     public bool AllowRealSaves { get; set; }
 
     // A host can show the graph alone, and add Play when it is ready to.
-    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = value; if (!value) StopPlaying(); } }
+    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = playNote.IsVisible = value; if (!value) StopPlaying(); } }
 
     // An editor that shows the code itself can turn the panel's own copy off.
     public bool ShowsSource { get; set; } = true;
@@ -313,8 +317,6 @@ public sealed class LogicPanel : UserControl
         if (!toggled.Remove(id)) toggled.Add(id);
         Refresh(keepPlace: true);
     }
-
-    private const string PlayNote = "Play runs the game's own code with your permissions, like starting the game. Its saves go to a temporary folder. This is not a sandbox for code you do not trust.";
 
     // Plays the scene from a traced copy of its code, in a process of its own.
     public async Task StartPlayingAsync(bool selfDriven = true)

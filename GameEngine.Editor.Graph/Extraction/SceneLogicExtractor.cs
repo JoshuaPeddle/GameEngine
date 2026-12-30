@@ -19,6 +19,7 @@ public sealed partial class SceneLogicExtractor
     private readonly EffectIndex effects;
     private readonly ImplicitCalls unseen;
     private readonly DelegateSources delegates;
+    private readonly Sequences sequences;
     private readonly SiteMap sites = new();
     private readonly Dictionary<string, LogicMethod> methods = [];
     // Which spawn a variable holds, by the place in the code that made it: two can share a tag.
@@ -30,8 +31,9 @@ public sealed partial class SceneLogicExtractor
         this.scene = scene;
         timers = new TimerIndex(code);
         text = new ExpressionText(code, timers, TagPrefix());
-        unseen = new ImplicitCalls(code);
         delegates = new DelegateSources(code);
+        sequences = new Sequences(code, delegates);
+        unseen = new ImplicitCalls(code, sequences);
         effects = new EffectIndex(code, unseen, delegates);
     }
 
@@ -58,6 +60,15 @@ public sealed partial class SceneLogicExtractor
         var self = Binding.None.For(scene);
         var before = new List<(LogicEvent Event, EventEntry Entry)>();
         var after = new List<(LogicEvent Event, EventEntry Entry)>();
+        for (var type = scene; type != null && code.IsOwn(type); type = type.BaseType)
+        {
+            var parts = code.FirstUse(type).Where(effects.HasEffects).ToList();
+            if (parts.Count == 0) continue;
+            var steps = new StepList();
+            foreach (var part in parts) if (part is ExpressionSyntax { Parent: not ArrowExpressionClauseSyntax } value) Evaluate(value, null, Place.Value, self, steps); else steps.AddRange(Block(part, self).Steps);
+            string owner = SymbolEqualityComparer.Default.Equals(type, scene) ? "this scene" : Words.Lower(type.Name);
+            before.Insert(0, (new LogicEvent("first:" + type.Name, TriggerKind.Start, $"First time {owner} is used", "Once, however often the scene is made", steps.ToBlock(), Span(parts[0])), new EventEntry(parts[^1], self)));
+        }
         foreach (var constructor in scene.InstanceConstructors)
         {
             var made = code.HowMade(constructor);
@@ -234,7 +245,7 @@ public sealed partial class SceneLogicExtractor
             case YieldStatementSyntax give:
                 Evaluate(give.Expression, null, Place.Value, scope, steps);
                 if (give.Expression == null) steps.Add(new StopStep("Stop here", Span(statement), Site(statement)));
-                else Detail(statement, Site(statement), steps);
+                else steps.Add(new ActionStep(StepKind.Wait, $"Wait here, giving {Words.Clip(text.Describe(give.Expression, scope), 60)}, until asked again", Span(statement), Site(statement)));
                 return;
             default: AsCode(statement, Site(statement), steps); break;
         }
@@ -265,14 +276,14 @@ public sealed partial class SceneLogicExtractor
     // `using` calls Dispose at the end even when the code inside stops or fails.
     private void Finishing(StatementSyntax use, VariableDeclarationSyntax? held, ExpressionSyntax? value, Binding scope, StepList steps, Action<StepList> read, Action gate)
     {
-        var calls = unseen.At(use).Where(c => c.Kind == Runs.Finish && effects.Does(c)).ToList();
+        var calls = unseen.At(use).Where(c => c.Kind is Runs.Finish or Runs.End && effects.Does(c)).ToList();
         foreach (var call in calls) said.Add(call);
         if (calls.Count == 0) { read(steps); return; }
         var inside = new StepList();
         read(inside);
         string what = held != null ? string.Join(", ", held.Variables.Select(v => Words.Lower(v.Identifier.Text))) : text.Describe(value!, scope);
         var last = new StepList();
-        foreach (var call in calls) last.Add(new ActionStep(StepKind.Call, "Finish with " + what + (calls.Count > 1 ? $", if it is {Words.A(Words.ComponentName(call.Method!.ContainingType.Name))}" : ""), Span(use), -1, MethodNode(call.Method!, null)));
+        foreach (var call in calls) last.Add(new ActionStep(StepKind.Call, call.Kind == Runs.End ? $"End {Words.Lower(call.Method!.Name)}; if it was partway, what it does afterwards runs now" : "Finish with " + what + (calls.Count > 1 ? $", if it is {Words.A(Words.ComponentName(call.Method!.ContainingType.Name))}" : ""), Span(use), -1, MethodNode(call.Method!, null)));
         steps.Add(new TryStep(inside.ToBlock(), [], last.ToBlock(), Span(use), sites.Get(use, Place.Before, scope)));
         gate();
     }
@@ -437,9 +448,9 @@ public sealed partial class SceneLogicExtractor
     {
         Evaluate(loop.Expression, null, Place.Value, scope, steps);
         bool collisions = ElementType(code.Type(loop.Expression))?.Name == "CollisionEvent";
-        Unseen(loop, scope, steps, c => c.Method?.Name == "GetEnumerator");
+        Unseen(loop, scope, steps, c => c.Kind != Runs.Piece && c.Method?.Name == "GetEnumerator");
         var body = new StepList();
-        Unseen(loop, scope, body, c => c.Method?.Name != "Dispose");
+        Unseen(loop, scope, body, c => c.Method?.Name != "Dispose" && c.Kind != Runs.End);
         body.AddRange(Block(loop.Statement, scope).Steps);
         steps.Add(new LoopStep(collisions ? "For each collision" : "For each " + Each(loop.Expression, item, scope), body.ToBlock(), collisions, Span(loop), sites.Get(loop.Statement, Place.Body, scope)));
     }
@@ -544,7 +555,7 @@ public sealed partial class SceneLogicExtractor
             MethodKind.Conversion => $"Turn {string.Join(", ", method.Parameters.Select(p => TypeWords(p.Type)))} into {Words.A(TypeWords(method.ReturnType))}",
             MethodKind.EventAdd or MethodKind.EventRemove => (method.MethodKind == MethodKind.EventAdd ? "Start" : "Stop") + " listening to " + Words.Lower(method.AssociatedSymbol!.Name),
             _ => Words.Title(method.Name)
-        };
+        } + (code.IsIterator(method) ? ", a piece at a time" : "");
         methods[id] = new LogicMethod(id, name, ofScene ? "" : Words.Sentence(Words.ComponentName(method.ContainingType.Name)), LogicBlock.Empty, Span(declaration), effects.IsCosmetic(method));
         methods[id] = methods[id] with { Body = method.MethodKind == MethodKind.Constructor ? Construct(method, Binding.None.For(ofScene ? scene : null)) : Block(body, Binding.None.For(ofScene ? scene : null), method) };
         return id;

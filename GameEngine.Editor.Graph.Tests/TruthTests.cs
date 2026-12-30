@@ -303,8 +303,8 @@ public class TruthTests
         """);
 
     [Test]
-    public void AwaitedWorkIsShown() => Says("_ = Go();", """
-        Go
+    public void WorkNobodyWaitsForIsShownAsGoingOn() => Says("_ = Go();", """
+        Start go; the rest of it runs after its first wait
         """, "private async System.Threading.Tasks.Task Go() { await System.Threading.Tasks.Task.Delay(5); score++; }");
 
     [Test]

@@ -5,16 +5,16 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace GameEngine.Editor.Graph.Extraction;
 
-internal enum Runs { Operator, Conversion, Read, Write, Finish, Next, Text, Fill, Listen, Split, First, Last, Library, Unknown }
+internal enum Runs { Operator, Conversion, Read, Write, Finish, Next, Text, Fill, Listen, Split, First, Last, Piece, Pieces, Until, Perhaps, End, Library, Unknown }
 
 // Code that runs at a place in the source where no call to it is written. `Method` is null when
 // even the compiler does not know what will run.
-internal sealed record ImplicitCall(Runs Kind, IMethodSymbol? Method, ITypeSymbol? On, SyntaxNode Written);
+internal sealed record ImplicitCall(Runs Kind, IMethodSymbol? Method, ITypeSymbol? On, SyntaxNode Written, string? Limit = null);
 
 // Setters, operators, conversions, disposal, enumeration, text from objects: the compiler
 // calls all of these for the author. This asks the compiler for the list, so nothing depends on
 // the reader knowing every way C# has of hiding a call.
-internal sealed class ImplicitCalls(CodeModel code)
+internal sealed class ImplicitCalls(CodeModel code, Sequences sequences)
 {
     private readonly Dictionary<SyntaxNode, Dictionary<SyntaxNode, List<ImplicitCall>>> members = [];
     private readonly Dictionary<ITypeSymbol, IReadOnlyList<IMethodSymbol>> hooks = new(SymbolEqualityComparer.Default);
@@ -49,6 +49,19 @@ internal sealed class ImplicitCalls(CodeModel code)
             if (!list.Contains(call)) list.Add(call);
         }
 
+        // Asking a sequence for values runs the method that makes them.
+        void Ask(IOperation at, IOperation? given, Runs kind)
+        {
+            while (given is IConversionOperation { IsImplicit: true } c) given = c.Operand;
+            if (given?.Syntax is not ExpressionSyntax value) return;
+            var (held, open) = sequences.Of(value);
+            var anchor = Anchor(at.Syntax);
+            if (held.Count == 0 && !(open && sequences.Any)) return;
+            if (!found.TryGetValue(anchor, out var list)) found[anchor] = list = [];
+            foreach (var one in held.Where(h => !list.Any(l => l.Kind == kind && SymbolEqualityComparer.Default.Equals(l.Method, h.Method)))) if (kind != Runs.End || sequences.HasAfterwards(one.Method)) list.Add(new ImplicitCall(kind, one.Method, null, value, one.Limit));
+            if (open && kind != Runs.End) list.Add(new ImplicitCall(kind, null, null, value));
+        }
+
         void Visit(IOperation operation)
         {
             var used = operation switch
@@ -79,7 +92,12 @@ internal sealed class ImplicitCalls(CodeModel code)
                 case ICoalesceOperation c: Add(c, Runs.Conversion, c.ValueConversion.MethodSymbol); break;
                 case IUsingOperation u: Finished(u, u.Resources, u.IsAsynchronous); break;
                 case IUsingDeclarationOperation u: Finished(u, u.DeclarationGroup, u.IsAsynchronous); break;
-                case IForEachLoopOperation { Syntax: CommonForEachStatementSyntax loop } each: Enumerated(each, loop); break;
+                case IForEachLoopOperation { Syntax: CommonForEachStatementSyntax loop } each: 
+                    Enumerated(each, loop);
+                    Ask(each, each.Collection, Runs.Piece);
+                    if ((Exits.Of(loop.Statement) & (Leaves.Loop | Leaves.Behaviour)) != 0) Ask(each, each.Collection, Runs.End);
+                    break;
+                case ISpreadOperation spread: Ask(spread, spread.Operand, Runs.Pieces); break;
                 case IDeconstructionAssignmentOperation { Syntax: AssignmentExpressionSyntax split } d: Taken(d, code.Deconstruction(split)); break;
                 case IInterpolationOperation i: Said(i.Expression); break;
                 case IEventAssignmentOperation { EventReference: IEventReferenceOperation { Event: var signal } } e: Add(e, Runs.Listen, e.Adds ? signal.AddMethod : signal.RemoveMethod); break;
@@ -103,16 +121,31 @@ internal sealed class ImplicitCalls(CodeModel code)
                     Add(a, Runs.Next, info.GetAwaiterMethod); Add(a, Runs.Next, info.IsCompletedProperty?.GetMethod); Add(a, Runs.Next, info.GetResultMethod);
                     break;
                 case IInvocationOperation call when call.Syntax is not InvocationExpressionSyntax: Add(call, Runs.Fill, call.TargetMethod); break;
-                case IInvocationOperation call: Asked(call, call.TargetMethod, call.Arguments.Select(a => a.Value.Type).Append(call.Instance?.Type)); break;
+                case IInvocationOperation { TargetMethod.Name: "Dispose" or "DisposeAsync", Instance: { } done } call when done.Syntax is ExpressionSyntax over && Sequences.IsSequence(code.Type(over)): Ask(call, done, Runs.End); break;
+                case IInvocationOperation { TargetMethod.Name: "MoveNext" or "MoveNextAsync", Instance: { } run } call when Sequences.IsSequence(call.TargetMethod.ContainingType) || call.TargetMethod.ContainingType.ToDisplayString() == "System.Collections.IEnumerator": Ask(call, run, Runs.Piece); break;
+                case IInvocationOperation call:
+                    if (!code.IsOwn(call.TargetMethod) && call.TargetMethod.MethodKind != MethodKind.DelegateInvoke) Consumed(call, call.TargetMethod, call.Arguments);
+                    Asked(call, call.TargetMethod, call.Arguments.Select(a => a.Value.Type).Append(call.Instance?.Type)); break;
                 case IObjectCreationOperation { Constructor: { } made } o:
                     if (o.Syntax is not BaseObjectCreationExpressionSyntax) Add(o, Runs.Fill, made);
                     for (var kind = made.ContainingType; kind != null && code.IsOwn(kind); kind = kind.BaseType) Add(o, Runs.Last, kind.GetMembers().OfType<IMethodSymbol>().FirstOrDefault(m => m.MethodKind == MethodKind.Destructor)?.OriginalDefinition);
+                    if (!code.IsOwn(made)) Consumed(o, made, o.Arguments);
                     Asked(o, made, o.Arguments.Select(a => a.Value.Type).Append(o.Type));
                     break;
                 case IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation or IDynamicMemberReferenceOperation or IFunctionPointerInvocationOperation or ITranslatedQueryOperation { Syntax: null }:
                     Add(operation, Runs.Unknown, null);
                     break;
             }
+        }
+
+        void Consumed(IOperation at, IMethodSymbol target, IEnumerable<IArgumentOperation> given)
+        {
+            bool linq = target.ContainingType.ToDisplayString() is "System.Linq.Enumerable" or "System.Linq.AsyncEnumerable";
+            if (linq && Sequences.IsLazy(target)) return;
+            var kind = linq && target.Name is "First" or "FirstOrDefault" or "Any" or "All" or "Contains" or "ElementAt" or "ElementAtOrDefault" or "Single" or "SingleOrDefault" or "SequenceEqual" ? Runs.Until
+                : linq || KnownCalls.Kind(target) is KnownCall.Pure or KnownCall.Mutation || target.MethodKind == MethodKind.Constructor && KnownCalls.IsPlainValue(target.ContainingType) ? Runs.Pieces : Runs.Perhaps;
+            // `list.Add(wave)` only keeps it; `list.AddRange(wave)` goes through it.
+            foreach (var argument in given) if (argument.Parameter?.OriginalDefinition.Type is { } wanted && (Sequences.IsSequence(wanted) || kind == Runs.Perhaps && Sequences.IsSequence(argument.Value.Type))) Ask(at, argument.Value, kind);
         }
 
         void Property(IPropertyReferenceOperation p)
@@ -133,6 +166,8 @@ internal sealed class ImplicitCalls(CodeModel code)
         void Finished(IOperation at, IOperation resources, bool later)
         {
             IEnumerable<ITypeSymbol?> types = resources is IVariableDeclarationGroupOperation group ? group.Declarations.SelectMany(d => d.Declarators).Select(d => (ITypeSymbol?)d.Symbol.Type) : new[] { resources.Type };
+            var held = resources is IVariableDeclarationGroupOperation several ? several.Declarations.SelectMany(d => d.Declarators).Select(d => d.Initializer?.Value ?? d.GetVariableInitializer()?.Value) : [resources];
+            foreach (var one in held) if (one != null && Sequences.IsSequence(one.Syntax is ExpressionSyntax e ? code.Type(e) : one.Type)) Ask(at, one, Runs.End);
             foreach (var type in types.OfType<ITypeSymbol>())
                 foreach (var target in code.Disposers(type, later)) Add(at, Runs.Finish, target, type);
         }
@@ -140,11 +175,8 @@ internal sealed class ImplicitCalls(CodeModel code)
         void Enumerated(IOperation at, CommonForEachStatementSyntax loop)
         {
             var info = code.Enumeration(loop);
-            Add(at, Runs.Next, info.GetEnumeratorMethod); Add(at, Runs.Next, info.MoveNextMethod); Add(at, Runs.Next, info.CurrentProperty?.GetMethod); Add(at, Runs.Next, info.DisposeMethod);
+            Add(at, info.GetEnumeratorMethod is { } pieces && code.IsIterator(pieces) ? Runs.Piece : Runs.Next, info.GetEnumeratorMethod); Add(at, Runs.Next, info.MoveNextMethod); Add(at, Runs.Next, info.CurrentProperty?.GetMethod); Add(at, Runs.Next, info.DisposeMethod);
             Add(at, Runs.Conversion, info.ElementConversion.MethodSymbol); Add(at, Runs.Conversion, info.CurrentConversion.MethodSymbol);
-            // A list of the game's own kind, walked through as a plain sequence.
-            if (info.GetEnumeratorMethod is { } first && !code.IsOwn(first) && code.Type(loop.Expression) is INamedTypeSymbol { TypeKind: TypeKind.Interface } asked)
-                foreach (var target in code.Implementations(first, asked)) Add(at, Runs.Next, target, asked);
         }
 
         void Taken(IOperation at, DeconstructionInfo info)

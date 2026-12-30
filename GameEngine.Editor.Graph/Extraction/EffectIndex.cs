@@ -62,11 +62,13 @@ internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, Delegate
     {
         { Method: null } => true,
         // What a type keeps for itself the first time it is used changes nothing yet.
-        { Kind: Runs.First } => code.FirstUse(call.Method.ContainingType).Any(part => Contains(part, first, e => counts(e) && !SymbolEqualityComparer.Default.Equals(code.Symbol(CodeModel.Strip(e))?.ContainingType, call.Method.ContainingType))),
+        { Kind: Runs.First } => code.FirstUse(call.Method.ContainingType).Any(part => part is ExpressionSyntax value && !IsStaticBody(value) ? Contains(part, first, e => counts(e) && !SymbolEqualityComparer.Default.Equals(code.Symbol(CodeModel.Strip(e))?.ContainingType, call.Method.ContainingType)) : Contains(part, cache, counts)),
         // Braces after `new` fill in the new object, like a constructor does.
         { Kind: Runs.Write } => !code.OnlyStores(call.Method) && Search(call.Method, cache == gameplay ? cache : making, e => counts(e) && !IsOnThis(e)),
         _ => Search(call.Method, cache, counts)
     };
+
+    private static bool IsStaticBody(ExpressionSyntax value) => value.Parent is ArrowExpressionClauseSyntax { Parent: ConstructorDeclarationSyntax };
 
     private bool IsOnThis(ExpressionSyntax target) => CodeModel.Strip(target) switch
     {
@@ -90,7 +92,7 @@ internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, Delegate
                 ThrowStatementSyntax => node.FirstAncestorOrSelf<AccessorDeclarationSyntax>() == null,
                 InvocationExpressionSyntax call => Calls(call, cache, counts),
                 BaseObjectCreationExpressionSyntax created => Creates(created, cache, counts),
-                IdentifierNameSyntax or MemberAccessExpressionSyntax when code.Symbol(node) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null => code.Targets(getter, (node as MemberAccessExpressionSyntax)?.Expression, null).Any(t => Search(t.Method, cache, counts)),
+                IdentifierNameSyntax or MemberAccessExpressionSyntax when code.Symbol(node) is IPropertySymbol { GetMethod: { } getter } property && code.IsOwn(property) && CodeModel.BodyOf(getter) != null => code.Targets(getter, (node as MemberAccessExpressionSyntax)?.Expression, null).Any(t => !code.IsIterator(t.Method) && Search(t.Method, cache, counts)),
                 _ => false
             };
     }
@@ -131,7 +133,7 @@ internal sealed class EffectIndex(CodeModel code, ImplicitCalls unseen, Delegate
             };
         if (!code.IsOwn(target)) return true;
         var targets = code.Targets(target, CodeModel.Receiver(call), null);
-        return targets.Count == 0 || targets.Any(t => Search(t.Method, cache, counts));
+        return targets.Count == 0 || targets.Any(t => !code.IsIterator(t.Method) && Search(t.Method, cache, counts));
     }
 
     private readonly HashSet<SyntaxNode> inside = [];

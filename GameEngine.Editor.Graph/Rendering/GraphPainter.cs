@@ -40,6 +40,7 @@ public static class GraphPainter
         RowKind.Spawn => ("SPAWN", SKColor.Parse("#6FD28C")),
         RowKind.Remove => ("REMOVE", SKColor.Parse("#FF8A7A")),
         RowKind.Sound => ("SOUND", SKColor.Parse("#5FD0CF")),
+        RowKind.Wait => ("WAIT", SKColor.Parse("#F5B65A")),
         RowKind.Say => ("SAY", SKColor.Parse("#E0C5A0")),
         RowKind.Scene => ("GO TO", SKColor.Parse("#FF9BD2")),
         RowKind.Look => ("LOOK", SKColor.Parse("#8D98AB")),

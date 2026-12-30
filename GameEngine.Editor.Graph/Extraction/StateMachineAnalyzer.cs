@@ -22,6 +22,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     private bool recording;
     private int assigned;
     private int breaks;
+    private int asking;
     private int continues;
     private List<Found> found = [];
     private readonly List<SyntaxNode> notFollowed = [];
@@ -274,7 +275,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         int after = Through(statement, states, scope, ref left);
         foreach (var call in unseen.At(statement))
         {
-            if (call.Method == null || !Touches(call.Method)) continue;
+            if (call.Method == null || !Touches(call.Method) || call.Kind == Runs.Piece) continue;
             // What a `using` finishes with runs on the way out too.
             if (call.Kind == Runs.Finish && left != 0) left |= Enter(call.Method, left, Binding.None);
             after |= Enter(call.Method, after == 0 ? states : after, Binding.None);
@@ -328,8 +329,14 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
                 breaks = outer;
                 return result | (onVariable ? unmatched : states);
             }
-            case ForEachStatementSyntax loop: return Loop(loop.Statement, Effects(loop.Expression, states, scope), scope, ref left);
-            case ForEachVariableStatementSyntax loop: return Loop(loop.Statement, Effects(loop.Expression, states, scope), scope, ref left);
+            case CommonForEachStatementSyntax loop:
+                var pieces = unseen.At(loop).Where(c => c.Kind == Runs.Piece && c.Method != null && Touches(c.Method)).Select(c => c.Method!).ToList();
+                return Loop(loop.Statement, Effects(loop.Expression, states, scope), scope, ref left, round => pieces.Aggregate(round, (all, p) => all | Enter(p, round, Binding.None.For(scope.Self))));
+            // What asks for the next piece gets control here, and whatever stage it is by then is the one the rest goes on in.
+            case YieldStatementSyntax give:
+                if (give.Expression == null) { left |= states; return 0; }
+                left |= Effects(give.Expression, states, scope);
+                return asking;
             case ForStatementSyntax loop: return Loop(loop.Statement, states, scope, ref left);
             case WhileStatementSyntax loop: return Loop(loop.Statement, Effects(loop.Condition, states, scope), scope, ref left);
             case DoStatementSyntax loop: return Loop(loop.Statement, states, scope, ref left);
@@ -390,12 +397,13 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         _ => false
     };
 
-    private int Loop(StatementSyntax body, int states, Binding scope, ref int left)
+    private int Loop(StatementSyntax body, int states, Binding scope, ref int left, Func<int, int>? before = null)
     {
         int outerBreaks = breaks, outerContinues = continues;
         for (int seen = 0; seen != states;)
         {
             seen = states;
+            if (before != null) states |= before(states);
             breaks = continues = 0;
             states |= Statement(body, states, scope, ref left);
             states |= breaks | continues;
@@ -629,7 +637,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         bool runsHere = code.IsOwn(method) && CodeModel.BodyOf(method) is { } body && body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(i => code.Symbol(i.Expression) is IParameterSymbol);
         if (!runsHere) foreach (var argument in call.ArgumentList.Arguments) Later(argument.Expression, scope);
         if (!code.IsOwn(method)) return states;
-        var targets = code.Targets(method, CodeModel.Receiver(call), scope.Self).Where(t => Touches(t.Method)).ToList();
+        var targets = code.Targets(method, CodeModel.Receiver(call), scope.Self).Where(t => Touches(t.Method) && !code.IsIterator(t.Method)).ToList();
         if (targets.Count == 0) return states;
         var inner = scope.Enter(code, method, call.ArgumentList);
         int result = targets.Count < code.Targets(method, CodeModel.Receiver(call), scope.Self).Count ? states : 0;
@@ -643,7 +651,10 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
         if (!Touches(method) || CodeModel.BodyOf(method) is not { } body) return states;
         if (states == 0) { met.UnionWith(Writes(body)); return 0; }
         if (stack.Count > MaximumDepth || !stack.Add(method)) { notFollowed.Add(body.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? body); return All; }
+        int asked = asking;
+        if (code.IsIterator(method)) asking = states;
         int result = Walk(body, states, scope);
+        asking = asked;
         stack.Remove(method);
         return result == 0 ? states : result;
     }

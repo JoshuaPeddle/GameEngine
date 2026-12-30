@@ -227,6 +227,17 @@ public class LogicPanelTests
     }
 
     [AvaloniaTest]
+    public void WhatPlayIsNotIsSaidBeforeItIsPressed()
+    {
+        var (window, panel) = Open("ScenePong");
+        string Said() => string.Join('\n', window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+        Assert.That(Said(), Does.Contain("not a sandbox for code you do not trust"));
+
+        panel.ShowsPlay = false;
+        Assert.That(Said(), Does.Not.Contain("sandbox"));
+    }
+
+    [AvaloniaTest]
     public void AHostCanShowTheGraphWithoutPlay()
     {
         var (window, panel) = Open("ScenePong");

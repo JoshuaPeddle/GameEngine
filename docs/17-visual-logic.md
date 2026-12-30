@@ -101,8 +101,11 @@ that did three things read as one. The reader now follows these rules:
 3. **Show what runs without being written.** Setters, operators, conversions, `Dispose` at the end
    of `using`, enumerators, text made from objects, static constructors and finalizers all run with
    no call in the source. The compiler knows them, so the reader asks it for the list. Such a step
-   says "through its own code" and leads there. Code kept in a variable is followed to everything
-   the game ever puts in it.
+   says "through its own code" and leads there. Code kept in a variable or a list is
+   followed to everything the game ever puts there. Calling a method that uses `yield` runs none of
+   it, so the call reads "Start wave; it runs a piece each time it is asked". `MoveNext`, `foreach`
+   and the LINQ calls that read a sequence say which pieces run there, and a method nobody asks
+   says so. An `async` call that is not awaited reads "the rest of it runs after its first wait".
 4. **Say so when unsure.** Only calls on a known list are put into words. Anything else appears
    as written, marked AS CODE. A stage set from a value that cannot be followed puts "This map
    may be missing moves" beside the map. So does any place that writes the stage and was not met while following the
@@ -146,7 +149,7 @@ under a minute. Without the filter, all tests take about two and a half minutes.
 ### Playing
 
 **Play runs the game's own code with your permissions, like starting the game. It is not a sandbox
-for code you do not trust.** The panel says so when Play starts.
+for code you do not trust.** The panel says so beside the button, before the first press.
 
 - **A process of its own.** `GameEngine.Editor.Graph.Worker` runs the game and draws it into memory
   shared with the panel. A crash, `Environment.Exit` or a loop that never ends costs that process

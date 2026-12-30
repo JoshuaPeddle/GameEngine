@@ -136,6 +136,10 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
             .Count(id => id.Identifier.Text == symbol.Name && IsWritten(id) && SymbolEqualityComparer.Default.Equals(Symbol(id), symbol)) == 1;
     }
 
+    // Given a value and not looked at: `x = 1`, but not `x += 1` or `x ??= 1`.
+    public static bool IsOnlyWritten(IdentifierNameSyntax id) => (id.Parent is MemberAccessExpressionSyntax m && m.Name == id ? m : (SyntaxNode)id) is var at
+        && at.Parent is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Parent: ExpressionStatementSyntax } a && a.Left == at;
+
     private static bool IsWritten(IdentifierNameSyntax id)
     {
         SyntaxNode node = id.Parent is MemberAccessExpressionSyntax through && through.Name == id ? through : id;
@@ -170,8 +174,25 @@ internal sealed class CodeModel(Compilation compilation, CancellationToken cance
     }
 
     // A setter that only keeps what it is given does nothing worth a word.
-    public bool OnlyStores(IMethodSymbol setter) => BodyOf(setter) is not { } body ? !setter.IsAbstract && !setter.IsExtern : (body is BlockSyntax { Statements: [ExpressionStatementSyntax { Expression: var only }] } ? only : body)
-        is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Right: IdentifierNameSyntax { Identifier.Text: "value" } } store && (store.Left is FieldExpressionSyntax || Symbol(store.Left) is IFieldSymbol);
+    // It has to be the value the property gives back, too: one that lands anywhere else is news.
+    public bool OnlyStores(IMethodSymbol setter)
+    {
+        if (BodyOf(setter) is not { } body) return !setter.IsAbstract && !setter.IsExtern;
+        if ((body is BlockSyntax { Statements: [ExpressionStatementSyntax { Expression: var only }] } ? only : body) is not AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Right: IdentifierNameSyntax { Identifier.Text: "value" } } store) return false;
+        if (store.Left is FieldExpressionSyntax) return true;
+        return setter.AssociatedSymbol is IPropertySymbol { IsIndexer: false, GetMethod: { } getter } && Symbol(store.Left) is IFieldSymbol kept && BodyOf(getter) is { } read
+            && (read is BlockSyntax { Statements: [ReturnStatementSyntax { Expression: { } given }] } ? given : read) is ExpressionSyntax back && SymbolEqualityComparer.Default.Equals(Symbol(Strip(back)), kept);
+    }
+
+    private readonly Dictionary<ISymbol, bool> iterators = new(SymbolEqualityComparer.Default);
+
+    // A method with `yield` in it: calling it only makes something that can run it later, in pieces.
+    public bool IsIterator(IMethodSymbol method)
+    {
+        method = method.OriginalDefinition;
+        if (iterators.TryGetValue(method, out bool known)) return known;
+        return iterators[method] = IsOwn(method) && BodyOf(method) is BlockSyntax body && body.DescendantNodes(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or ExpressionSyntax)).Any(n => n is YieldStatementSyntax);
+    }
 
     public static bool IsVirtual(IMethodSymbol method) =>
         (method.IsVirtual || method.IsAbstract || method.IsOverride && !method.IsSealed || method.ContainingType.TypeKind == TypeKind.Interface) && !method.IsStatic;

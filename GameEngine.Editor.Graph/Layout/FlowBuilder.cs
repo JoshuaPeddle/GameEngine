@@ -271,6 +271,7 @@ public sealed class FlowBuilder(SceneLogic scene, ViewOptions options)
         StepKind.Remove => RowKind.Remove,
         StepKind.Sound => RowKind.Sound,
         StepKind.Say => RowKind.Say,
+        StepKind.Wait => RowKind.Wait,
         StepKind.Scene => RowKind.Scene,
         StepKind.Visual => RowKind.Look,
         StepKind.Call => RowKind.Call,

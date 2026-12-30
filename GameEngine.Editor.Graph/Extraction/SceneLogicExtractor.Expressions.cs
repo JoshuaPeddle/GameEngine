@@ -47,6 +47,18 @@ public sealed partial class SceneLogicExtractor
             if (only?.Invoke(call) == false || !said.Add(call) || !effects.Does(call)) continue;
             string What(SyntaxNode at) => Words.Clip(at is ExpressionSyntax e ? text.Describe(e, scope) : Flat(at), 80);
             int site = node is ExpressionSyntax ? sites.Get(node, Place.Value, scope) : -1;
+            if (call.Kind is Runs.Piece or Runs.Pieces or Runs.Until or Runs.Perhaps or Runs.End)
+            {
+                string what = call.Method == null ? What(call.Written) : Words.Lower(call.Method.MethodKind == MethodKind.PropertyGet ? call.Method.AssociatedSymbol!.Name : call.Method.Name == "GetEnumerator" ? call.Method.ContainingType.Name : call.Method.Name);
+                string by = code.Symbol(node) is IMethodSymbol { MethodKind: not MethodKind.Constructor } asker ? Words.Lower(asker.Name) : "it";
+                string told = call.Kind == Runs.Piece ? "Run the next piece of " + what + (node is CommonForEachStatementSyntax ? " (before every round, and once more to find the end)" : "")
+                    : call.Kind == Runs.End ? $"End {what}{(node is CommonForEachStatementSyntax ? " if the loop was left early" : "")}; if it was partway, what it does afterwards runs now"
+                    : call.Kind == Runs.Perhaps ? $"Give {what} to {by}, which may run pieces of it"
+                    : call.Limit != null ? $"Run pieces of {what}, as many as {call.Limit} lets through"
+                    : call.Kind == Runs.Until ? $"Run {what} a piece at a time, only until {by} has its answer" : "Run every piece of " + what;
+                steps.Add(new ActionStep(StepKind.Call, told + (call.Method == null ? ", code that is not shown here" : ""), Span(node), site, call.Method == null ? null : MethodNode(call.Method, scope.Self)));
+                continue;
+            }
             if (call.Method == null) { steps.Add(new ActionStep(StepKind.Call, "This runs code that is not shown, chosen while the game runs: " + Words.Clip(Flat(node), 80), Span(node), site)); continue; }
             if (call.Kind == Runs.First && CodeModel.BodyOf(call.Method) == null)
             {
@@ -596,6 +608,16 @@ public sealed partial class SceneLogicExtractor
         var targets = code.Targets(method, receiver, scope.Self);
         int site = sites.Get(node, place, scope);
         string words = CallText(call, method, scope);
+        if (targets.Count > 0 && targets.All(t => code.IsIterator(t.Method)))
+        {
+            // Nothing of it runs here. Where it does run, that place says so.
+            if (targets.Any(t => effects.HasEffects(t.Method)))
+                steps.Add(new ActionStep(StepKind.Call, $"Start {char.ToLowerInvariant(words[0])}{words[1..]}; {(sequences.IsEverAsked(expression) ? "it runs a piece each time it is asked" : "nothing ever asks it, so none of it runs")}", Span(node), site));
+            else if (node is StatementSyntax) Detail(node, site, steps);
+            HandedOver(call?.ArgumentList, method, Words.Lower(method.Name), scope, steps);
+            return;
+        }
+        if (call != null && targets is [var alone] && alone.Method.IsAsync && !IsAwaited(call) && effects.HasEffects(alone.Method)) words = $"Start {char.ToLowerInvariant(words[0])}{words[1..]}; the rest of it runs after its first wait";
         if (targets.Count == 0) steps.Add(new ActionStep(StepKind.Call, words + ", code that is not shown here", Span(node), site));
         else if (targets.Count == 1)
         {
@@ -615,6 +637,13 @@ public sealed partial class SceneLogicExtractor
             string id = MethodNode(target, scope.Self);
             return new ActionStep(methods[id].IsCosmetic ? StepKind.Visual : StepKind.Call, words, Span(node), at, id);
         }
+    }
+
+    private static bool IsAwaited(InvocationExpressionSyntax call)
+    {
+        SyntaxNode at = call;
+        while (at.Parent is ParenthesizedExpressionSyntax or MemberAccessExpressionSyntax { Name.Identifier.Text: "ConfigureAwait" } or InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "ConfigureAwait" } }) at = at.Parent;
+        return at.Parent is AwaitExpressionSyntax;
     }
 
     private string CallText(InvocationExpressionSyntax? call, IMethodSymbol method, Binding scope)
@@ -667,6 +696,7 @@ public sealed partial class SceneLogicExtractor
         {
             if (one.Lambda != null) return new ActionStep(StepKind.Call, words, Span(node), at, KeptNode(one.Lambda, name));
             var targets = code.IsOwn(one.Method) ? code.Targets(one.Method!, (one.Written as MemberAccessExpressionSyntax)?.Expression, null) : [];
+            if (targets.Count == 1 && code.IsIterator(targets[0].Method)) return new ActionStep(StepKind.Call, $"Start {Words.Lower(one.Method!.Name)}; it runs a piece each time it is asked", Span(node), at);
             return targets.Count == 1 ? new ActionStep(StepKind.Call, words, Span(node), at, MethodNode(targets[0].Method, scope.Self)) : new ActionStep(StepKind.Call, words + ", code that is not shown here", Span(node), at);
         }
 
@@ -682,6 +712,7 @@ public sealed partial class SceneLogicExtractor
         int site = targets is [var counted] && delegates.OnlyUse(method, name) && CodeModel.BodyOf(counted.Method) is { } entered ? sites.Get(entered, Place.Body, scope) : -1;
         string words = Words.Title(method.Name);
         if (targets.Count != 1) { steps.Add(new ActionStep(StepKind.Call, words, Span(name), site)); return; }
+        if (code.IsIterator(targets[0].Method)) { steps.Add(new ActionStep(StepKind.Call, $"Start {Words.Lower(method.Name)}; it runs a piece each time it is asked", Span(name), -1)); return; }
         if (!effects.HasEffects(targets[0].Method)) { Detail(name, site, steps); return; }
         string id = MethodNode(targets[0].Method, scope.Self);
         steps.Add(new ActionStep(methods[id].IsCosmetic ? StepKind.Visual : StepKind.Call, words, Span(name), site, id));
@@ -691,6 +722,8 @@ public sealed partial class SceneLogicExtractor
     private void HandedOver(ArgumentListSyntax? arguments, IMethodSymbol? method, string who, Binding scope, StepList steps, string? aside = null)
     {
         string words = aside ?? $"code given to {who}, which decides when it runs";
+        if (aside == null && arguments?.Parent is InvocationExpressionSyntax wrap && sequences.IsWrapper(wrap))
+            words = $"code given to {Words.Lower(method!.Name)}, which runs it only for values that are asked for" + (sequences.IsEverAsked(wrap) ? "" : "; nothing ever asks, so none of it runs");
         foreach (var argument in arguments?.Arguments ?? [])
         {
             var value = CodeModel.Strip(argument.Expression);
