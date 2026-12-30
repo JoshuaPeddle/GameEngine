@@ -31,9 +31,12 @@ namespace GameEngine.Editor.Controls
         private static readonly TimeSpan DiskCheck = TimeSpan.FromSeconds(1);
 
         private readonly CodePanel _code = new();
-        private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*") };
+        // Below this there is no room for both, and the button turns from one to the other.
+        private const double RoomForBoth = 1000;
+
+        private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*"), RowDefinitions = new RowDefinitions("*,Auto") };
         private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#333"), ResizeDirection = GridResizeDirection.Columns };
-        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 12, 10), Padding = new Thickness(10, 3) };
+        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 12, 4), Padding = new Thickness(12, 2) };
         private readonly DispatcherTimer _clock;
         private readonly Dictionary<string, CodeEditorViewModel> _opened = new();
         private readonly Dictionary<string, string> _texts = new();
@@ -59,6 +62,14 @@ namespace GameEngine.Editor.Controls
             AutomationProperties.SetName(_toggle, "Show logic graph");
             Graph.SourcePicked += span => _ = GoToAsync(span);
             _toggle.IsCheckedChanged += (_, _) => Arrange();
+            SizeChanged += (_, change) =>
+            {
+                // Code comes first where only one fits, and both come back when there is room again.
+                var (had, has) = (change.PreviousSize.Width >= RoomForBoth, change.NewSize.Width >= RoomForBoth);
+                if (had != has || change.PreviousSize.Width == 0)
+                    _toggle.IsChecked = has;
+                Arrange();
+            };
             _code.Editor.TextArea.TextView.BackgroundRenderers.Add(_pointed);
             _code.Editor.TextArea.Caret.PositionChanged += (_, _) =>
             {
@@ -66,10 +77,11 @@ namespace GameEngine.Editor.Controls
                 PointAt(0);
             };
 
-            var codeSide = new Grid { Children = { _code, _toggle } };
             Grid.SetColumn(_splitter, 1);
             Grid.SetColumn(Graph, 2);
-            _grid.Children.AddRange([codeSide, _splitter, Graph]);
+            Grid.SetRow(_toggle, 1);
+            Grid.SetColumnSpan(_toggle, 3);
+            _grid.Children.AddRange([_code, _splitter, Graph, _toggle]);
             Content = _grid;
 
             _clock = new DispatcherTimer(LiveProjectViewModel.Interval, DispatcherPriority.Background, (_, _) => Tick());
@@ -88,7 +100,7 @@ namespace GameEngine.Editor.Controls
         public Func<CancellationToken, Task>? BeforeReading { get; set; }
 
         /// <summary>The graph is up to date with the code as it is now.</summary>
-        public bool IsSettled => _reading == null && !_textChanged && _source != null;
+        public bool IsSettled => _reading == null && !_textChanged && _source != null && _projectFile == _editor?.ProjectEditor.ProjectFolderPath;
 
         private void Watch(AssetEditorViewModel? editor)
         {
@@ -118,9 +130,19 @@ namespace GameEngine.Editor.Controls
         private void Arrange()
         {
             var shown = _toggle.IsChecked == true;
-            _splitter.IsVisible = Graph.IsVisible = shown;
-            _grid.ColumnDefinitions[1].Width = new GridLength(shown ? 5 : 0);
-            _grid.ColumnDefinitions[2].Width = shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            var both = shown && Bounds.Width >= RoomForBoth;
+            Graph.IsVisible = shown;
+            _splitter.IsVisible = both;
+            _code.IsVisible = both || !shown;
+            var (code, line, graph) = (_grid.ColumnDefinitions[0], _grid.ColumnDefinitions[1], _grid.ColumnDefinitions[2]);
+            (code.MinWidth, graph.MinWidth) = both ? (480, 300) : (0, 0);
+            line.Width = new GridLength(both ? 5 : 0);
+            // The splitter's own widths are kept while both stay on screen.
+            if (both && code.Width.IsStar && graph.Width.IsStar && code.Width.Value > 0 && graph.Width.Value > 0)
+                return;
+
+            code.Width = both || !shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            graph.Width = shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             if (!shown)
                 _reading?.Cancel();
         }
@@ -128,11 +150,20 @@ namespace GameEngine.Editor.Controls
         /// <summary>Looks for something to follow. Runs on a timer while the control is on screen.</summary>
         public void Tick()
         {
-            if (!Graph.IsEffectivelyVisible || _editor?.ProjectEditor.ProjectFolderPath is not { Length: > 0 } project || !File.Exists(project))
+            if (!Graph.IsEffectivelyVisible || _editor?.ProjectEditor.ProjectFolderPath is not { Length: > 0 } project )
                 return;
 
             if (project != _projectFile)
+            {
+                if (!File.Exists(project))
+                {
+                    if (_source != null || Graph.Status.Length == 0)
+                        Graph.Tell($"There is no project file at {project}, so there is nothing to read.");
+                    return;
+                }
+
                 Start(project);
+            }
 
             NoteTyping();
             // What is typed during a reading is read right after it, not instead of it. Starting over
@@ -277,15 +308,25 @@ namespace GameEngine.Editor.Controls
 
         private async Task GoToAsync(SourceSpan span)
         {
-            if (_editor == null || !_editor.Code.Show(span.FilePath) || _editor.Code.Document is not { } document)
+            var read = Graph.Shown?.Compilation.SyntaxTrees.FirstOrDefault(tree => tree.FilePath == span.FilePath)?.ToString();
+            if (_editor == null || read == null || !_editor.Code.Show(span.FilePath) || _editor.Code.Document is not { } document)
                 return;
 
             await document.InitializeAsync();
+            var (found, problem) = await Task.Run(() => SourcePlace.Find(span, read, document.SourceCode));
+            if (found is not { } line)
+            {
+                Graph.Tell(problem!);
+                return;
+            }
+
             // The code panel shows a file's text a moment after it was read.
             Dispatcher.UIThread.Post(() =>
             {
                 var editor = _code.Editor;
-                var line = Math.Clamp(LineOf(span, editor.Text), 1, editor.LineCount);
+                if (_editor.Code.Document != document || line > editor.LineCount)
+                    return;
+
                 var place = editor.Document.GetLineByNumber(line);
                 var text = editor.Document.GetText(place);
                 // Marked and not selected: the next key press would replace a selection.
@@ -326,23 +367,6 @@ namespace GameEngine.Editor.Controls
                 foreach (var line in textView.VisualLines.Where(line => line.FirstDocumentLine.LineNumber == Line))
                     drawingContext.FillRectangle(Fill, new Rect(0, line.VisualTop - textView.VerticalOffset, textView.Bounds.Width, line.Height));
             }
-        }
-
-        // The graph may have been read a few keystrokes ago, so the line is looked for near where it was.
-        private static int LineOf(SourceSpan span, string text)
-        {
-            var wanted = span.Code.Split('\n')[0].Trim();
-            var lines = text.Split('\n');
-            for (var away = 0; away < 300; away++)
-            {
-                foreach (var line in new[] { span.StartLine + away, span.StartLine - away })
-                {
-                    if (line >= 1 && line <= lines.Length && lines[line - 1].Contains(wanted, StringComparison.Ordinal))
-                        return line;
-                }
-            }
-
-            return span.StartLine;
         }
     }
 }

@@ -17,6 +17,8 @@ public sealed class GraphCanvas : Control
     public const float MinimumZoom = 0.05f;
     public const float MaximumZoom = 2.5f;
 
+    private static readonly IPen FocusPen = new Pen(Brush.Parse("#7FB2FF"), 2);
+
     private GraphView? graph;
     private PaintState state = new();
     private Point pressed;
@@ -29,8 +31,11 @@ public sealed class GraphCanvas : Control
         ClipToBounds = true;
         Focusable = true;
         SizeChanged += (_, _) => { if (fitPending) Fit(); };
+        GotFocus += (_, _) => InvalidateVisual();
+        LostFocus += (_, _) => InvalidateVisual();
     }
 
+    public event Action<GraphView>? Shown;
     public event Action<GraphNode?, GraphRow?>? Selected;
     public event Action<GraphNode, GraphRow?>? Opened;
 
@@ -48,6 +53,7 @@ public sealed class GraphCanvas : Control
     public void Show(GraphView view, bool keepPlace = false)
     {
         graph = view;
+        Shown?.Invoke(view);
         if (keepPlace) InvalidateVisual();
         else Fit();
     }
@@ -169,6 +175,54 @@ public sealed class GraphCanvas : Control
         Selected?.Invoke(node, row);
     }
 
+    // Arrows move from step to step, Space goes to the step's code, Enter opens what it leads to.
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (graph == null || graph.Nodes.Count == 0 || e.KeyModifiers != KeyModifiers.None) return;
+        var node = graph.Nodes.FirstOrDefault(n => n.Id == state.SelectedNode);
+        var row = state.SelectedRow != null && node?.Rows.Contains(state.SelectedRow) == true ? state.SelectedRow : null;
+        switch (e.Key)
+        {
+            case Key.Down or Key.Up or Key.Left or Key.Right when node == null: Highlight(graph.Nodes[0], null); break;
+            case Key.Down: Step(1); break;
+            case Key.Up: Step(-1); break;
+            case Key.Right: Beside(1); break;
+            case Key.Left: Beside(-1); break;
+            case Key.Space when node != null: Select(node, row); break;
+            case Key.Enter when node != null:
+                if ((row?.Target ?? node.MethodId) != null || node.IsExpanded) Opened?.Invoke(node, row); else Select(node, row);
+                break;
+            default: return;
+        }
+        e.Handled = true;
+
+        // Through the rows of a card, then on to the next card.
+        void Step(int by)
+        {
+            int at = row == null ? -1 : node!.Rows.ToList().IndexOf(row), next = at + by;
+            if (next >= -1 && next < node!.Rows.Count) { Highlight(node, next < 0 ? null : node.Rows[next]); return; }
+            int card = graph!.Nodes.IndexOf(node!) + by;
+            if (card >= 0 && card < graph.Nodes.Count) Highlight(graph.Nodes[card], by < 0 ? graph.Nodes[card].Rows.LastOrDefault() : null);
+        }
+
+        // The nearest card on that side, looking across from where the reader is.
+        void Beside(int side)
+        {
+            float x = node!.Bounds.MidX, y = row == null ? node.Bounds.Top : node.Bounds.Top + row.Top;
+            var next = graph!.Nodes.Where(n => n != node && (side > 0 ? n.Bounds.Left >= node.Bounds.Right : n.Bounds.Right <= node.Bounds.Left))
+                .MinBy(n => Math.Abs(n.Bounds.MidX - x) + 2 * Math.Max(0, Math.Max(n.Bounds.Top - y, y - n.Bounds.Bottom)));
+            if (next != null) Highlight(next, null);
+        }
+    }
+
+    // Selects without going anywhere, for moving about.
+    private void Highlight(GraphNode node, GraphRow? row)
+    {
+        State = state with { SelectedNode = node.Id, SelectedRow = row };
+        Reveal(row == null ? SKRect.Create(node.Bounds.Left, node.Bounds.Top, node.Bounds.Width, Math.Min(node.Bounds.Height, 60)) : SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
+    }
+
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
@@ -193,6 +247,7 @@ public sealed class GraphCanvas : Control
     {
         if (graph != null) context.Custom(new Draw(new Rect(Bounds.Size), graph, state, Pan, Zoom));
         else context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        if (IsFocused) context.DrawRectangle(FocusPen, new Rect(Bounds.Size).Deflate(1));
     }
 
     private sealed class Draw(Rect bounds, GraphView graph, PaintState state, SKPoint pan, float zoom) : ICustomDrawOperation

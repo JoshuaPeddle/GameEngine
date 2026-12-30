@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
@@ -36,6 +37,10 @@ public sealed class LogicPanel : UserControl
     private readonly Button play = new() { Content = "Play and trace" };
     private readonly CheckBox looks = new() { Content = "Visual changes" };
     private readonly CheckBox details = new() { Content = "Code details" };
+    private readonly CheckBox asList = new() { Content = "As a list" };
+    private readonly StepTextList list = new() { IsVisible = false, Background = Back };
+    // What this is, for somebody who has never seen it.
+    private readonly TextBlock about = new() { Foreground = Ink, FontSize = 12.5, Margin = new Thickness(12, 8, 12, 0), TextWrapping = TextWrapping.Wrap, Text = "What this scene does, in plain words, read from its code. Click a step to see its line." };
     private readonly TextBlock status = new() { Foreground = Quiet, FontSize = 12, Margin = new Thickness(12, 6), TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock where = new() { Foreground = Ink, FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly SelectableTextBlock source = new() { Foreground = Ink, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Menlo,Consolas,DejaVu Sans Mono,monospace"), FontSize = 11.5, Padding = new Thickness(10) };
@@ -91,7 +96,24 @@ public sealed class LogicPanel : UserControl
         Canvas.Opened += OnOpened;
 
         fading.Tick += (_, _) => Fade();
-        tools.Children.AddRange([looks, details, fit, play]);
+        tools.Children.AddRange([looks, details, asList, fit, play]);
+        ToolTip.SetTip(about, "Reading does not run the game's code. Opening a project evaluates its build files, as the editor always has.");
+        AutomationProperties.SetName(scenes, "Scene shown in the graph");
+        AutomationProperties.SetName(contents, "Parts of the scene");
+        AutomationProperties.SetName(Canvas, "Drawing of the scene's steps");
+        AutomationProperties.SetHelpText(Canvas, "Arrow keys move from step to step. Space goes to a step's code. Enter opens what it leads to. Turn on As a list to read the steps as text.");
+        AutomationProperties.SetName(status, "What the graph shows");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        asList.IsCheckedChanged += (_, _) =>
+        {
+            list.IsVisible = asList.IsChecked == true;
+            Canvas.IsVisible = !list.IsVisible;
+            list.Show(list.IsVisible ? Canvas.Graph : null);
+        };
+        Canvas.Shown += view => { if (list.IsVisible) list.Show(view); };
+        list.Chosen += (node, row) => Canvas.Select(node, row);
+        list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
+        list.Opened += OnOpened;
         DockPanel.SetDock(back, Dock.Left);
         DockPanel.SetDock(tools, Dock.Right);
         heading.Margin = new Thickness(12, 0);
@@ -110,7 +132,8 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(bar, Dock.Top);
         DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
-        middle.Children.AddRange([bar, playNote, legend, Canvas]);
+        DockPanel.SetDock(about, Dock.Top);
+        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list } }]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -161,9 +184,9 @@ public sealed class LogicPanel : UserControl
                 bar.Children.Insert(1, scenes);
                 tools.Margin = new Thickness(12, 0, 12, 8);
                 DockPanel.SetDock(tools, Dock.Top);
-                middle.Children.Insert(1, tools);
+                middle.Children.Insert(2, tools);
                 DockPanel.SetDock(status, Dock.Bottom);
-                middle.Children.Insert(2, status);
+                middle.Children.Insert(3, status);
             }
             else
             {

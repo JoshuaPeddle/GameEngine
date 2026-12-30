@@ -307,6 +307,9 @@ public static class GraphPainter
         }
     }
 
+    // The word a row starts with.
+    public static string Word(RowKind kind) => Chip(kind).Label;
+
     public static readonly string CountsLegend = "×12  ran 12 times in this run, from wherever it was called.   not yet  has not run in this run; it still might.   ?  cannot be counted here.";
 
     public static readonly string RowsLegend = "A bracketed row runs only if the line above it holds. … stands for more conditions; open the card to see them all. AS CODE is shown as written because it could not be put into words.";

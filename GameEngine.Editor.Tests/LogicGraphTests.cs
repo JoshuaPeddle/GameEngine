@@ -253,6 +253,155 @@ public class LogicGraphTests
         Assert.That(Graph.Scene!.Name, Is.EqualTo("HopScene"));
     }
 
+    // The reviewer's case: the same words in two methods, and the graph older than the code.
+    [AvaloniaTest]
+    public void AStepNeverLeadsIntoAnotherMethodWithTheSameWords()
+    {
+        Open();
+        File.WriteAllText(PathOf("HopScene.cs"), Scene.Replace("    private void Win()", "    private void Lose()\n    {\n        score = 100;\n    }\n    private void Win()").Replace("        Win();", "        Win();\n        if (score < 0)\n            Lose();"));
+        Edit("HopScene.cs");
+
+        // Broken code keeps the last graph, while its lines move.
+        Code.Document.Insert(Code.Text.IndexOf("    private int score;", StringComparison.Ordinal), "    void Broken( {\n\n\n\n");
+        Wait(() => Graph.Status.Contains("last version without any", StringComparison.Ordinal));
+
+        foreach (var method in new[] { "Win", "Lose" })
+        {
+            var node = Graph.Canvas.Graph!.Nodes.First(n => n.Title == method);
+            Graph.Canvas.Select(node, node.Rows.First(r => r.Text == "Score = 100"));
+            Wait(() => _panel.PointedLine > 0);
+            var lines = Code.Text.Split('\n');
+            Assert.That(lines.Take(_panel.PointedLine).Last(l => l.Contains("private void")), Does.Contain(method));
+            Code.TextArea.Caret.Line = 1;
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaTest]
+    public void AStepThatIsGoneSaysSoAndMovesNothing()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var node = Graph.Canvas.Graph!.Nodes.First(n => n.Title == "Win");
+        var row = node.Rows.First(r => r.Text == "Score = 100");
+        Code.Document.Replace(Code.Text.IndexOf("score = 100;", StringComparison.Ordinal), "score = 100;".Length, "score = ;");
+        Code.TextArea.Caret.Line = 1;
+        Dispatcher.UIThread.RunJobs();
+
+        Graph.Canvas.Select(node, row);
+        Wait(() => Graph.Status.Contains("has changed in Win", StringComparison.Ordinal));
+
+        Assert.That((_panel.PointedLine, Code.TextArea.Caret.Line), Is.EqualTo((0, 1)));
+    }
+
+    [AvaloniaTest]
+    public void TheCodeIsStillFollowedWithoutItsProjectFile()
+    {
+        Open();
+        Edit("HopScene.cs");
+        File.Delete(PathOf("Hop.csproj"));
+
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "lives += 5;"));
+        Wait(() => Rows.Contains("Lives +5"));
+        Assert.That(_opened, Is.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public void AProjectThatIsNotThereIsNotCalledUpToDate()
+    {
+        Open();
+        Edit("HopScene.cs");
+
+        Editor.ProjectEditor.ProjectFolderPath = PathOf("Gone.csproj");
+        _panel.Tick();
+
+        Assert.That(_panel.IsSettled, Is.False);
+        Assert.That(Graph.Status, Does.Contain("no project file"));
+    }
+
+    [AvaloniaTest]
+    public void ThePanelSaysWhatItIsAndCanBeReadWithoutTheDrawing()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var names = _panel.GetVisualDescendants().OfType<Control>().Select(Avalonia.Automation.AutomationProperties.GetName).OfType<string>().ToList();
+        Assert.That(names, Is.SupersetOf(new[] { "Scene shown in the graph", "Drawing of the scene's steps", "Logic graph" }));
+        Assert.That(_panel.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text), Has.Some.StartsWith("What this scene does, in plain words"));
+
+        _panel.GetVisualDescendants().OfType<CheckBox>().Single(b => Equals(b.Content, "As a list")).IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        var list = _panel.GetVisualDescendants().OfType<StepTextList>().Single();
+        var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(list);
+        Assert.That(Spoken(peer).ToList(), Has.Some.Contains("if score > 3: Win"));
+
+        list.SelectedItem = list.Items.OfType<StepTextList.Line>().First(l => l.Text.Trim() == "Score = 100");
+        list.ScrollIntoView(list.SelectedIndex);
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(list.ContainerFromIndex(list.SelectedIndex)!.Focus(), Is.True);
+        _window.KeyPress(Avalonia.Input.Key.Space, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Space, " ");
+        Wait(() => _panel.PointedLine == 15);
+
+        static IEnumerable<string> Spoken(Avalonia.Automation.Peers.AutomationPeer peer) => peer.GetChildren().SelectMany(child => Spoken(child).Prepend(child.GetName()));
+    }
+
+    [AvaloniaTest]
+    public void TheGraphCanBeWalkedWithTheKeyboard()
+    {
+        Open();
+        Edit("HopScene.cs");
+        Graph.Canvas.Focus();
+
+        void Key(Avalonia.Input.Key key, Avalonia.Input.PhysicalKey physical) { _window.KeyPress(key, Avalonia.Input.RawInputModifiers.None, physical, null); Dispatcher.UIThread.RunJobs(); }
+        var reached = new HashSet<string>();
+        for (var i = 0; i < 40; i++)
+        {
+            Key(Avalonia.Input.Key.Down, Avalonia.Input.PhysicalKey.ArrowDown);
+            if (Graph.Canvas.State.SelectedRow?.Text is not { } text)
+                continue;
+            reached.Add(text);
+            if (text == "Score = 100")
+                break;
+        }
+
+        Assert.That(reached, Is.SupersetOf(new[] { "Win", "Score = 100" }));
+        Assert.That(_panel.PointedLine, Is.Zero, "moving about goes nowhere yet");
+        Key(Avalonia.Input.Key.Space, Avalonia.Input.PhysicalKey.Space);
+        Wait(() => _panel.PointedLine == 15);
+
+        Graph.Canvas.Focus();
+        Key(Avalonia.Input.Key.Enter, Avalonia.Input.PhysicalKey.Enter);
+        Assert.That(Graph.Page, Is.InstanceOf<LogicPage.Method>());
+    }
+
+    [AvaloniaTest]
+    public void ASmallWindowKeepsTheCodeUsable()
+    {
+        Open();
+        Edit("HopScene.cs");
+        _window.Width = 760;
+        _window.Height = 480;
+        Dispatcher.UIThread.RunJobs();
+        _window.CaptureRenderedFrame();
+
+        var toggle = _panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph"));
+        Assert.That((Code.IsEffectivelyVisible, Graph.IsEffectivelyVisible, toggle.IsEffectivelyVisible), Is.EqualTo((true, false, true)));
+        Assert.That(Code.Bounds.Width, Is.GreaterThan(400));
+        Assert.That(Overlaps(toggle, _panel.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CaretStatus")), Is.False);
+
+        toggle.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.That((Code.IsEffectivelyVisible, Graph.IsEffectivelyVisible), Is.EqualTo((false, true)));
+        Assert.That(Graph.Bounds.Width, Is.GreaterThan(600));
+
+        _window.Width = 1500;
+        Dispatcher.UIThread.RunJobs();
+        _window.CaptureRenderedFrame();
+        Assert.That((Code.IsEffectivelyVisible, Graph.IsEffectivelyVisible), Is.EqualTo((true, true)));
+
+        bool Overlaps(Control a, Control b) => Place(a).Intersects(Place(b));
+        Avalonia.Rect Place(Control c) => new(Avalonia.VisualExtensions.TranslatePoint(c, default, _window)!.Value, c.Bounds.Size);
+    }
+
     // Going to a line must not leave its text selected, or the next key would replace it.
     [AvaloniaTest]
     public void TypingAfterGoingToALineKeepsThatLine()
