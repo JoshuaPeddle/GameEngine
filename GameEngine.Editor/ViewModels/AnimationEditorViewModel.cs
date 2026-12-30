@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using GameEngine.Editor.Models;
 using GameEngine.Editor.Services;
 using ReactiveUI;
+using ReactiveUI.Binding;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
