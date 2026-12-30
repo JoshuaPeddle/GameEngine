@@ -57,7 +57,10 @@ internal static class PlayLoop
 
     private static string Explain(Exception exception)
     {
-        var cause = exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
+        // These two only say that something else went wrong.
+        var cause = exception;
+        while (cause is TargetInvocationException or TypeInitializationException && cause.InnerException is { } inner)
+            cause = inner;
         return cause switch
         {
             // Versions are compared before a game is started, so this is an engine that says it is

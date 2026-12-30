@@ -71,6 +71,7 @@ internal sealed class RunOperations(EditorSession session)
             if (build.Assembly == null)
                 return DescribeBuild(build, []);
 
+            await project.Builder.FetchWhatPlayingNeedsAsync(build.Assembly, progress, stop);
             progress.Latest = "Running the game.";
             var response = await project.Player.StartAsync(
                 build.Assembly, plan, view ?? new PlayView(), screenshot ?? true, TimeSpan.FromSeconds(DefaultPlaySeconds), stop, sources);
