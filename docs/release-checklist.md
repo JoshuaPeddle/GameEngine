@@ -10,13 +10,12 @@ The name is **Playhatch**, with package id and command `playhatch`. `nameConfirm
 
 - **Needs:** a trademark search for software and games in the countries that matter to you, by you or a professional. Start with [Canada](https://ised-isde.canada.ca/cipo/trademark-search/srch), the [USA](https://tmsearch.uspto.gov/), the [EU](https://euipo.europa.eu/eSearch/) and [WIPO](https://branddb.wipo.int/). Search for "Playhatch" and for "Hatch". Nothing in this repository is a legal check.
 - **What to look at first.** playhatch.com was the web site of Hatch, a game streaming service owned by Rovio. The service [closed at the end of 2020](https://www.gamedeveloper.com/game-platforms/rovio-quietly-shutters-game-streaming-service-hatch), and Rovio [announced in 2022](https://rovio.com/articles/rovio-ramps-down-hatch-game-streaming-tech) that it was winding the company down. The domain is still registered and showed no page on 2026-12-29. A trademark can outlive a service.
-- **Free on 2026-12-29:** `playhatch` on nuget.org, npm, PyPI and crates.io, in the MCP registry, and as a GitHub account name.
 - **Then** set `nameConfirmed` to `true`.
 - **If the search says no:** change `name`, `packageId` and `command` in `site/product.json`, replace the wordmark files and `logo.svg` in `site/assets`, render `social.png` again (the command is in `site/social.html`), and run `dotnet run site/build.cs -- write`. After publishing, a new name means a new package.
 
 ## 2. Get the web address
 
-Suggested: **playhatch.dev**, which suits a developer tool. It was not registered on 2026-12-29. The site also works where it is, at https://joshuapeddle.com/GameEngine/, at no cost.
+The site works where it is, at https://joshuapeddle.com/GameEngine/, at no cost. An address of its own is optional.
 
 - **Needs:** a domain registrar account and a yearly fee, then [a custom domain in the Pages settings](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site), then `site` in `site/product.json`.
 - **Do it before publishing the package.** The address is inside the package and in the MCP registry, and old versions keep the old one.
