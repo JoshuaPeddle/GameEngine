@@ -219,21 +219,31 @@ All the licences suit a public repo and commercial games. None was added. The ca
 lines on Skia, which is already a dependency. Drawing directly gives headless PNG export, level of
 detail and live highlights from the same code.
 
-## Next step: a panel in the editor
+## In the editor
 
-`LogicPanel` is a plain Avalonia `UserControl` with no window. The hookup in `GameEngine.Editor`
-comes in two steps.
+The graph sits beside the code editor, on the Code tab. The **Graph** button under the code hides it.
 
-**First, the graph alone:**
+- **It follows the file being edited.** A scene's file shows that scene. Any other file shows the
+  scene on screen if that uses it, or else the nearest one that does.
+- **It follows the edit.** Unsaved typing counts, and so does an agent changing files on disk. What
+  an edit changed is marked in the colour the code editor uses, named under the graph, and fades
+  after six seconds. Moving code or changing a comment marks nothing. While the code has errors,
+  the last version without any stays.
+- **It goes both ways.** The caret selects the step for its line. Clicking a step goes to its line,
+  in another file if need be.
+- **With "Follow changes" on,** it also moves to what an agent just changed.
+- **It never gets in the way.** Reading, comparing and layout run in the background, 0.35 seconds
+  after the last key press. Nothing runs while the graph cannot be seen, so the level view has the
+  machine to itself. Typing into Emberbrook while it was
+  being read again and again, 99 of 100 key presses waited under 20 ms and the longest 39 ms, no
+  more than with the graph hidden (31 ms and 115 ms, on a machine busy with other builds).
 
-1. Reference `GameEngine.Editor.Graph`, and place a `LogicPanel` with `ShowsSource = false` and
-   `ShowsPlay = false` in a tab next to the code editor.
-2. Expose the live `Compilation` from `SceneProjectCompiler`. On each recompile, call
-   `panel.UpdateAsync(LogicProject.From(projectPath, compilation))`.
-3. When another scene is opened, call `panel.OpenSceneAsync(name)`. On `SourcePicked`, select the
-   line in the code editor. When the caret moves, call `panel.ShowLine(file, line)`.
+`CodeAndGraph` holds the code panel and the graph; `LiveLogicSource` opens the project once and then
+swaps in the files that changed. The rest of the editor knows nothing of either. Two costs: the
+project is opened a second time beside the scene compiler, which takes memory, and changes in other
+projects that the game references show only after the project is opened again.
 
-**Then Play:** set `ShowsPlay = true`, and ship the worker beside the editor.
+**Next: Play.** Set `ShowsPlay = true` and ship the worker beside the editor.
 
 **Later: show a slow-script report on the graph.** A [script report](19-script-reports.md) names what
 made a frame slow as a `Method` and a `Line`. The graph knows the source of every step, so it can
@@ -251,7 +261,6 @@ another hour. On that basis:
 
 | Piece | Size |
 |---|---|
-| Editor panel, graph alone | Under a session |
 | Compare two versions: colour steps an agent added, changed or removed | One session |
 | Search, "what changes this value?", keyboard navigation | One session |
 | Recognise new Core helpers, levels and more collision styles | One session, then small updates |

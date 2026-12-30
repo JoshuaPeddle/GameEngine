@@ -32,7 +32,7 @@ namespace GameEngine.Editor.Controls
         private readonly CodePanel _code = new();
         private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*") };
         private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#333"), ResizeDirection = GridResizeDirection.Columns };
-        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 16, 0) };
+        private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 12, 10), Padding = new Thickness(10, 3) };
         private readonly DispatcherTimer _clock;
         private readonly Dictionary<string, CodeEditorViewModel> _opened = new();
         private readonly Dictionary<string, string> _texts = new();
@@ -44,6 +44,9 @@ namespace GameEngine.Editor.Controls
         // The file the graph was last turned to, and the one a reading under way is turning it to.
         private CodeEditorViewModel? _followed;
         private CodeEditorViewModel? _turningTo;
+        // The game before the last change, for when the editor turns to another scene because of it.
+        private LogicProject? _before;
+        private DateTime _changedAt;
         private DateTime _typedAt;
         private DateTime _checkedAt;
         private bool _textChanged;
@@ -142,6 +145,7 @@ namespace GameEngine.Editor.Controls
             _texts.Clear();
             Remember(_editor!.Code.Document);
             _followed = _turningTo = null;
+            _latest = _before = null;
             // On this thread, where the scene compiler does the same, so that they take turns.
             if (OpenProject == null)
                 LogicProject.Prepare();
@@ -196,7 +200,7 @@ namespace GameEngine.Editor.Controls
                     try
                     {
                         var read = await source.ReadAsync(texts, cancel.Token);
-                        var whole = read ?? Graph.Shown;
+                        var whole = read ?? _latest;
                         return (read, turned && document != null && whole != null ? whole.SceneFor(source.NameOf(document.FilePath), onScreen, cancel.Token) : null);
                     }
                     finally
@@ -208,6 +212,10 @@ namespace GameEngine.Editor.Controls
                     return;
 
                 _followed = document;
+                if (project != null)
+                    (_before, _changedAt) = (_latest, DateTime.UtcNow);
+                _latest = project ?? _latest;
+                var isFresh = DateTime.UtcNow - _changedAt < Graph.ChangesShownFor;
                 if (Graph.Shown == null || project != null && Graph.Scene == null)
                 {
                     if (project != null)
@@ -218,11 +226,11 @@ namespace GameEngine.Editor.Controls
                     if (project != null)
                         await Graph.UpdateAsync(project);
                     if (scene != null && scene != Graph.Scene?.Name)
-                        await Graph.OpenSceneAsync(scene);
+                        await Graph.OpenSceneAsync(scene, isFresh ? _before : null);
                 }
 
                 _caretMoved |= turned || project != null;
-                if (project != null && _editor.Live.Follow && !_code.Editor.TextArea.IsKeyboardFocusWithin)
+                if ((project != null || turned && isFresh) && _editor.Live.Follow && !_code.Editor.TextArea.IsKeyboardFocusWithin)
                     Graph.RevealChanges();
             }
             catch (OperationCanceledException)
@@ -243,6 +251,7 @@ namespace GameEngine.Editor.Controls
             }
         }
 
+        private LogicProject? _latest;
         private readonly SemaphoreSlim _oneAtATime = new(1, 1);
 
         private void FollowCaret()

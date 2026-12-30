@@ -76,12 +76,13 @@ public class LogicGraphTests
         _opened = 0;
         _window = new AssetEditorWindow { Width = 1500, Height = 900 };
         _window.Show();
-        Editor.ProjectEditor.ProjectFolderPath = project;
-        Editor.Live.Open(project, Path.Combine(Path.GetTempPath(), "ge-graph-state-" + Guid.NewGuid().ToString("N")));
         Editor.SelectedTab = (int)EditorTab.Code;
         Dispatcher.UIThread.RunJobs();
         _panel = _window.GetVisualDescendants().OfType<CodeAndGraph>().Single();
+        // Before there is a project, because the window's own timer may look for one at any moment.
         _panel.OpenProject = open;
+        Editor.ProjectEditor.ProjectFolderPath = project;
+        Editor.Live.Open(project, Path.Combine(Path.GetTempPath(), "ge-graph-state-" + Guid.NewGuid().ToString("N")));
     }
 
     private CSharpCompilation Compile() => CSharpCompilation.Create("Hop",
@@ -109,6 +110,7 @@ public class LogicGraphTests
             Editor.Live.Tick();
             _panel.Tick();
             Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Thread.Sleep(10);
         }
     }
@@ -173,6 +175,30 @@ public class LogicGraphTests
         Assert.That(Graph.Status, Is.EqualTo("Changed: Tick."));
         Wait(() => Graph.Canvas.State.Changes == null);
         Assert.That(Graph.Status, Does.Not.Contain("Changed"));
+    }
+
+    [AvaloniaTest]
+    public void AChangeThatTurnsTheEditorToAnotherSceneIsMarkedThere()
+    {
+        Open();
+        Edit("HopScene.cs");
+
+        File.WriteAllText(PathOf("Choices.cs"), "public class Choices { private int picked; public void Pick() => picked = 7; }");
+        Editor.Code.Show(PathOf("Choices.cs"));
+        Wait(() => Graph.Scene!.Name == "MenuScene" && Marked.Any());
+
+        Assert.That(Marked, Is.EqualTo(new[] { "Picked = 7" }));
+    }
+
+    [AvaloniaTest]
+    public void WhatIsFollowedIsLargeEnoughToRead()
+    {
+        Open();
+        Edit("HopScene.cs");
+        Graph.Canvas.Look(default, 0.2f);
+
+        Code.TextArea.Caret.Line = 16;
+        Wait(() => Graph.Canvas.Zoom >= GraphCanvas.Readable);
     }
 
     [AvaloniaTest]
@@ -281,25 +307,49 @@ public class LogicGraphTests
         Code.Document.Insert(at, "// \n");
         at += 3;
 
-        var slowest = TimeSpan.Zero;
-        var clock = Stopwatch.StartNew();
         var typed = 0;
-        while (clock.Elapsed < TimeSpan.FromSeconds(8))
+        Type(10);
+        var with = Type(50);
+        Assert.That(Graph.Shown!.Compilation.SyntaxTrees.First(tree => tree.FilePath.EndsWith("SceneEmberbrook.cs", StringComparison.Ordinal)).ToString(), Does.Contain("// aaa"), "nothing was read while typing");
+        _window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph")).IsChecked = false;
+        var without = Type(50);
+
+        TestContext.Out.WriteLine($"key presses wait, in ms, middle / 99th of 100 / longest: {Told(with)} with the graph, {Told(without)} without");
+        // Other work on the machine can hold up any one key press, so the slowest is only reported.
+        Assert.That(with[with.Count * 99 / 100], Is.LessThan(Math.Max(50, without[without.Count * 99 / 100] * 3)));
+
+        // Bursts of keys with pauses for a reading to run in. Whatever the window does in one go,
+        // a key pressed at that moment has to wait for, so all of it is measured.
+        List<double> Type(int keys)
         {
-            // Bursts with a pause long enough for a reading to start, so that typing meets it.
-            var began = Stopwatch.GetTimestamp();
-            Code.Document.Insert(at + typed++, "a");
-            Editor.Live.Tick();
-            _panel.Tick();
-            Dispatcher.UIThread.RunJobs();
-            var took = Stopwatch.GetElapsedTime(began);
-            if (took > slowest)
-                slowest = took;
-            Thread.Sleep(typed % 10 == 0 ? 900 : 30);
+            var took = new List<double>();
+            for (var i = 0; i < keys; i++)
+            {
+                Busy(() => Code.Document.Insert(at + typed++, "a"));
+                for (var pause = Stopwatch.StartNew(); pause.ElapsedMilliseconds < (typed % 10 == 0 ? 2500 : 60);)
+                {
+                    Thread.Sleep(5);
+                    Busy(() => { });
+                }
+            }
+
+            void Busy(Action first)
+            {
+                var began = Stopwatch.GetTimestamp();
+                first();
+                Editor.Live.Tick();
+                _panel.Tick();
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                took.Add(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+            }
+
+            took.Sort();
+            return took;
         }
 
-        TestContext.Out.WriteLine($"{typed} key presses, the slowest took {slowest.TotalMilliseconds:0} ms");
-        Assert.That(slowest.TotalMilliseconds, Is.LessThan(150));
-        Assert.That(File.ReadAllText(file), Does.Not.StartWith("/"));
+        static string Told(List<double> took) => $"{took[took.Count / 2]:0.0} / {took[took.Count * 99 / 100]:0.0} / {took[^1]:0.0}";
+        Assert.That(File.ReadAllText(file), Does.Not.Contain("// aaa"));
     }
 }

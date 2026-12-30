@@ -268,10 +268,12 @@ public sealed class LogicPanel : UserControl
         return ReadAsync(name, isEdit: true);
     }
 
-    public Task OpenSceneAsync(string name)
+    // `since` is the game before an edit, when the scene is opened because of that edit: what
+    // it changed is marked.
+    public Task OpenSceneAsync(string name, LogicProject? since = null)
     {
         StopPlaying();
-        return ReadAsync(name, isEdit: false);
+        return ReadAsync(name, isEdit: false, since);
     }
 
     private void ListScenes(string? selected)
@@ -282,7 +284,7 @@ public sealed class LogicPanel : UserControl
         filling = false;
     }
 
-    private async Task ReadAsync(string name, bool isEdit)
+    private async Task ReadAsync(string name, bool isEdit, LogicProject? since = null)
     {
         if (project is not { } from) return;
         reading?.Cancel();
@@ -302,7 +304,8 @@ public sealed class LogicPanel : UserControl
             }
             if (!samePlace) { history.Clear(); toggled.Clear(); }
             var logic = read.Logic;
-            var before = samePlace ? previous ?? scene!.Logic : null;
+            var before = samePlace ? previous ?? scene!.Logic
+                : since != null && since.Scenes.Any(s => s.Name == name) ? (await workspace.ReadAsync(since, name, cancel.Token)).Value?.Logic : null;
             var page = samePlace ? Page : new LogicPage.Overview();
             var options = Options(logic, page);
             // Comparing and laying out a large scene takes longer than a key press may wait.

@@ -81,26 +81,36 @@ public sealed class GraphCanvas : Control
         return (new SKPoint(x - area.Left * zoom, y - area.Top * zoom), zoom);
     }
 
-    // Brings part of the graph into view, moving no further than that takes.
+    // The smallest size at which rows can be read without leaning in.
+    public const float Readable = 0.8f;
+
+    // Brings part of the graph into view at a size that can be read, moving no further than that takes.
     public void Reveal(SKRect area)
     {
         if (Bounds.Width < 1) return;
+        if (Zoom < Readable)
+        {
+            float w = (float)Bounds.Width / 2, h = (float)Bounds.Height / 2;
+            Glide(new SKPoint(w - area.MidX * Readable, h - area.MidY * Readable), Readable);
+            return;
+        }
         const float margin = 24;
         float left = area.Left * Zoom + Pan.X, top = area.Top * Zoom + Pan.Y, right = area.Right * Zoom + Pan.X, bottom = area.Bottom * Zoom + Pan.Y;
         float width = (float)Bounds.Width, height = (float)Bounds.Height;
         float x = left < margin || right - left > width - margin * 2 ? margin - left : right > width - margin ? width - margin - right : 0;
         float y = top < margin || bottom - top > height - margin * 2 ? margin - top : bottom > height - margin ? height - margin - bottom : 0;
         if (Math.Abs(x) + Math.Abs(y) < 1) return;
-        Glide(new SKPoint(Pan.X + x, Pan.Y + y));
+        Glide(new SKPoint(Pan.X + x, Pan.Y + y), Zoom);
     }
 
     private int gliding;
 
-    private void Glide(SKPoint to)
+    private void Glide(SKPoint to, float zoom)
     {
         int mine = ++gliding;
-        if (TopLevel.GetTopLevel(this) is not { } window) { Look(to, Zoom); return; }
+        if (TopLevel.GetTopLevel(this) is not { } window) { Look(to, zoom); return; }
         var from = Pan;
+        float size = Zoom;
         TimeSpan? began = null;
         window.RequestAnimationFrame(Next);
 
@@ -109,6 +119,7 @@ public sealed class GraphCanvas : Control
             if (mine != gliding) return;
             began ??= now;
             double part = Math.Min(1, (now - began.Value).TotalMilliseconds / 220), eased = 1 - Math.Pow(1 - part, 3);
+            Zoom = (float)(size + (zoom - size) * eased);
             Pan = new SKPoint((float)(from.X + (to.X - from.X) * eased), (float)(from.Y + (to.Y - from.Y) * eased));
             InvalidateVisual();
             if (part < 1) window.RequestAnimationFrame(Next);
