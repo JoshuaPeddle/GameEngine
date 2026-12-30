@@ -72,23 +72,15 @@ namespace GameEngine.Demo
             fpsCursor.AddComponent(new CText(">", FpsFontSize) { ShouldDraw = false });
 
             // Menu navigation
-            inputManager.ActionMapper.MapActionToComponent<CTransform>("Right", sceneCursor, (transform, isActive)  =>
-            {
-                if (isActive && !isOnFpsMenu)
-                {
-                    isOnFpsMenu = true;
-                    SetMenuVisibility(entityManager, true);
-                }
-            }, oneShot: true);
+            inputManager.OnPressed("Right", () => ShowFpsMenu(true));
+            inputManager.OnPressed("Left", () => ShowFpsMenu(false));
 
-            inputManager.ActionMapper.MapActionToComponent<CTransform>("Left", sceneCursor, (transform, isActive) =>
+            void ShowFpsMenu(bool show)
             {
-                if (isActive && isOnFpsMenu)
-                {
-                    isOnFpsMenu = false;
-                    SetMenuVisibility(entityManager, false);
-                }
-            }, oneShot: true);
+                if (isOnFpsMenu == show) return;
+                isOnFpsMenu = show;
+                SetMenuVisibility(entityManager, show);
+            }
 
             // Scene menu actions
             inputManager.ActionMapper.MapActionToComponent<CTransform>("Up", sceneCursor, (transform, isActive) =>

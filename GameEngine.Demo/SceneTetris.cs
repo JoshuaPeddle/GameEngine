@@ -44,7 +44,6 @@ namespace GameEngine.Demo
         private readonly List<Entity> ghostBlocks = [];
         private readonly List<Entity> previewBlocks = [];
 
-        private Entity inputCarrier = null!;
         private CText scoreText = null!;
         private CText linesText = null!;
         private CText levelText = null!;
@@ -136,8 +135,7 @@ namespace GameEngine.Demo
 
         private void BuildLabels(EntityManager entityManager)
         {
-            inputCarrier = AddLabelEntity(entityManager, "score", new Vec2(PreviewX, 380), "Score 0", 28);
-            scoreText = inputCarrier.GetComponent<CText>();
+            scoreText = AddLabelEntity(entityManager, "score", new Vec2(PreviewX, 380), "Score 0", 28).GetComponent<CText>();
             linesText = AddLabel(entityManager, "lines", new Vec2(PreviewX, 420), "Lines 0", 24);
             levelText = AddLabel(entityManager, "level", new Vec2(PreviewX, 456), "Level 0", 24);
 
@@ -210,25 +208,13 @@ namespace GameEngine.Demo
                 softDropHeld = held;
             });
 
-            BindOneShot(inputManager, "Rotate", () => board.Rotate());
-            BindOneShot(inputManager, "HardDrop", () =>
+            inputManager.OnPressed("Rotate", () => board.Rotate());
+            inputManager.OnPressed("HardDrop", () =>
             {
                 board.HardDrop();
                 fallTimer = 0;
             });
-            BindOneShot(inputManager, "Restart", () => resetScene?.Invoke(null));
-        }
-
-        // MapActionToComponent gives the one-shot edge detection. The entity it is mapped to is
-        // held from when it was created rather than looked up, because entities a scene creates
-        // are not visible to a tag query until the manager's next update.
-        private void BindOneShot(InputManager inputManager, string action, Action onPress)
-        {
-            inputManager.ActionMapper.MapActionToComponent<CText>(action, inputCarrier, (_, isActive) =>
-            {
-                if (isActive)
-                    onPress();
-            }, oneShot: true);
+            inputManager.OnPressed("Restart", () => resetScene?.Invoke(null));
         }
 
         public override void Update(EntityManager entityManager, SystemContainer systems, double deltaSeconds)

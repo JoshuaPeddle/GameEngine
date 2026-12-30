@@ -18,7 +18,11 @@ namespace GameEngine.Core
         public Stream Open(string path)
         {
             ArgumentException.ThrowIfNullOrEmpty(path);
+            return ScriptStats.Read(path, OpenFile);
+        }
 
+        private Stream OpenFile(string path)
+        {
             if (Path.IsPathRooted(path))
                 return File.OpenRead(path);
 

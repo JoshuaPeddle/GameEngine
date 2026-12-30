@@ -22,4 +22,5 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+  <Import Project="../GameEngine.Analyzers/FromSource.targets" />
 </Project>
