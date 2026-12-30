@@ -44,7 +44,7 @@ New here? Start with the [agent guide](agent-guide.md).
 
 Create a game project. *changes.*
 
-Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want.
+Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want, or start empty.
 
 Arguments:
 
@@ -52,6 +52,7 @@ Arguments:
 - `displayName` (string): Name players see. Defaults to the project name.
 - `applicationId` (string): Store identifier like com.mystudio.spacejelly, the same on Android and iOS. Without one the project keeps a placeholder that stores reject.
 - `orientation` (one of `any`, `landscape`, `portrait`): Which way a phone is held. Defaults to any.
+- `empty` (boolean): Start with an empty scene, without the sample's level, pictures, sound and tests. Better for a game that is nothing like the sample. Defaults to false.
 
 ## project_open
 
@@ -90,7 +91,7 @@ Arguments:
 
 Look up the engine. *reads.*
 
-Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members. Ask for everything you need at once.
+Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.
 
 Arguments:
 
@@ -144,16 +145,18 @@ Arguments:
 
 Change part of a file. *can replace or delete.*
 
-Replaces exact pieces of text in a file. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable.
+Replaces exact pieces of text in one file or several. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable. Example: {"path":"src/MyGame/MainScene.cs","edits":[{"find":"int lives = 3;","replace":"int lives = 5;"}]}
 
 Arguments:
 
-- `path` (string, required): Path relative to the project.
 - `edits` (list of objects, required): Replacements, made in order.
+  - `path` (string): Only to change another file than 'path' in the same call.
   - `find` (string, required): Exact text to find, including indentation. It has to occur exactly once unless 'all' is true.
   - `replace` (string, required): Text to put in its place. Empty deletes it.
   - `all` (boolean): Replace every occurrence.
-- `revision` (string): Refuse if the file is no longer at this revision.
+  - `times` (integer): Refuse unless it occurs exactly this often, and replace all of them.
+- `path` (string): File to change, relative to the project.
+- `revision` (string): Refuse if the file is no longer at this revision. Only when one file is changed.
 
 ## files_delete
 
@@ -194,16 +197,23 @@ Arguments:
 
 Edit or create a level. *can replace or delete.*
 
-Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked \*: CTransform (position\*, velocity, scale, rotation, layer); CBoundingBox (size\*, blockVision\*, blockMovement\*); CAnimation (animationName\*); CInput; CMovement (speed\*, maxSpeed\*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { "x": 0, "y": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box.
+Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked \*: CTransform (position\*, velocity, scale, rotation, layer); CBoundingBox (size\*, blockVision\*, blockMovement\*); CAnimation (animationName\*); CInput; CMovement (speed\*, maxSpeed\*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { "x": 0, "y": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box. Example: {"level":"level2","create":true,"changes":[{"action":"map","map":{"tileSize":32,"rows":["########","#..o...#","########"],"legend":{"#":{"tag":"wall","components":[{"type":"CAnimation","animationName":"Block"},{"type":"CBoundingBox","size":{"x":32,"y":32},"blockMovement":true}]},"o":{"tag":"pickup","components":[{"type":"CAnimation","animationName":"Pickup"},{"type":"CBoundingBox","size":{"x":16,"y":16}}]}}}},{"action":"add","tag":"sign","components":[{"type":"CTransform","position":{"x":48,"y":48}}]}]}
 
 Arguments:
 
 - `level` (string, required): Path like src/MyGame/levels/level1.json, or just level1.
 - `changes` (list of objects, required)
-  - `action` (one of `add`, `remove`, `set`, `unset`, `retag`, `move`, `metadata`, required): add: a new entity from tag and components. remove: delete entities. set: add a component, or change only the given properties of one that is there (null clears a property). unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties.
+  - `action` (one of `add`, `remove`, `set`, `unset`, `retag`, `move`, `metadata`, `map`, required): add: a new entity from tag and components. remove: delete entities. set: add a component, or change only the given properties of one that is there (null clears a property). unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties. map: place many entities from rows of characters.
   - `entity` (integer): Number of the entity to act on, counted from 1 as level_read shows it. Numbers mean the level as it was before this call, even after earlier changes in the same call.
   - `tag` (string): For add: the new entity's tag. Otherwise acts on every entity with this tag, instead of 'entity'.
   - `components` (list of objects): For add: the components, each an object with a "type".
+  - `map` (object): For map: the whole layout. Each entity stands in the middle of its cell.
+    - `rows` (list of strings, required): One string per row, one character per cell, like ["#..#","####"]. A dot or a space is empty.
+    - `legend` (object, required): What each character places, like {"#":{"tag":"wall","components":[...]}}.
+    - `tileSize` (number, required): Virtual pixels per cell, across and down.
+    - `x` (number): Left edge of the first column. Defaults to 0.
+    - `y` (number): Top edge of the first row. Defaults to 0.
+    - `replace` (boolean): First remove every entity with a tag from the legend, so that a changed map can be sent again.
   - `repeat` (object): For add: lay out copies in a grid, offsetting each one's position. Saves writing a wall tile by tile.
     - `columns` (integer, required): Copies across.
     - `rows` (integer): Copies down. Defaults to 1.
@@ -230,23 +240,23 @@ No arguments.
 
 Add or replace a picture or sound. *changes, uses the network.*
 
-Adds a picture or a sound to the game and names it in assets.json. Give exactly one source: a file, inline base64, pixels (pixel art as text), shapes (vector drawing), tones (a sound effect) or generate (an image from ComfyUI, when the user runs it). A picture becomes an animation called 'name', ready for CAnimation and GetAnimation(name); pictures are shown back. Undoable.
+Adds a picture or a sound to the game and names it in assets.json. Give exactly one source: a file, inline base64, pixels (pixel art as text), shapes (vector drawing), tones (a sound effect) or generate (an image from ComfyUI, when the user runs it). A picture becomes an animation called 'name', ready for CAnimation and GetAnimation(name); pictures are shown back. Undoable. Example: {"name":"Coin","shapes":{"width":32,"height":32,"frames":[[{"kind":"circle","cx":16,"cy":16,"r":14,"fill":"#ffcc00","stroke":"#805000"}]]}} or {"name":"Pickup","tones":[{"wave":"square","frequency":660,"seconds":0.07},{"wave":"square","frequency":990,"seconds":0.12}]} or {"name":"Hero","pixels":{"palette":{"#":"#1d2b53"},"frames":[[".##.","####"]]}}
 
 Arguments:
 
 - `name` (string, required): Name the game uses: letters, digits and underscores, like Player or CoinPickup.
 - `file` (string): Path in the project, or a full path inside the projects folder or a folder the server was started with --import-from. PNG, JPEG, WAV, OGG or MP3.
 - `base64` (string): The file itself as base64, up to 5 MB.
-- `pixels` (object)
+- `pixels` (object): Pixel art: a palette, and rows of characters for each frame.
   - `palette` (object, required): Colour of each character used in the frames, like { "#": "#1d2b53", "o": "#ffa300" }. A dot or a space is transparent.
   - `frames` (list of arrays, required): One list of rows per animation frame, one character per pixel. Every row and frame is the same size. Example: [[".##.","#oo#",".##."]].
   - `scale` (integer): How many image pixels each drawn pixel becomes, 1 to 32. Defaults to 4.
-- `shapes` (object)
+- `shapes` (object): A vector drawing: a size, and a list of shapes for each frame.
   - `width` (integer, required): Width of one frame in pixels.
-  - `height` (integer, required): Height in pixels.
+  - `height` (integer, required): Height in pixels. Defaults to the width.
   - `frames` (list of arrays, required): One list of shapes per animation frame, drawn in order on a transparent background.
 - `tones` (list of objects): Tones played one after another. A pickup: square 660 for 0.07 s, then square 990 for 0.12 s.
-  - `wave` (one of `sine`, `square`, `triangle`, `saw`, `noise`, required): sine is soft, square and saw are retro, noise is for hits and explosions.
+  - `wave` (one of `sine`, `square`, `triangle`, `saw`, `noise`): sine is soft, square and saw are retro, noise is for hits and explosions. Defaults to square.
   - `frequency` (number, required): Pitch in hertz, 20 to 12000. 440 is a middle A. For noise, how bright it is.
   - `toFrequency` (number): Pitch to slide to: up for a jump or pickup, down for a shot or a fall.
   - `seconds` (number, required): Length, 0.01 to 5 seconds.
@@ -278,7 +288,7 @@ Arguments:
 
 Start playing a scene or level. *changes, uses the network.*
 
-Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.
+Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {"steps":[{"hold":["Right"],"ticks":60},{"hold":["Space"],"ticks":5},{"ticks":30,"screenshot":true}]}
 
 Arguments:
 
@@ -315,7 +325,7 @@ Arguments:
 
 Advance the running game. *changes.*
 
-Plays the running game forward with scripted input and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example steps: [{"hold":["Right"],"ticks":30},{"tap":{"x":100,"y":80}},{"ticks":60,"screenshot":true}].
+Plays the running game forward with scripted input (keys held, taps, and drags for swiping or pulling) and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example: {"steps":[{"hold":["Right"],"ticks":30},{"tap":{"x":100,"y":80}},{"drag":{"from":{"x":100,"y":200},"to":{"x":300,"y":200}},"ticks":12},{"ticks":60,"screenshot":true}]}
 
 Arguments:
 

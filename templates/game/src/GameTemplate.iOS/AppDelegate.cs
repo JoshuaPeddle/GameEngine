@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.iOS;
 using Foundation;
 using GameEngine.Core;
+using GameEngine.Core.Systems;
 using GameEngine.Runner.Avalonia;
 using System.Collections.Generic;
 
@@ -35,6 +36,7 @@ public partial class AppDelegate : AvaloniaAppDelegate<App>
         ObserveLifecycle("UISceneWillEnterForegroundNotification", HostState.Inactive);
         ObserveLifecycle("UISceneDidActivateNotification", HostState.Active);
         App.AssetSource = new FileAssetSource(NSBundle.MainBundle.BundlePath);
+        AudioBackends.Factory = () => new AppleAudioBackend();
         App.StartupScene = () => new MainScene();
         return base.CustomizeAppBuilder(builder);
     }

@@ -200,13 +200,7 @@ Agents tend to find one safe spot and stay there. Try the corners and edges on p
 
 ### A finished game is silent
 
-A new project does not switch sound on. For the desktop, set this in the desktop project's `Program.cs` before the game starts, with a reference to the `GameEngine.Audio.Sdl` package that is already in the project's `engine-packages` folder:
-
-```csharp
-GameEngine.Core.Systems.AudioBackends.Factory = GameEngine.Audio.Sdl.SdlAudioBackend.Create;
-```
-
-On a Mac or on Linux the player also needs the SDL2_mixer library, which is not in the package: `brew install sdl2_mixer`, or `libsdl2-mixer-2.0-0` on Debian and Ubuntu. This has not been tried on a clean machine. If a game stays silent on a Mac with Apple silicon, the library is in `/opt/homebrew/lib`, where a program may not look.
+A new game has sound on every platform. A game made with an early version of these tools may not: ask for a new project and compare its `Program.cs`. On ARM Linux the player needs the system's SDL2 library. A browser plays sound only after the first click or key.
 
 ### Another Mac will not open the package
 

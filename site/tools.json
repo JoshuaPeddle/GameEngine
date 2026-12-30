@@ -4,7 +4,7 @@
     {
       "name": "project_create",
       "title": "Create a game project",
-      "description": "Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want.",
+      "description": "Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want, or start empty.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -28,6 +28,10 @@
             ],
             "type": "string",
             "description": "Which way a phone is held. Defaults to any."
+          },
+          "empty": {
+            "type": "boolean",
+            "description": "Start with an empty scene, without the sample's level, pictures, sound and tests. Better for a game that is nothing like the sample. Defaults to false."
           }
         },
         "required": [
@@ -131,7 +135,7 @@
     {
       "name": "engine_reference",
       "title": "Look up the engine",
-      "description": "Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members. Ask for everything you need at once.",
+      "description": "Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -273,19 +277,19 @@
     {
       "name": "files_edit",
       "title": "Change part of a file",
-      "description": "Replaces exact pieces of text in a file. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable.",
+      "description": "Replaces exact pieces of text in one file or several. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable. Example: {\"path\":\"src/MyGame/MainScene.cs\",\"edits\":[{\"find\":\"int lives = 3;\",\"replace\":\"int lives = 5;\"}]}",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "path": {
-            "type": "string",
-            "description": "Path relative to the project."
-          },
           "edits": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Only to change another file than 'path' in the same call."
+                },
                 "find": {
                   "type": "string",
                   "description": "Exact text to find, including indentation. It has to occur exactly once unless 'all' is true."
@@ -297,6 +301,10 @@
                 "all": {
                   "type": "boolean",
                   "description": "Replace every occurrence."
+                },
+                "times": {
+                  "type": "integer",
+                  "description": "Refuse unless it occurs exactly this often, and replace all of them."
                 }
               },
               "required": [
@@ -307,13 +315,16 @@
             },
             "description": "Replacements, made in order."
           },
+          "path": {
+            "type": "string",
+            "description": "File to change, relative to the project."
+          },
           "revision": {
             "type": "string",
-            "description": "Refuse if the file is no longer at this revision."
+            "description": "Refuse if the file is no longer at this revision. Only when one file is changed."
           }
         },
         "required": [
-          "path",
           "edits"
         ],
         "additionalProperties": false
@@ -426,7 +437,7 @@
     {
       "name": "level_edit",
       "title": "Edit or create a level",
-      "description": "Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked *: CTransform (position*, velocity, scale, rotation, layer); CBoundingBox (size*, blockVision*, blockMovement*); CAnimation (animationName*); CInput; CMovement (speed*, maxSpeed*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { \"x\": 0, \"y\": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box.",
+      "description": "Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked *: CTransform (position*, velocity, scale, rotation, layer); CBoundingBox (size*, blockVision*, blockMovement*); CAnimation (animationName*); CInput; CMovement (speed*, maxSpeed*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { \"x\": 0, \"y\": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box. Example: {\"level\":\"level2\",\"create\":true,\"changes\":[{\"action\":\"map\",\"map\":{\"tileSize\":32,\"rows\":[\"########\",\"#..o...#\",\"########\"],\"legend\":{\"#\":{\"tag\":\"wall\",\"components\":[{\"type\":\"CAnimation\",\"animationName\":\"Block\"},{\"type\":\"CBoundingBox\",\"size\":{\"x\":32,\"y\":32},\"blockMovement\":true}]},\"o\":{\"tag\":\"pickup\",\"components\":[{\"type\":\"CAnimation\",\"animationName\":\"Pickup\"},{\"type\":\"CBoundingBox\",\"size\":{\"x\":16,\"y\":16}}]}}}},{\"action\":\"add\",\"tag\":\"sign\",\"components\":[{\"type\":\"CTransform\",\"position\":{\"x\":48,\"y\":48}}]}]}",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -447,10 +458,11 @@
                     "unset",
                     "retag",
                     "move",
-                    "metadata"
+                    "metadata",
+                    "map"
                   ],
                   "type": "string",
-                  "description": "add: a new entity from tag and components. remove: delete entities. set: add a component, or change only the given properties of one that is there (null clears a property). unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties."
+                  "description": "add: a new entity from tag and components. remove: delete entities. set: add a component, or change only the given properties of one that is there (null clears a property). unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties. map: place many entities from rows of characters."
                 },
                 "entity": {
                   "type": "integer",
@@ -466,6 +478,64 @@
                     "type": "object"
                   },
                   "description": "For add: the components, each an object with a \"type\"."
+                },
+                "map": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "One string per row, one character per cell, like [\"#..#\",\"####\"]. A dot or a space is empty."
+                    },
+                    "legend": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "tag": {
+                            "type": "string"
+                          },
+                          "components": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            },
+                            "description": "Its components, without a CTransform: the cell gives the position."
+                          }
+                        },
+                        "required": [
+                          "tag"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "What each character places, like {\"#\":{\"tag\":\"wall\",\"components\":[...]}}."
+                    },
+                    "tileSize": {
+                      "type": "number",
+                      "description": "Virtual pixels per cell, across and down."
+                    },
+                    "x": {
+                      "type": "number",
+                      "description": "Left edge of the first column. Defaults to 0."
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Top edge of the first row. Defaults to 0."
+                    },
+                    "replace": {
+                      "type": "boolean",
+                      "description": "First remove every entity with a tag from the legend, so that a changed map can be sent again."
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "legend",
+                    "tileSize"
+                  ],
+                  "additionalProperties": false,
+                  "description": "For map: the whole layout. Each entity stands in the middle of its cell."
                 },
                 "repeat": {
                   "type": "object",
@@ -567,7 +637,7 @@
     {
       "name": "asset_add",
       "title": "Add or replace a picture or sound",
-      "description": "Adds a picture or a sound to the game and names it in assets.json. Give exactly one source: a file, inline base64, pixels (pixel art as text), shapes (vector drawing), tones (a sound effect) or generate (an image from ComfyUI, when the user runs it). A picture becomes an animation called 'name', ready for CAnimation and GetAnimation(name); pictures are shown back. Undoable.",
+      "description": "Adds a picture or a sound to the game and names it in assets.json. Give exactly one source: a file, inline base64, pixels (pixel art as text), shapes (vector drawing), tones (a sound effect) or generate (an image from ComfyUI, when the user runs it). A picture becomes an animation called 'name', ready for CAnimation and GetAnimation(name); pictures are shown back. Undoable. Example: {\"name\":\"Coin\",\"shapes\":{\"width\":32,\"height\":32,\"frames\":[[{\"kind\":\"circle\",\"cx\":16,\"cy\":16,\"r\":14,\"fill\":\"#ffcc00\",\"stroke\":\"#805000\"}]]}} or {\"name\":\"Pickup\",\"tones\":[{\"wave\":\"square\",\"frequency\":660,\"seconds\":0.07},{\"wave\":\"square\",\"frequency\":990,\"seconds\":0.12}]} or {\"name\":\"Hero\",\"pixels\":{\"palette\":{\"#\":\"#1d2b53\"},\"frames\":[[\".##.\",\"####\"]]}}",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -612,7 +682,8 @@
               "palette",
               "frames"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "Pixel art: a palette, and rows of characters for each frame."
           },
           "shapes": {
             "type": "object",
@@ -623,7 +694,7 @@
               },
               "height": {
                 "type": "integer",
-                "description": "Height in pixels."
+                "description": "Height in pixels. Defaults to the width."
               },
               "frames": {
                 "type": "array",
@@ -635,12 +706,15 @@
                       "kind": {
                         "enum": [
                           "rect",
+                          "circle",
                           "ellipse",
+                          "line",
                           "polygon",
                           "path",
                           "text"
                         ],
-                        "type": "string"
+                        "type": "string",
+                        "description": "rect and ellipse take x, y, width and height; circle takes cx, cy and r; line takes two points and a stroke; polygon, path and text say below what they take."
                       },
                       "x": {
                         "type": "number",
@@ -656,6 +730,18 @@
                       "height": {
                         "type": "number"
                       },
+                      "cx": {
+                        "type": "number",
+                        "description": "circle: its middle, across."
+                      },
+                      "cy": {
+                        "type": "number",
+                        "description": "circle: its middle, down."
+                      },
+                      "r": {
+                        "type": "number",
+                        "description": "circle: its radius."
+                      },
                       "radius": {
                         "type": "number",
                         "description": "rect: how round the corners are."
@@ -665,7 +751,7 @@
                         "items": {
                           "type": "number"
                         },
-                        "description": "polygon: x and y of each corner in turn, like [0,0, 32,16, 0,32]."
+                        "description": "polygon: x and y of each corner in turn, like [0,0, 32,16, 0,32]. line: x and y of both ends."
                       },
                       "data": {
                         "type": "string",
@@ -712,7 +798,8 @@
               "height",
               "frames"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "A vector drawing: a size, and a list of shapes for each frame."
           },
           "tones": {
             "type": "array",
@@ -728,7 +815,7 @@
                     "noise"
                   ],
                   "type": "string",
-                  "description": "sine is soft, square and saw are retro, noise is for hits and explosions."
+                  "description": "sine is soft, square and saw are retro, noise is for hits and explosions. Defaults to square."
                 },
                 "frequency": {
                   "type": "number",
@@ -748,7 +835,6 @@
                 }
               },
               "required": [
-                "wave",
                 "frequency",
                 "seconds"
               ],
@@ -848,7 +934,7 @@
     {
       "name": "play_start",
       "title": "Start playing a scene or level",
-      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.",
+      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {\"steps\":[{\"hold\":[\"Right\"],\"ticks\":60},{\"hold\":[\"Space\"],\"ticks\":5},{\"ticks\":30,\"screenshot\":true}]}",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1018,7 +1104,7 @@
     {
       "name": "play_step",
       "title": "Advance the running game",
-      "description": "Plays the running game forward with scripted input and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].",
+      "description": "Plays the running game forward with scripted input (keys held, taps, and drags for swiping or pulling) and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example: {\"steps\":[{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"drag\":{\"from\":{\"x\":100,\"y\":200},\"to\":{\"x\":300,\"y\":200}},\"ticks\":12},{\"ticks\":60,\"screenshot\":true}]}",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -4,9 +4,8 @@
 
 - **Make 3D games.** The tools are for 2D only. A separate set of 3D tools is planned and does not exist yet.
 - **Promise an iPhone build.** Every project has an iOS version, but no iPhone build has been proven yet.
-- **Hear.** An agent can check that a sound was played, not what it sounds like.
-- **Give a Mac or Linux game sound on its own.** Players need a separate library, SDL2_mixer. Without it the game runs silently.
+- **Hear.** New games play sound on every platform. An agent can check that a sound was played, not what it sounds like, so listen to it yourself.
 - **Change the title or icon of the desktop window.** The app's own icon can be changed.
 - **Publish.** Nothing is ever uploaded. Store accounts and signing certificates are yours to arrange.
 
-**Not tested by anyone yet:** running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.
+**Not tested by anyone yet:** listening to the sound of a finished package, running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.

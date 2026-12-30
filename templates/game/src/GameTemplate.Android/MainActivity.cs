@@ -4,6 +4,7 @@ using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
 using GameEngine.Core;
+using GameEngine.Core.Systems;
 using GameEngine.Runner.Avalonia;
 using System;
 using System.IO;
@@ -63,6 +64,7 @@ public class GameApplication : AvaloniaAndroidApplication<App>
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         App.AssetSource = new DelegateAssetSource(LoadFile);
+        AudioBackends.Factory = () => new AndroidAudioBackend(this, App.AssetSource);
         App.StartupScene = () => new MainScene();
 
         return base.CustomizeAppBuilder(builder).With(new AndroidPlatformOptions

@@ -1,0 +1,6 @@
+Make the game described below with the tools of the game engine server you are connected to. Use only those tools. Nobody will answer questions, so decide what is not said.
+
+Write tests that prove the rules work. Play the game yourself, look at it, and fix what is wrong or no fun. Then build a desktop package for this machine.
+
+You may be stopped at any moment, so keep the project in a state that compiles. When you are done, say in a few lines what works, what does not, and what you had to work around.
+

@@ -18,6 +18,12 @@ public sealed class OperationAttribute(string name, string title) : Attribute
     /// <summary>Repeating the call with the same arguments has no further effect.</summary>
     public bool Idempotent { get; init; }
 
+    /// <summary>
+    /// Arguments of one complete, useful call. It is part of the description and comes back with a
+    /// refusal, because some clients shorten or drop what a schema says about nested values.
+    /// </summary>
+    public string? Example { get; init; }
+
     /// <summary>Reaches beyond this machine, which includes restoring packages.</summary>
     public bool OpenWorld { get; init; }
 }

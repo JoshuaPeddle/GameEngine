@@ -9,7 +9,7 @@ using GameEngine.Editor.Operations.Workspace;
 
 namespace GameEngine.Editor.Operations.Packaging;
 
-public sealed record ReleasePackage(string Path, long Bytes, string Sha256, string Signing, string HowToRun);
+public sealed record ReleasePackage(string Path, long Bytes, string Sha256, string Signing, string HowToRun, string Licences, IReadOnlyList<string>? LicencesToLookUp = null);
 
 public sealed record ReleaseOutcome(ReleasePackage? Package, IReadOnlyList<BuildDiagnostic> Diagnostics, double Seconds, string Log);
 
@@ -21,11 +21,15 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 
     private const string OutputFolder = "artifacts";
 
-    // The day Google Play compares with: https://developer.android.com/studio/publish/app-signing
-    private static readonly DateTime GooglePlayNeedsKeysUntil = new(2033, 10, 22, 0, 0, 0, DateTimeKind.Utc);
 
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(40);
     private static readonly TimeSpan LockPatience = TimeSpan.FromMinutes(10);
+
+    // Everything a release build makes on the way, some hundred megabytes, goes here and not into
+    // the project's own bin and obj. It belongs to the session, which deletes it, or the next
+    // session does if this one is killed. Nothing in the project has to be told apart from the
+    // user's own files.
+    private string _intermediate = string.Empty;
 
     private string PackageName => $"{project.Game.Name}-{new ProjectSettings(project).Read().Version ?? "1.0"}";
 
@@ -34,10 +38,8 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
         using var held = await project.State.LockAsync("build", LockPatience, cancellation);
         var temporary = Path.Combine(project.SessionFolder, "release-" + Guid.NewGuid().ToString("n")[..6]);
         var work = Path.Combine(temporary, "out");
+        _intermediate = Path.Combine(temporary, "build");
         Directory.CreateDirectory(temporary);
-        DeleteLeftovers();
-        var ours = BuildFolders().Where(folder => !Directory.Exists(folder)).ToArray();
-        await File.WriteAllLinesAsync(LeftoversFile, ours, cancellation);
         try
         {
             return order.Platform switch
@@ -51,44 +53,8 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
         finally
         {
             Directory.Delete(temporary, recursive: true);
-
-            DeleteLeftovers();
         }
     }
-
-    // Hundreds of megabytes per platform that nothing needs once there is a package. What this
-    // builder is about to make is written down first, so that whoever comes after a build that
-    // was killed knows what may go and what was the user's own.
-    private string LeftoversFile => Path.Combine(project.State.Folder, "release-folders.txt");
-
-    private void DeleteLeftovers()
-    {
-        if (!File.Exists(LeftoversFile))
-            return;
-
-        var may = BuildFolders().ToHashSet();
-        foreach (var folder in File.ReadAllLines(LeftoversFile).Where(folder => may.Contains(folder) && Directory.Exists(folder)))
-            Directory.Delete(folder, recursive: true);
-        File.Delete(LeftoversFile);
-    }
-
-    /// <summary>Clears up after a release build that was killed. Leaves one that is running alone.</summary>
-    public async Task DeleteAbandonedAsync()
-    {
-        try
-        {
-            using var held = await project.State.LockAsync("build", TimeSpan.Zero, default);
-            DeleteLeftovers();
-        }
-        catch (Exception problem) when (problem is OperationException or IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private IEnumerable<string> BuildFolders() => project.Game.Heads.Values
-        .Select(head => Path.GetDirectoryName(Path.Combine(project.Files.Root, head))!).Append(project.Game.Folder).Distinct()
-        .SelectMany(folder => new[] { Path.Combine(folder, "bin", "Release"), Path.Combine(folder, "obj", "Release") })
-        .Where(project.Files.Contains);
 
     private async Task<ReleaseOutcome> DesktopAsync(ReleaseOrder order, string work, JobBoard.Progress progress, CancellationToken cancellation)
     {
@@ -104,6 +70,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
         foreach (var symbols in Directory.EnumerateFiles(work, "*.pdb"))
             File.Delete(symbols);
 
+        WriteNotices(head, runtime, work);
         var name = $"{PackageName}-{runtime}";
         var program = Path.GetFileNameWithoutExtension(head);
 
@@ -129,6 +96,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
             return Failed(outcome);
 
         progress.Latest = "Packing it.";
+        WriteNotices(project.Game.Heads[GamePlatform.Browser], null, Path.Combine(work, "wwwroot"));
         return Done(outcome, Zip(Path.Combine(work, "wwwroot"), $"{PackageName}-browser.zip", null), "not needed for the web",
             "Unpack it on any web server, or upload the zip to itch.io as an HTML game. Opening index.html from disk does not work.");
     }
@@ -153,6 +121,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
         var built = Directory.EnumerateFiles(work, "*" + extension).OrderByDescending(file => file.EndsWith("-Signed" + extension, StringComparison.Ordinal)).FirstOrDefault()
             ?? throw new OperationException($"The build succeeded but made no {extension}: {outcome.Tail(5)}");
 
+        WriteNotices(project.Game.Heads[GamePlatform.Android], null, null);
         var package = Path.Combine(temporary, "package" + extension);
         File.Move(built, package);
         progress.Latest = "Signing it.";
@@ -170,7 +139,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
             null => "unsigned: phones and Google Play refuse it",
             { IsDebugKey: true } => "debug key: installs on a phone for testing; Google Play refuses it",
             { } by when by.Sha256 == wanted?.Signs.Sha256 => $"release key '{alias}' of {wanted.Signs.Owner}, valid until {wanted.Expires:yyyy-MM-dd}, certificate SHA-256 {by.Sha256}"
-                + (wanted.Expires > GooglePlayNeedsKeysUntil ? string.Empty : ". GOOGLE PLAY REFUSES THIS KEY: it has to be valid until after 22 October 2033"),
+                + (!wanted.EndsTooEarlyForGooglePlay ? string.Empty : ". GOOGLE PLAY REFUSES THIS KEY: it has to be valid until after 22 October 2033"),
             { } by => $"the key of {by.Owner}, which was not asked for here; certificate SHA-256 {by.Sha256}"
         };
 
@@ -194,6 +163,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
             var signer = await AppleSignerAsync(archive, Path.GetDirectoryName(work)!, cancellation);
             if (signer?.Contains(signing.Certificate, StringComparison.OrdinalIgnoreCase) != true)
                 throw new OperationException($"The app was meant to be signed by '{signing.Certificate}', but reading it back shows {(signer == null ? "no valid signature" : $"'{signer}'")}. It was not kept.");
+            WriteNotices(head, null, null);
             return Done(device, Copy(archive, $"{PackageName}-ios.ipa"), $"certificate '{signer}'", "Upload it with Transporter, or install it with Xcode.");
         }
 
@@ -205,6 +175,7 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 
         var app = Directory.EnumerateDirectories(work, "*.app").FirstOrDefault()
             ?? throw new OperationException($"The build succeeded but made no .app: {outcome.Tail(5)}");
+        WriteNotices(head, null, null);
         return Done(outcome, await TarAsync(app, $"{PackageName}-ios-simulator.tar.gz", cancellation),
             "none: runs only in the iOS Simulator", "Unpack it and run 'xcrun simctl install booted' with the .app.");
     }
@@ -226,8 +197,19 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
     private async Task<ProcessOutcome> RunAsync(IReadOnlyList<string> arguments, JobBoard.Progress progress, CancellationToken cancellation)
     {
         progress.Latest = "Building.";
-        return await ProcessRunner.RunAsync(ProcessRunner.DotNet, [.. arguments, "-nologo", "-v", "minimal"], project.Files.Root, Patience, cancellation,
+        return await ProcessRunner.RunAsync(ProcessRunner.DotNet, [.. arguments, "-p:UseArtifactsOutput=true", $"-p:ArtifactsPath={_intermediate}", "-nologo", "-v", "minimal"], project.Files.Root, Patience, cancellation,
             line => progress.Latest = line.Trim(), project.PassedEnvironment);
+    }
+
+    private (Notices Notices, bool InPackage)? _notices;
+
+    private void WriteNotices(string head, string? runtime, string? into)
+    {
+        var record = Path.Combine(_intermediate, "obj", Path.GetFileNameWithoutExtension(head), "project.assets.json");
+        var notices = GameNotices.Collect(record, runtime);
+        _notices = (notices, into != null);
+        if (into != null)
+            File.WriteAllText(Path.Combine(into, GameNotices.FileName), notices.Text);
     }
 
     private ReleaseOutcome Failed(ProcessOutcome outcome)
@@ -238,9 +220,19 @@ public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 
     private ReleaseOutcome Done(ProcessOutcome outcome, string package, string signing, string howToRun)
     {
+        // A phone app is sealed once it is built, so there they lie beside it.
+        var licences = $"in the package, as {GameNotices.FileName}";
+        if (_notices is { InPackage: false } beside)
+        {
+            var file = Target(Path.GetFileNameWithoutExtension(package) + "-" + GameNotices.FileName);
+            File.WriteAllText(file, beside.Notices.Text);
+            licences = $"in {project.Files.Relative(file)}: show them in the game or on its store page";
+        }
+
         using var content = File.OpenRead(package);
         return new ReleaseOutcome(
-            new ReleasePackage(project.Files.Relative(package), content.Length, Convert.ToHexStringLower(SHA256.HashData(content)), signing, howToRun),
+            new ReleasePackage(project.Files.Relative(package), content.Length, Convert.ToHexStringLower(SHA256.HashData(content)), signing, howToRun, licences,
+                _notices?.Notices.Unknown is { Count: > 0 } unknown ? unknown : null),
             [], Math.Round(outcome.Duration.TotalSeconds, 1), string.Empty);
     }
 

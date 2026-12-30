@@ -120,7 +120,7 @@ If you are the agent, this order works well:
 
 At the end, tell the person what you could not check. You cannot hear sounds or run the finished package.
 
-**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it, in the package or on a screen in the game. These are [the engine's licence](https://github.com/JoshuaPeddle/GameEngine/blob/master/LICENSE) and the ones named in [the list of notices](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md). The tools do not add them for you yet.
+**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md).
 
 ## What it can and cannot do
 
@@ -130,12 +130,11 @@ At the end, tell the person what you could not check. You cannot hear sounds or 
 
 - **Make 3D games.** The tools are for 2D only. A separate set of 3D tools is planned and does not exist yet.
 - **Promise an iPhone build.** Every project has an iOS version, but no iPhone build has been proven yet.
-- **Hear.** An agent can check that a sound was played, not what it sounds like.
-- **Give a Mac or Linux game sound on its own.** Players need a separate library, SDL2_mixer. Without it the game runs silently.
+- **Hear.** New games play sound on every platform. An agent can check that a sound was played, not what it sounds like, so listen to it yourself.
 - **Change the title or icon of the desktop window.** The app's own icon can be changed.
 - **Publish.** Nothing is ever uploaded. Store accounts and signing certificates are yours to arrange.
 
-**Not tested by anyone yet:** running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.
+**Not tested by anyone yet:** listening to the sound of a finished package, running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.
 
 ## What it may touch
 
@@ -197,13 +196,7 @@ Agents tend to find one safe spot and stay there. Try the corners and edges on p
 
 ### A finished game is silent
 
-A new project does not switch sound on. For the desktop, set this in the desktop project's `Program.cs` before the game starts, with a reference to the `GameEngine.Audio.Sdl` package that is already in the project's `engine-packages` folder:
-
-```csharp
-GameEngine.Core.Systems.AudioBackends.Factory = GameEngine.Audio.Sdl.SdlAudioBackend.Create;
-```
-
-On a Mac or on Linux the player also needs the SDL2_mixer library, which is not in the package: `brew install sdl2_mixer`, or `libsdl2-mixer-2.0-0` on Debian and Ubuntu. This has not been tried on a clean machine. If a game stays silent on a Mac with Apple silicon, the library is in `/opt/homebrew/lib`, where a program may not look.
+A new game has sound on every platform. A game made with an early version of these tools may not: ask for a new project and compare its `Program.cs`. On ARM Linux the player needs the system's SDL2 library. A browser plays sound only after the first click or key.
 
 ### Another Mac will not open the package
 

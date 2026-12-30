@@ -48,16 +48,15 @@ Prefer to do it by hand? [The steps are below](#set-it-up-by-hand).
 
 - **Make 3D games.** The tools are for 2D only. A separate set of 3D tools is planned and does not exist yet.
 - **Promise an iPhone build.** Every project has an iOS version, but no iPhone build has been proven yet.
-- **Hear.** An agent can check that a sound was played, not what it sounds like.
-- **Give a Mac or Linux game sound on its own.** Players need a separate library, SDL2_mixer. Without it the game runs silently.
+- **Hear.** New games play sound on every platform. An agent can check that a sound was played, not what it sounds like, so listen to it yourself.
 - **Change the title or icon of the desktop window.** The app's own icon can be changed.
 - **Publish.** Nothing is ever uploaded. Store accounts and signing certificates are yours to arrange.
 
-**Not tested by anyone yet:** running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.
+**Not tested by anyone yet:** listening to the sound of a finished package, running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.
 
 **Anyone who can call the tools can run code as you.** They compile and run C#, like an assistant with a command line. Files outside your games folder are refused when an assistant asks for them, but this is not a sandbox. [How that works](docs/agent-guide.md#what-it-may-touch).
 
-**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it, in the package or on a screen in the game. These are [the engine's licence](https://github.com/JoshuaPeddle/GameEngine/blob/master/LICENSE) and the ones named in [the list of notices](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md). The tools do not add them for you yet.
+**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md).
 
 ## Set it up by hand
 

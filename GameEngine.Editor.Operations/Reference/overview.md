@@ -94,13 +94,14 @@ The short forms, which fail loudly where the longer ones ignore a mistake:
 A game made with an older engine may lack these. engine_reference describes the engine this server was built with; the compiler has the last word.
 
 Things that surprise people:
+- A sprite is drawn around its position, not down and right from it. A full-screen picture belongs at (VirtualWidth / 2, VirtualHeight / 2); at (0, 0) three quarters of it are off screen. With a CBoundingBox, the position is the top left of the box and the sprite is centred on the box.
 - Units are virtual pixels from the top left, y down, and seconds. The engine scales the scene to any window.
 - The background is white and text is black unless something else is drawn. For a coloured background, give a large entity a low Layer, or set Engine!.RenderOptions.Effects in Initialize (see 'effects').
 - An FPS counter is drawn until the scene turns it off: Engine!.RenderOptions.DrawFps = false.
-- CMovement(speed, maxSpeed): speed is an acceleration, maxSpeed is the speed. Velocity only moves an entity that has a CMovement, so a body that just flies takes new CMovement(0, itsTopSpeed). Without a CInput it keeps its velocity.
-- A CTransform position is the top left of the CBoundingBox, or the centre of the sprite when there is no box. A sprite is drawn at its own size, centred on the box. CTransform.Scale resizes it without changing the box.
+- CMovement(speed, maxSpeed): speed is an acceleration, maxSpeed is the speed. With a speed of 0, keys and swipes do nothing. Velocity only moves an entity that has a CMovement, so a body that just flies takes new CMovement(0, itsTopSpeed). Without a CInput it keeps its velocity.
+- A sprite is drawn at the size of its picture. CTransform.Scale resizes it, about its middle, without changing the box. A 1x1 picture with Scale = new Vec2(VirtualWidth, VirtualHeight) at the middle of the screen fills it with one colour.
 - Text needs a CTransform; it is centred on the position horizontally, and the position is its baseline.
-- New entities appear in queries from the next tick.
+- New entities appear in queries from the next tick, and destroyed ones leave them at the end of this one. Queries only ever return active entities.
 - Draw order is CTransform.Layer, then order of creation.
 - Do not name a type or namespace of the game Input, Audio or Entities: inside a scene those are its properties.
 - A scene that throws stops the engine; it does not throw out of a test or a tick by itself.

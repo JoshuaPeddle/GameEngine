@@ -18,6 +18,9 @@ In a scene:
 
 An animation that is not in assets.json throws and names the closest one. A sound that is not is skipped without a word.
 
-Audio is null when a host has no sound, and the template's platform projects do not register a sound backend, so test for null and never depend on it. Desktop sound comes from the package GameEngine.Audio.Sdl, already in the project's engine-packages: reference it from the desktop project and set AudioBackends.Factory = GameEngine.Audio.Sdl.SdlAudioBackend.Create before the app starts. Windows then has sound; a Mac or Linux player also needs SDL2_mixer installed, and hears nothing without it. While playing here, sounds are not heard but are listed with the tick they were asked for.
+Every version of a new game plays sound: WAV, OGG and MP3 on the desktop, WAV and OGG on Android, WAV and M4A on iOS and in every browser. WAV works everywhere. Audio is null only where a host has none, such as tests, so write Audio?.Play. Browsers stay silent until the player first clicks or presses a key.
 
 Images can also be drawn in code: make an SKBitmap with an SKCanvas and use new CAnimation(new Animation(bitmap, 1, 0)). Keep such bitmaps for as long as the game runs.
+This is SkiaSharp 4, which differs from older descriptions: engine_reference knows its types too (SKCanvas, SKPaint, SKPathBuilder). DrawOval(cx, cy, rx, ry) takes a middle and radii, not corners; DrawOval(SKRect, paint) takes a box. An outline needs Style = SKPaintStyle.Stroke; StrokeWidth alone still fills.
+
+A picture made anew each tick, for a renderer of your own: keep one SKBitmap at a low resolution, write its pixels through GetPixelSpan(), call NotifyPixelsChanged(), and show it on one entity in the middle of the screen with CTransform.Scale to size it up. That is cheaper than drawing it into a second, larger bitmap first.

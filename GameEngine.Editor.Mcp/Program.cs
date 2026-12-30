@@ -14,7 +14,15 @@ if (args.Contains("--help"))
         usage: GameEngine.Editor.Mcp --projects <folder> [options]
 
         {SessionArguments.Usage}
+          --list-tools                Print the names of the tools, one per line, and stop.
+          --help                      Show this.
         """);
+    return 0;
+}
+
+if (args.Contains("--list-tools"))
+{
+    Console.WriteLine(OperationCatalog.Describe(operations => string.Join('\n', operations.Select(operation => operation.Name))));
     return 0;
 }
 

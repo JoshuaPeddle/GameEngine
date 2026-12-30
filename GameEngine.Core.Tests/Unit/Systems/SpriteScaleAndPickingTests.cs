@@ -65,6 +65,56 @@ public class SpriteScaleAndPickingTests
         return target;
     }
 
+    // Three things games were said to suffer from. None of them happens; these keep it that way.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ASpriteTallerThanTheViewIsDrawnWithOrWithoutACamera(bool camera)
+    {
+        var manager = new EntityManager();
+        Sprite(manager, "panel", SolidTexture(40, Virtual * 3, SKColors.Red), new Vec2(Virtual / 2.0, Virtual / 2.0));
+        if (camera)
+            manager.CreateEntity("camera").AddComponent(new CCamera { Position = new Vec2(Virtual / 2.0, Virtual / 2.0) });
+
+        using var renderer = NewRenderSystem();
+        using var drawn = Render(renderer, SnapshotOf(manager));
+
+        Assert.That(CountRed(drawn), Is.EqualTo(40 * Virtual).Within(Virtual * 2));
+    }
+
+    [Test]
+    public void AnOutlineDrawnIntoAPictureIsSeen()
+    {
+        var picture = SolidTexture(60, 60, SKColors.White);
+        using (var canvas = new SKCanvas(picture))
+        using (var pen = new SKPaint { Color = SKColors.Red, Style = SKPaintStyle.Stroke, StrokeWidth = 4 })
+            canvas.DrawRect(new SKRect(10, 10, 50, 50), pen);
+        var manager = new EntityManager();
+        Sprite(manager, "framed", picture, new Vec2(100, 100));
+
+        using var renderer = NewRenderSystem();
+        using var drawn = Render(renderer, SnapshotOf(manager));
+
+        Assert.That(CountRed(drawn), Is.EqualTo(640).Within(60));
+    }
+
+    [Test]
+    public void AOnePixelPictureScaledToTheViewFillsItFromTheMiddleAndAQuarterFromTheCorner()
+    {
+        var manager = new EntityManager();
+        var full = Sprite(manager, "backdrop", SolidTexture(1, 1, SKColors.Red), new Vec2(Virtual / 2.0, Virtual / 2.0), new Vec2(Virtual, Virtual));
+        using var renderer = NewRenderSystem();
+        using var fromTheMiddle = Render(renderer, SnapshotOf(manager));
+
+        full.GetComponent<CTransform>().Position = Vec2.Zero;
+        using var fromTheCorner = Render(renderer, SnapshotOf(manager));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(CountRed(fromTheMiddle), Is.EqualTo(Virtual * Virtual));
+            Assert.That(CountRed(fromTheCorner), Is.EqualTo(Virtual * Virtual / 4).Within(Virtual));
+        });
+    }
+
     private static int CountRed(SKBitmap bitmap)
     {
         int count = 0;

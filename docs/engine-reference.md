@@ -277,8 +277,8 @@ When a frame is slow, `engine.StartScriptStats()` measures game logic and
 
 - Audio backends are available for iOS (AVFoundation), Android
   (SoundPool/MediaPlayer), and the browser (Web Audio with gesture unlock).
-  Mobile playback still needs physical-device acceptance checks. Desktop uses
-  SDL2_mixer; Linux and macOS hosts must supply its native mixer library.
+  Desktop decodes WAV, OGG and MP3 and mixes them itself, through SDL2, so a player installs
+  nothing. Mobile playback still needs physical-device acceptance checks.
   See [platform audio](11-platform-audio.md) for registration, lifecycle,
   mixer controls, formats and validation limits.
 - `Font` entries in the old `assets.txt` format are parsed but ignored; `assets.json` has
