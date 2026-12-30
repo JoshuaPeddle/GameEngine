@@ -219,21 +219,48 @@ All the licences suit a public repo and commercial games. None was added. The ca
 lines on Skia, which is already a dependency. Drawing directly gives headless PNG export, level of
 detail and live highlights from the same code.
 
-## Next step: a panel in the editor
+## In the editor
 
-`LogicPanel` is a plain Avalonia `UserControl` with no window. The hookup in `GameEngine.Editor`
-comes in two steps.
+The graph sits beside the code editor, on the Code tab. The **Graph** button below hides it.
 
-**First, the graph alone:**
+- **It follows the file being edited.** A scene's file shows that scene. Any other file shows the
+  scene on screen if that uses it, or else the nearest one that does.
+- **It follows the edit.** Unsaved typing counts, and so does an agent changing files on disk. What
+  an edit changed is marked in the colour the code editor uses, named under the graph, and fades
+  after six seconds. Moving code or changing a comment marks nothing. While the code has errors,
+  the last version without any stays.
+- **It goes both ways.** The caret selects the step for its line. Clicking a step goes to its line,
+  in another file if need be. When the code has been edited since the graph was read, the line is
+  looked for in the same method only. If it is gone or there are several, the panel says so and
+  stays where it is.
+- **It can be used without a mouse or without the drawing.** Arrow keys move from step to step, Space
+  goes to the code, and Enter opens what a step leads to. **As a list** shows the page as text, which
+  a screen reader can read.
+- **With "Follow changes" on,** it also moves to what an agent just changed.
+- **It keeps out of the way.** Reading, comparing and layout run in the background, 0.35 seconds
+  after the last key press. Nothing runs while the graph cannot be seen, so the level view has the
+  machine to itself. Typing into Emberbrook, the largest scene, while it was being read again and
+  again, 99 of 100 key presses waited under 41 ms, against 29 ms with the graph hidden. The longest
+  waited 83 ms, against 49 ms. That was on a machine busy with other builds, in four rounds each,
+  taken in turns.
+- **It never touches the text.** Going to a line marks it and does not select it, because the next key
+  would replace a selection. A test types with real key presses while slow readings run, and checks the
+  text after every key and in the saved file.
+- **It keeps up on slow machines.** A reading that has started is finished, and what was typed
+  meanwhile is read next. The graph is then at most one reading behind.
 
-1. Reference `GameEngine.Editor.Graph`, and place a `LogicPanel` with `ShowsSource = false` and
-   `ShowsPlay = false` in a tab next to the code editor.
-2. Expose the live `Compilation` from `SceneProjectCompiler`. On each recompile, call
-   `panel.UpdateAsync(LogicProject.From(projectPath, compilation))`.
-3. When another scene is opened, call `panel.OpenSceneAsync(name)`. On `SourcePicked`, select the
-   line in the code editor. When the caret moves, call `panel.ShowLine(file, line)`.
+**Reading does not run the game's code.** Opening a project does evaluate its build files, as the
+editor always has, and build files can run commands. Open only projects you trust.
 
-**Then Play:** set `ShowsPlay = true`, and ship the worker beside the editor.
+In a window narrower than 1,000 pixels there is no room for both, and the button turns from code to
+graph and back.
+
+`CodeAndGraph` holds the code panel and the graph; `LiveLogicSource` opens the project once and then
+swaps in the files that changed. The rest of the editor knows nothing of either. Two costs: the
+project is opened a second time beside the scene compiler, which takes memory, and changes in other
+projects that the game references show only after the project is opened again.
+
+**Next: Play.** Set `ShowsPlay = true` and ship the worker beside the editor.
 
 **Later: show a slow-script report on the graph.** A [script report](19-script-reports.md) names what
 made a frame slow as a `Method` and a `Line`. The graph knows the source of every step, so it can
@@ -251,7 +278,6 @@ another hour. On that basis:
 
 | Piece | Size |
 |---|---|
-| Editor panel, graph alone | Under a session |
 | Compare two versions: colour steps an agent added, changed or removed | One session |
 | Search, "what changes this value?", keyboard navigation | One session |
 | Recognise new Core helpers, levels and more collision styles | One session, then small updates |
