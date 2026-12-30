@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
@@ -36,6 +37,10 @@ public sealed class LogicPanel : UserControl
     private readonly Button play = new() { Content = "Play and trace" };
     private readonly CheckBox looks = new() { Content = "Visual changes" };
     private readonly CheckBox details = new() { Content = "Code details" };
+    private readonly CheckBox asList = new() { Content = "As a list" };
+    private readonly StepTextList list = new() { IsVisible = false, Background = Back };
+    // What this is, for somebody who has never seen it.
+    private readonly TextBlock about = new() { Foreground = Ink, FontSize = 12.5, Margin = new Thickness(12, 8, 12, 0), TextWrapping = TextWrapping.Wrap, Text = "What this scene does, in plain words, read from its code. Click a step to see its line." };
     private readonly TextBlock status = new() { Foreground = Quiet, FontSize = 12, Margin = new Thickness(12, 6), TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock where = new() { Foreground = Ink, FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly SelectableTextBlock source = new() { Foreground = Ink, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Menlo,Consolas,DejaVu Sans Mono,monospace"), FontSize = 11.5, Padding = new Thickness(10) };
@@ -59,6 +64,15 @@ public sealed class LogicPanel : UserControl
     private CancellationTokenSource? reading;
     private CancellationTokenSource? starting;
     private bool filling;
+    private readonly DockPanel left = new() { Background = Brush.Parse("#1D2027") };
+    private readonly DockPanel middle = new();
+    private readonly DockPanel bar = new() { Margin = new Thickness(12, 8), LastChildFill = true };
+    private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
+    // The version before the last edit, for as long as its changes are marked.
+    private SceneLogic? previous;
+    private readonly DispatcherTimer fading = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private DateTime changedAt;
+    private bool following;
 
     public LogicPanel() : this(new LogicWorkspace()) { }
 
@@ -81,14 +95,30 @@ public sealed class LogicPanel : UserControl
         Canvas.Selected += (node, row) => ShowSource(row?.Source ?? node?.Source);
         Canvas.Opened += OnOpened;
 
-        var bar = new DockPanel { Margin = new Thickness(12, 8), LastChildFill = true };
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { looks, details, fit, play } };
+        fading.Tick += (_, _) => Fade();
+        tools.Children.AddRange([looks, details, asList, fit, play]);
+        ToolTip.SetTip(about, "Reading does not run the game's code. Opening a project evaluates its build files, as the editor always has.");
+        AutomationProperties.SetName(scenes, "Scene shown in the graph");
+        AutomationProperties.SetName(contents, "Parts of the scene");
+        AutomationProperties.SetName(Canvas, "Drawing of the scene's steps");
+        AutomationProperties.SetHelpText(Canvas, "Arrow keys move from step to step. Space goes to a step's code. Enter opens what it leads to. Turn on As a list to read the steps as text.");
+        AutomationProperties.SetName(status, "What the graph shows");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        asList.IsCheckedChanged += (_, _) =>
+        {
+            list.IsVisible = asList.IsChecked == true;
+            Canvas.IsVisible = !list.IsVisible;
+            list.Show(list.IsVisible ? Canvas.Graph : null);
+        };
+        Canvas.Shown += view => { if (list.IsVisible) list.Show(view); };
+        list.Chosen += (node, row) => Canvas.Select(node, row);
+        list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
+        list.Opened += OnOpened;
         DockPanel.SetDock(back, Dock.Left);
         DockPanel.SetDock(tools, Dock.Right);
         heading.Margin = new Thickness(12, 0);
         bar.Children.AddRange([back, tools, heading]);
 
-        var left = new DockPanel { Background = Brush.Parse("#1D2027") };
         DockPanel.SetDock(scenes, Dock.Top);
         DockPanel.SetDock(status, Dock.Bottom);
         left.Children.AddRange([scenes, status, contents]);
@@ -99,11 +129,11 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(whereBar, Dock.Top);
         right.Children.AddRange([previewFrame, whereBar, sourceScroll]);
 
-        var middle = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
-        middle.Children.AddRange([bar, playNote, legend, Canvas]);
+        DockPanel.SetDock(about, Dock.Top);
+        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list } }]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -112,7 +142,7 @@ public sealed class LogicPanel : UserControl
         Grid.SetColumn(right, 3);
         grid.Children.AddRange([left, middle, splitter, right]);
         Content = grid;
-        DetachedFromVisualTree += (_, _) => { reading?.Cancel(); StopPlaying(); };
+        DetachedFromVisualTree += (_, _) => { reading?.Cancel(); fading.Stop(); StopPlaying(); };
         ShowSource(null);
     }
 
@@ -130,23 +160,106 @@ public sealed class LogicPanel : UserControl
     // A host can show the graph alone, and add Play when it is ready to.
     public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = playNote.IsVisible = value; if (!value) StopPlaying(); } }
 
+    private bool compact;
+
+    // For a narrow place beside something else: no list of contents, and the choice of scene
+    // and the tools in two rows above the graph.
+    public bool IsCompact
+    {
+        get => compact;
+        set
+        {
+            if (compact == value) return;
+            compact = value;
+            left.IsVisible = !value;
+            grid.ColumnDefinitions[0].Width = new GridLength(value ? 0 : 230);
+            if (value)
+            {
+                left.Children.Remove(scenes);
+                left.Children.Remove(status);
+                bar.Children.Remove(tools);
+                scenes.Width = 190;
+                scenes.Margin = new Thickness(10, 0, 0, 0);
+                DockPanel.SetDock(scenes, Dock.Left);
+                bar.Children.Insert(1, scenes);
+                tools.Margin = new Thickness(12, 0, 12, 8);
+                DockPanel.SetDock(tools, Dock.Top);
+                middle.Children.Insert(2, tools);
+                DockPanel.SetDock(status, Dock.Bottom);
+                middle.Children.Insert(3, status);
+            }
+            else
+            {
+                bar.Children.Remove(scenes);
+                middle.Children.Remove(tools);
+                middle.Children.Remove(status);
+                scenes.Width = double.NaN;
+                scenes.Margin = new Thickness(10, 10, 10, 6);
+                DockPanel.SetDock(scenes, Dock.Top);
+                left.Children.Insert(0, scenes);
+                left.Children.Insert(1, status);
+                tools.Margin = default;
+                DockPanel.SetDock(tools, Dock.Right);
+                bar.Children.Insert(1, tools);
+                if (scene != null) FillContents(scene.Logic);
+            }
+        }
+    }
+
+    // How long what an edit changed stays marked.
+    public TimeSpan ChangesShownFor { get; set; } = TimeSpan.FromSeconds(6);
+
+    // What the last edit changed. Empty once the marks have faded.
+    public LogicChanges Changes { get; private set; } = LogicChanges.None;
+
+    // The game the graph on screen was read from.
+    public LogicProject? Shown => shown;
+
     // An editor that shows the code itself can turn the panel's own copy off.
     public bool ShowsSource { get; set; } = true;
 
-    // Finds the step for a line of code, opens the behaviour it is in and selects it.
+    // Finds what a line of code became and selects it. Stays on the page that is open when the
+    // line is on it, and opens the behaviour it belongs to when it is not.
     public bool ShowLine(string filePath, int line)
     {
         if (scene is not { Logic: var logic }) return false;
-        var places = logic.Events.Select(e => (Page: (LogicPage)new LogicPage.Event(e.Id), e.Body)).Concat(logic.Methods.Values.Select(m => (Page: (LogicPage)new LogicPage.Method(m.Id), m.Body)));
-        var (page, step) = places.SelectMany(p => p.Body.Descendants().Select(s => (p.Page, Step: s)))
-            .Where(p => p.Step.Source.StartLine <= line && p.Step.Source.EndLine >= line && string.Equals(p.Step.Source.FilePath, filePath, StringComparison.Ordinal))
-            .OrderBy(p => p.Step.Source.EndLine - p.Step.Source.StartLine).ThenBy(p => p.Page == Page ? 0 : 1).FirstOrDefault();
-        if (step == null) return false;
-        if (page != Page) Open(page);
-        var node = Canvas.Graph?.Nodes.FirstOrDefault(n => n.Rows.Any(r => r.Source == step.Source) || n.Source == step.Source);
-        if (node == null) return true;
-        Canvas.Select(node, node.Rows.FirstOrDefault(r => r.Source == step.Source));
-        return true;
+        following = true;
+        try
+        {
+            if (Pick()) return true;
+            var places = logic.Events.Select(e => (Page: (LogicPage)new LogicPage.Event(e.Id), e.Body, e.Source)).Concat(logic.Methods.Values.Select(m => (Page: (LogicPage)new LogicPage.Method(m.Id), m.Body, m.Source)));
+            var page = places.SelectMany(p => p.Body.Descendants().Select(s => (p.Page, s.Source)).Append((p.Page, p.Source))).Where(p => Holds(p.Source)).OrderBy(p => p.Source.EndLine - p.Source.StartLine).FirstOrDefault().Page;
+            if (page == null) return false;
+            Open(page);
+            Pick();
+            return true;
+        }
+        finally { following = false; }
+
+        bool Holds(SourceSpan? span) => span != null && span.StartLine <= line && span.EndLine >= line && string.Equals(span.FilePath, filePath, StringComparison.Ordinal);
+
+        bool Pick()
+        {
+            if (Canvas.Graph is not { } graph) return false;
+            var (node, row, _) = graph.Nodes.SelectMany(n => n.Rows.SelectMany(r => (r.Sources.Count > 0 ? r.Sources : r.Source is { } one ? [one] : []).Select(s => (Node: n, Row: (GraphRow?)r, Span: s)))
+                    .Concat(n.Source is { } whole ? [(n, null, whole)] : []))
+                .Where(p => Holds(p.Span)).OrderBy(p => p.Span.EndLine - p.Span.StartLine).ThenBy(p => p.Row == null ? 1 : 0).FirstOrDefault();
+            if (node == null) return false;
+            if (Canvas.State.SelectedNode != node.Id || Canvas.State.SelectedRow != row) Canvas.Select(node, row);
+            Canvas.Reveal(row == null ? SkiaSharp.SKRect.Create(node.Bounds.Left, node.Bounds.Top, node.Bounds.Width, Math.Min(node.Bounds.Height, 60)) : SkiaSharp.SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
+            return true;
+        }
+    }
+
+    // Brings what the last edit changed into view, opening the behaviour when it is not on this page.
+    public void RevealChanges()
+    {
+        if (!Changes.Any || scene is not { Logic: var logic }) return;
+        if (Canvas.State.Changes is not { Any: true } && Changes.Changed.FirstOrDefault() is { } first) Open(logic.Methods.ContainsKey(first) ? new LogicPage.Method(first) : new LogicPage.Event(first));
+        if (Canvas.State.Changes is not { Any: true } marks || Canvas.Graph is not { } graph) return;
+        var node = graph.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? graph.Nodes.First(n => marks.Nodes.Contains(n.Id));
+        var row = node.Rows.FirstOrDefault(marks.Rows.Contains);
+        Canvas.Reveal(row == null ? node.Bounds : SkiaSharp.SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
     }
 
     // Raised when the reader picks a step, so an editor can move its own caret there.
@@ -178,21 +291,24 @@ public sealed class LogicPanel : UserControl
         return ReadAsync(name, isEdit: true);
     }
 
-    public Task OpenSceneAsync(string name)
+    // `since` is the game before an edit, when the scene is opened because of that edit: what
+    // it changed is marked.
+    public Task OpenSceneAsync(string name, LogicProject? since = null)
     {
         StopPlaying();
-        return ReadAsync(name, isEdit: false);
+        return ReadAsync(name, isEdit: false, since);
     }
 
     private void ListScenes(string? selected)
     {
         filling = true;
-        scenes.ItemsSource = project?.Scenes.Select(s => s.Name).ToList();
+        var names = project?.Scenes.Select(s => s.Name).ToList() ?? [];
+        if (scenes.ItemsSource is not List<string> listed || !listed.SequenceEqual(names)) scenes.ItemsSource = names;
         scenes.SelectedItem = selected;
         filling = false;
     }
 
-    private async Task ReadAsync(string name, bool isEdit)
+    private async Task ReadAsync(string name, bool isEdit, LogicProject? since = null)
     {
         if (project is not { } from) return;
         reading?.Cancel();
@@ -210,26 +326,76 @@ public sealed class LogicPanel : UserControl
                 status.Text = $"The code has {Errors(read.Logic.ErrorCount)} right now. This is the last version without any.";
                 return;
             }
+            if (!samePlace) { history.Clear(); toggled.Clear(); }
+            var logic = read.Logic;
+            var before = samePlace ? previous ?? scene!.Logic
+                : since != null && since.Scenes.Any(s => s.Name == name) ? (await workspace.ReadAsync(since, name, cancel.Token)).Value?.Logic : null;
+            var page = samePlace ? Page : new LogicPage.Overview();
+            var options = Options(logic, page);
+            // Comparing and laying out a large scene takes longer than a key press may wait.
+            var (view, changes, marks) = await Task.Run(() =>
+            {
+                var laid = Build(logic, page, options);
+                if (before == null) return (laid, LogicChanges.None, GraphChanges.None);
+                var news = LogicChanges.Between(before, logic);
+                return (laid, news, news.Any ? GraphChanges.Between(Build(before, page, options), laid, news.Changed) : GraphChanges.None);
+            }, cancel.Token);
+            if (cancel.IsCancellationRequested) return;
             scene = read;
             shown = from;
-            if (!samePlace) { history.Clear(); toggled.Clear(); }
+            Changes = changes;
+            previous = changes.Any ? before : null;
             filling = true;
             scenes.SelectedItem = name;
-            FillContents(read.Logic);
+            if (!compact) FillContents(logic);
             filling = false;
-            var logic = read.Logic;
-            int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
-            status.Text = $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
-                + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
-            if (samePlace) Refresh(keepPlace: true);
-            else Open(new LogicPage.Overview(), remember: false);
+            Tell(logic, changes);
+            // The reader may have turned the page while this one was being laid out.
+            if (samePlace && Page != page || !Same(options, Options(logic, page))) Refresh(keepPlace: samePlace);
+            else
+            {
+                Page = page;
+                back.IsEnabled = history.Count > 0;
+                heading.Text = Title(logic, page);
+                Canvas.Show(view, samePlace);
+                Mark(marks);
+            }
+            if (changes.Any) { changedAt = DateTime.UtcNow; fading.Start(); }
         }
         catch (OperationCanceledException) { }
         catch (Exception problem) { Tell(problem); }
         finally { if (reading == cancel) reading = null; cancel.Dispose(); }
     }
 
+    private static bool Same(ViewOptions a, ViewOptions b) => (a.ShowLooks, a.ShowCode, a.ExpandDepth) == (b.ShowLooks, b.ShowCode, b.ExpandDepth) && a.Toggled.SetEquals(b.Toggled);
+
+    private void Tell(SceneLogic logic, LogicChanges changes)
+    {
+        int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
+        var told = new List<string>();
+        if (changes.Titles.Count > 0) told.Add("Changed: " + string.Join(", ", changes.Titles.Take(4)) + (changes.Titles.Count > 4 ? $" and {changes.Titles.Count - 4} more" : "") + ".");
+        if (changes.Removed.Count > 0) told.Add("Gone: " + string.Join(", ", changes.Removed.Take(4)) + (changes.Removed.Count > 4 ? $" and {changes.Removed.Count - 4} more" : "") + ".");
+        status.Text = told.Count > 0 ? string.Join(" ", told) : $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
+            + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
+    }
+
+    private void Mark(GraphChanges marks) => Canvas.State = Canvas.State with { Changes = marks.Any ? marks : null, ChangeStrength = 1, SelectedRow = null };
+
+    private void Fade()
+    {
+        double left = 1 - (DateTime.UtcNow - changedAt) / ChangesShownFor;
+        if (left > 0) { Canvas.State = Canvas.State with { ChangeStrength = (float)Math.Min(1, left * 2) }; return; }
+        fading.Stop();
+        previous = null;
+        Changes = LogicChanges.None;
+        Canvas.State = Canvas.State with { Changes = null };
+        if (scene != null && !IsPlaying) Tell(scene.Logic, Changes);
+    }
+
     private static string Errors(int count) => count == 1 ? "1 error" : $"{count} errors";
+
+    // For a host to say why there is nothing newer to show.
+    public void Tell(string message) => status.Text = message;
 
     private void Tell(Exception problem) => status.Text = "The graph could not be drawn: " + problem.Message;
 
@@ -274,30 +440,36 @@ public sealed class LogicPanel : UserControl
     private void Draw(bool keepPlace)
     {
         if (scene == null) return;
-        var logic = scene.Logic;
-        var options = new ViewOptions
-        {
-            ShowLooks = looks.IsChecked == true, ShowCode = details.IsChecked == true,
-            ExpandDepth = Page is LogicPage.Everything && logic.StepCount <= 160 ? 6 : 0, Toggled = toggled.ToHashSet()
-        };
-        var view = Page switch
-        {
-            LogicPage.Everything => FlowBuilder.Everything(logic, options),
-            LogicPage.Event e when logic.Events.FirstOrDefault(x => x.Id == e.Id) is { } item => FlowBuilder.Event(logic, item, options),
-            LogicPage.Method m when logic.Methods.TryGetValue(m.Id, out var method) => FlowBuilder.Method(logic, method, options),
-            LogicPage.Area a => OverviewBuilder.Area(logic, a.Name, options),
-            _ => OverviewBuilder.Build(logic, options)
-        };
-        heading.Text = Page switch
-        {
-            LogicPage.Everything => "Everything, step by step",
-            LogicPage.Event e => logic.Events.FirstOrDefault(x => x.Id == e.Id)?.Title,
-            LogicPage.Method m => logic.Methods.GetValueOrDefault(m.Id)?.Title,
-            LogicPage.Area a => a.Name,
-            _ => "Overview"
-        };
+        var options = Options(scene.Logic, Page);
+        var view = Build(scene.Logic, Page, options);
+        heading.Text = Title(scene.Logic, Page);
         Canvas.Show(view, keepPlace);
+        Mark(previous != null ? GraphChanges.Between(Build(previous, Page, options), view, Changes.Changed) : GraphChanges.None);
     }
+
+    private ViewOptions Options(SceneLogic logic, LogicPage page) => new()
+    {
+        ShowLooks = looks.IsChecked == true, ShowCode = details.IsChecked == true,
+        ExpandDepth = page is LogicPage.Everything && logic.StepCount <= 160 ? 6 : 0, Toggled = toggled.ToHashSet()
+    };
+
+    private static GraphView Build(SceneLogic logic, LogicPage page, ViewOptions options) => page switch
+    {
+        LogicPage.Everything => FlowBuilder.Everything(logic, options),
+        LogicPage.Event e when logic.Events.FirstOrDefault(x => x.Id == e.Id) is { } item => FlowBuilder.Event(logic, item, options),
+        LogicPage.Method m when logic.Methods.TryGetValue(m.Id, out var method) => FlowBuilder.Method(logic, method, options),
+        LogicPage.Area a => OverviewBuilder.Area(logic, a.Name, options),
+        _ => OverviewBuilder.Build(logic, options)
+    };
+
+    private static string? Title(SceneLogic logic, LogicPage page) => page switch
+    {
+        LogicPage.Everything => "Everything, step by step",
+        LogicPage.Event e => logic.Events.FirstOrDefault(x => x.Id == e.Id)?.Title,
+        LogicPage.Method m => logic.Methods.GetValueOrDefault(m.Id)?.Title,
+        LogicPage.Area a => a.Name,
+        _ => "Overview"
+    };
 
     // A step inside a flow opens in place; a card or a line on an overview opens its own page.
     private void OnOpened(GraphNode node, GraphRow? row)
@@ -407,6 +579,6 @@ public sealed class LogicPanel : UserControl
             source.Inlines.Add(new Run(lines[n - 1].TrimEnd('\r') + (n < to ? "\n" : "")) { Foreground = inside ? Ink : Quiet, FontWeight = inside ? FontWeight.SemiBold : FontWeight.Normal });
         }
         sourceScroll.Offset = default;
-        SourcePicked?.Invoke(span);
+        if (!following) SourcePicked?.Invoke(span);
     }
 }
