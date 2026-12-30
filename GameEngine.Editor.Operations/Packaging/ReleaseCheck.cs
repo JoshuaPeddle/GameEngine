@@ -113,7 +113,7 @@ public static partial class ReleaseCheck
         if (platforms.Contains(GamePlatform.Android))
         {
             findings.Add(new ReleaseFinding(FindingKind.Person, "Google Play needs a developer account, an app record and an upload key.",
-                "Create them in the Play Console. release_build signs with a key named by environment variables.", GamePlatform.Android));
+                "Create them in the Play Console. The key has to be valid until after 22 October 2033. release_build signs with it once the user has set up a signing file.", GamePlatform.Android));
         }
 
         if (platforms.Contains(GamePlatform.Ios))
