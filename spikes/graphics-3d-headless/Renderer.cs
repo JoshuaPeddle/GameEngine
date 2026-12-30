@@ -37,6 +37,8 @@ public sealed class Renderer : IDisposable
     private readonly Texture _shadowTexture;
     private readonly TextureView _shadowMap;
     private readonly Sampler _smooth;
+    private readonly List<Action> _release = [];
+    private readonly BindGroupLayout _layerLayout, _joinLayout;
     private readonly Dictionary<Model, (GpuBuffer Faces, GpuBuffer? Lines)> _meshes = [];
     private readonly List<(Model Model, uint First, uint Count)> _draws = [];
     private readonly Dictionary<Model, List<(Thing Thing, int Id)>> _groups = [];
@@ -78,11 +80,22 @@ public sealed class Renderer : IDisposable
         var compare = gpu.Device.CreateSampler(new SamplerDescriptor { MagFilter = FilterMode.Linear, MinFilter = FilterMode.Linear, Compare = CompareFunction.LessEqual })!;
 
         BindGroupLayoutEntry frame = new() { Binding = 0, Visibility = ShaderStage.Vertex | ShaderStage.Fragment, Buffer = new() { Type = BufferBindingType.Uniform } };
-        BindGroupLayout Layout(params BindGroupLayoutEntry[] entries) => gpu.Device.CreateBindGroupLayout(new BindGroupLayoutDescriptor { Entries = entries });
+        _release.Add(() => { Lifetime.Free(module); Lifetime.Free(compare); });
+        BindGroupLayout Layout(params BindGroupLayoutEntry[] entries)
+        {
+            var made = gpu.Device.CreateBindGroupLayout(new BindGroupLayoutDescriptor { Entries = entries });
+            _release.Add(() => Lifetime.Free(made));
+            return made;
+        }
         var frameLayout = Layout(frame, new() { Binding = 1, Visibility = ShaderStage.Fragment, Texture = new() { SampleType = TextureSampleType.Depth } }, new() { Binding = 2, Visibility = ShaderStage.Fragment, Sampler = new() { Type = SamplerBindingType.Comparison } });
         var shadowLayout = Layout(frame);
         var lookLayout = Layout(new BindGroupLayoutEntry { Binding = 0, Visibility = ShaderStage.Fragment, Buffer = new() { Type = BufferBindingType.Uniform } });
-        PipelineLayout Pipe(params BindGroupLayout[] groups) => gpu.Device.CreatePipelineLayout(new PipelineLayoutDescriptor { BindGroupLayouts = groups });
+        PipelineLayout Pipe(params BindGroupLayout[] groups)
+        {
+            var made = gpu.Device.CreatePipelineLayout(new PipelineLayoutDescriptor { BindGroupLayouts = groups });
+            _release.Add(() => Lifetime.Free(made));
+            return made;
+        }
 
         static VertexAttribute At(VertexFormat format, ulong offset, uint location) => new() { Format = format, Offset = offset, ShaderLocation = location };
         VertexBufferLayout[] buffers =
@@ -112,6 +125,8 @@ public sealed class Renderer : IDisposable
         _shadow = Pipeline(Pipe(shadowLayout), "shadowVertex", null, 1);
         _layer = Pipeline(null, "coverVertex", "layerFragment", samples, mesh: false, blend: true, targets: color);
         _join = Pipeline(null, "coverVertex", "joinFragment", 1, mesh: false, depth: false, targets: color);
+        (_layerLayout, _joinLayout) = (_layer.GetBindGroupLayout(0), _join.GetBindGroupLayout(0));
+        _release.Add(() => { Lifetime.Free(_layerLayout); Lifetime.Free(_joinLayout); });
         _frameGroup = gpu.Group(frameLayout, (0, _frame), (1, _shadowMap), (2, compare));
         _shadowGroup = gpu.Group(shadowLayout, (0, _frame));
         _lookGroup = gpu.Group(lookLayout, (0, _look));
@@ -121,7 +136,7 @@ public sealed class Renderer : IDisposable
     public Front MakeFront(Texture texture)
     {
         var view = texture.CreateView();
-        var front = new Front { Texture = texture, View = view, Group = _gpu.Group(_layer.GetBindGroupLayout(0), (0, view), (1, _smooth)) };
+        var front = new Front { Texture = texture, View = view, Group = _gpu.Group(_layerLayout, (0, view), (1, _smooth)) };
         _fronts.Add(front);
         return front;
     }
@@ -273,7 +288,7 @@ public sealed class Renderer : IDisposable
         main.End();
         if (!small) return;
         if (Layer is null) throw new InvalidOperationException("A reduced picture needs a layer to be joined with.");
-        Layer.Join ??= _gpu.Group(_join.GetBindGroupLayout(0), (0, targets.SmallView!), (1, _smooth), (2, Layer.View));
+        Layer.Join ??= _gpu.Group(_joinLayout, (0, targets.SmallView!), (1, _smooth), (2, Layer.View));
         var join = encoder.BeginRenderPass(new RenderPassDescriptor { ColorAttachments = [new RenderPassColorAttachment { View = output, LoadOp = LoadOp.Clear, StoreOp = StoreOp.Store }] });
         join.SetPipeline(_join);
         join.SetBindGroup(0, Layer.Join);
@@ -321,5 +336,6 @@ public sealed class Renderer : IDisposable
         _shadowTexture.Destroy();
         Lifetime.Free(_shadowTexture);
         Lifetime.Free(_smooth);
+        foreach (var release in _release) release();
     }
 }

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Graphics3DSpike;
 using WebGpuSharp;
 using WebGpuSharp.FFI;
 using WebGpuSharp.Internal;
@@ -30,4 +31,14 @@ public static class Lifetime
     public static void Free(BindGroup value) => Release(value);
     public static void Free(Sampler value) => Release(value);
     public static void Free(RenderPipeline value) => Release(value);
+    public static void Free(ShaderModule value) => Release(value);
+    public static void Free(BindGroupLayout value) => Release(value);
+    public static void Free(PipelineLayout value) => Release(value);
+
+    public static void Free(Gpu gpu)
+    {
+        Release(gpu.Queue);
+        Release(gpu.Device);
+        Release(gpu.Adapter);
+    }
 }

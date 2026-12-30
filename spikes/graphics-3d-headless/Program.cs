@@ -15,6 +15,7 @@ string mode = args.FirstOrDefault() ?? "all", folder = args.ElementAtOrDefault(1
 Directory.CreateDirectory(folder);
 long began = Stopwatch.GetTimestamp();
 if (mode == "physics") { Physics(); return 0; }
+if (mode == "again") { Again(); return 0; }
 var gpu = new Gpu();
 var renderer = new Renderer(gpu);
 Console.WriteLine($"{gpu.AdapterName}: ready in {Since(began):0} ms, {Environment.ProcessorCount} processors");
@@ -199,6 +200,25 @@ void Play()
     Shoot("play-2.png");
     Hold(GeKeys.W, 40);
     Shoot("play-3.png");
+}
+
+// Starts over with a new device many times, as an app does when it loses one, and watches the memory.
+void Again()
+{
+    var valley = BuildValley(out var plane);
+    var chase = new Camera3D(plane.At + new Vector3(0, 4, 13), plane.At + new Vector3(0, 1, -20));
+    for (int i = 0; i <= 120; i++)
+    {
+        var one = new Gpu();
+        using (var drawing = new Renderer(one, 1, 256)) drawing.Render(valley, chase, 160, 90);
+        one.Destroy();
+        Lifetime.Free(one);
+        if (i % 20 != 0) continue;
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        Console.WriteLine($"{i} new devices: {Process.GetCurrentProcess().WorkingSet64 >> 20} MB, {WebGpuSharp.WebGpuSafeHandle.GetTotalActiveHandles()} objects");
+    }
 }
 
 void Bench()

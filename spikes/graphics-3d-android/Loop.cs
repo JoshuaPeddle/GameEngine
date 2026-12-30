@@ -121,7 +121,6 @@ public sealed class Loop
 
     [StructLayout(LayoutKind.Sequential)] private unsafe struct Text { public byte* Data; public nuint Length; }
     [DllImport("webgpu_dawn")] private static extern void wgpuDeviceForceLoss(nuint device, int reason, Text message);
-    [DllImport("webgpu_dawn")] private static extern void wgpuDeviceDestroy(nuint device);
 
     // Returns true to go again with a new device.
     private bool Run(nint window)
@@ -202,15 +201,14 @@ public sealed class Loop
                 _sheet?.Dispose();
                 _sheet = null;
                 _renderer!.Dispose();
-                Destroy(gpu.Device);
+                gpu.Destroy();
+                Lifetime.Free(gpu);
                 (_renderer, _gpu) = (null, null);
                 if (_asked == 0) Expect();
             }
         }
         return _lost;
     }
-
-    private static void Destroy(Device device) => wgpuDeviceDestroy((nuint)WebGPUMarshal.GetHandle(device));
 
     // Drops a frame that was prepared and will not be shown.
     private void Discard()

@@ -12,9 +12,13 @@ begin() {
   [ "$(heat)" -lt 420 ] || { echo "too hot: $(heat)"; exit 4; }
   # WHILE_INSTALLING may name a command that answers a question the phone asks during an installation.
   if [ -n "$INSTALL" ]; then { [ -z "$WHILE_INSTALLING" ] || { sleep 7; $WHILE_INSTALLING; } > /dev/null 2>&1; } & phone install --user 0 -r "$APK" | tail -1; wait $!; fi
-  phone shell am force-stop --user 0 $APP; SINCE=$(phone shell date +%s | tr -d '\r'); open; sleep 12
+  phone shell am force-stop --user 0 $APP; SINCE=$(phone shell date +%s | tr -d '\r')
+  # Kept from the start on this side: the phone's own buffer is short and forgets the beginning of a long test.
+  KEPT=$(mktemp); phone logcat -v epoch -s 'Proof3D:*' 'AndroidRuntime:E' 'DEBUG:F' 'mono-rt:E' > "$KEPT" 2> /dev/null & KEEPER=$!
+  open; sleep 12
 }
 finish() {
+  [ -z "$KEEPER" ] || kill "$KEEPER" 2> /dev/null; rm -f "$KEPT"
   [ -z "$PHONE_LOCK" ] || grep -q ", $$\$" "$PHONE_LOCK/owner" 2>/dev/null || return
   phone shell am force-stop --user 0 $APP; [ -z "$PHONE_LOCK" ] || rm -rf "$PHONE_LOCK"
 }
@@ -23,7 +27,7 @@ front() { phone shell dumpsys activity activities | grep -m1 topResumedActivity 
 open() { phone shell input keyevent KEYCODE_WAKEUP; phone shell am start -W --user 0 -n $APP/.MainActivity | grep Error; }
 order() { phone shell am broadcast --user 0 -a proof3d.do -p $APP --es do "$1" > /dev/null; }
 memory() { phone shell dumpsys meminfo $APP | awk '/TOTAL PSS/{print int($3/1024)}'; }
-log() { phone logcat -d -v epoch -s 'Proof3D:*' 'AndroidRuntime:E' 'DEBUG:F' 'mono-rt:E' | awk -v s="$SINCE" '$1+0>=s' | cut -d: -f2- | cut -c1-900; }
+log() { sleep 1; tr -d '\r' < "$KEPT" | awk -v s="$SINCE" '$1+0>=s' | cut -d: -f2- | cut -c1-900; }
 charge() { phone shell dumpsys battery | tr -d '\r' | awk '/^  Charge counter/{print $3}'; }
 charger() { phone shell dumpsys battery | grep -c "powered: true"; }
 # late LABEL SECONDS: counts late pictures by the app and by Android's compositor, appended to $L

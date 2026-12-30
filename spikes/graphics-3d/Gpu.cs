@@ -13,6 +13,8 @@ public sealed class Gpu
     // Dawn's numbers for sharing an Android hardware buffer and for fences that are file descriptors.
     private static readonly FeatureName[] BufferFeatures = [(FeatureName)0x5001e, (FeatureName)0x50027];
 
+    // One for the whole program: in WebGPUSharp 0.6.0 each instance starts a task that never ends and keeps it alive.
+    private static Instance? _instance;
     public Instance Instance { get; }
     public bool CanShareBuffers { get; }
     public Device Device { get; }
@@ -26,7 +28,7 @@ public sealed class Gpu
 
     public Gpu(Func<Instance, Surface?>? createSurface = null)
     {
-        Instance = WebGPU.CreateInstance(new InstanceDescriptor { RequiredFeatures = [InstanceFeatureName.TimedWaitAny] })
+        Instance = _instance ??= WebGPU.CreateInstance(new InstanceDescriptor { RequiredFeatures = [InstanceFeatureName.TimedWaitAny] })
             ?? throw new InvalidOperationException("WebGPU is not available.");
         var adapter = Adapter = Instance.RequestAdapterSync(new RequestAdapterOptions { CompatibleSurface = createSurface?.Invoke(Instance)!, PowerPreference = PowerPreference.HighPerformance });
         var info = adapter.GetInfo();
@@ -58,6 +60,9 @@ public sealed class Gpu
         });
         Queue = Device.GetQueue();
     }
+
+    [DllImport("webgpu_dawn")] private static extern void wgpuDeviceDestroy(nuint device);
+    public void Destroy() => wgpuDeviceDestroy((nuint)WebGpuSharp.Marshalling.WebGPUMarshal.GetHandle(Device));
 
     public void ThrowOnError()
     {
