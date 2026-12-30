@@ -1,0 +1,516 @@
+# A small 3D package, and a server for agents to use it
+
+Design, December 2026. Nothing here is built except the test in
+[`spikes/graphics-3d-headless`](../spikes/graphics-3d-headless). It follows
+[the 3D exploration](18-3d-graphics.md) and aims at that document's tier 1: small lit worlds with made
+and imported models, shadows, sky and physics, on desktop and one phone.
+
+## In short
+
+- **One opt-in package, `GameEngine.Graphics3D`.** A 3D scene is an ordinary scene that also owns a 3D
+  world. The engine, its loop, input, sound, tests and 2D drawing stay as they are.
+- **One separate MCP server with 8 tools** for models, worlds, looking and measuring. Projects, code,
+  tests, playing, undo and releases stay in
+  [the 2D server](https://github.com/JoshuaPeddle/GameEngine/pull/109).
+- **Agents can see 3D without a GPU.** Tested: the same renderer drew in a Linux container with no GPU,
+  display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
+- **No change to the engine was needed** for 3D to appear in its own headless capture.
+- **The largest unknown is still a phone.** Step 1 of the plan tests that and nothing else.
+- **15 to 22 agent sessions** to something that can be announced. The browser comes after, and seven
+  rules keep the way to it open.
+
+![A valley from four views, drawn in the container](graphics-3d/headless-valley.jpg)
+
+## What agents did without 3D tools
+
+An outside AI assistant made two 3D games with only the 2D tools, one run each. Both were finished and
+passed their own tests. It wrote its own 3D drawing code both times.
+
+| | Flying game | First-person maze |
+|---|---|---|
+| Tool calls | 90 | 118 |
+| Calls on its own drawing code, with builds only that code caused | 12 | 29 |
+| Share of everything it sent that was drawing code | 13 % | 50 % |
+| Calls to replace the template's scene, tests and four start-up lines | 11 | 10 |
+| Refused calls, of which for one guessed argument name | 9, 6 | 6, 4 |
+| Calls spent arranging the game so that a key and the pursuer could be seen | 0 | 21 |
+
+What this says about the design:
+
+1. **The words are already there.** The flying game used metres, `Vector3` with Y up, a camera with a place and a
+   target, haze with a start and an end, and shapes of a few polygons. The maze used rows of tiles and eye height.
+2. **Worlds came from code and a seed, not from a file.** Both deleted the template's level. Tools that
+   only understand world files would have been useless, so they must also look at a *running scene*.
+3. **It could not look around.** To check one sprite the assistant tried seeds, printed the maze as text,
+   added temporary code to move things and took it out again. A free camera removes all of that.
+4. **Mistakes were spatial.** The plane was "a flat white blob". Its start lay below the first ring, so
+   straight flight missed it. The maze had holes in its outer wall. Each is one measurement.
+5. **It wanted surfaces, light and translucency:** brick walls, a lamp, glowing keys, faint columns of air.
+
+## 1. The package
+
+### In and out of the first version
+
+| | In | Out, for now |
+|---|---|---|
+| World | Things, ground (flat or heights), sky, sun, haze, up to 8 lamps | Terrain streaming, water, weather, day cycle |
+| Models | Made from shapes; glTF 2.0 (`.glb`) | FBX, OBJ, Blender files, a model editor |
+| Surfaces | Colour, texture, roughness, metal, glow, opacity, and patterns: brick, tiles, planks, noise | Custom shaders, decals |
+| Shadows | The sun, one map near the camera | Shadows from lamps, several cascades |
+| Movement | Skinned clips from glTF, cross-fade, or turning things in code | State graphs, inverse kinematics |
+| Physics | Walking, falling bodies, touching, rays | Vehicles, joints, ragdolls, cloth |
+| Sound | Quieter with distance | Direction, echo, Doppler |
+| Drawing | 4x multisampling, three quality levels, instancing, culling | Bloom, reflections, occlusion, reflections of the world |
+
+### Next to the 2D engine
+
+`Scene3D` derives from the engine's `Scene`. That one decision gives the rest:
+
+- **Loop, input, sound, assets, scene changes, faults and `Seed`** are the engine's own.
+- **2D on top.** Entities, text, effects and the UI kit's drawing are the picture's front layer: score,
+  map, touch buttons. An agent that knows the 2D engine already knows this half.
+- **Tests** build a scene and tick it. Without a renderer the rules run and nothing is drawn, so tests
+  need no GPU.
+- **Headless pictures.** The 3D picture is a background layer of the engine's
+  [`RenderEffects`](12-render-effects.md). The spike used the unchanged `SceneCapture.Render` and got 3D
+  with its 2D text on top, so `play_start` and `play_step` can show 3D in the same way.
+- **On a screen** the order is turned round: 3D owns the surface and the 2D layer is a texture blended
+  over it at the end, painted again only when it changed. This avoids handing GPU images between Avalonia and
+  Dawn on phones: outside Windows, Avalonia 12.2.2's Vulkan
+  support accepts [only a file descriptor](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Vulkan/VulkanExternalObjectsFeature.cs).
+  Avalonia controls over 3D work on macOS today and are not promised on phones.
+
+Things are not entities. The engine's `CTransform` is 2D and its systems would move, collide and draw them.
+As in 2D, the renderer reads a copy of the world made at the end of a tick, never the live one.
+
+### A complete game
+
+This is the spike's own file, played in the container through the engine: a script walks, turns and finds a key.
+
+```csharp
+using System.Numerics;
+using GameEngine.Core;
+using GameEngine.Core.Components;
+
+namespace Headless3D;
+
+public sealed class CourtyardScene : Scene3D
+{
+    private static readonly string[] Map = ["#########", "#k..#..k#", "#.#.#.#.#", "#.#...#.#", "#.###.#.#", "#...#...#", "#.#.#.#k#", "#.#@..#.#", "#########"];
+    private readonly List<Thing> keys = [];
+    private Lamp lamp = null!;
+    private CText score = null!;
+    private Vector3 player;
+    private float heading;
+
+    public override int VirtualWidth => 960;
+    public override int VirtualHeight => 540;
+
+    protected override void Build(World3D world)
+    {
+        world.Sky = Sky.Night;
+        world.Sun = null;
+        world.Fog = new Fog(3, 16);
+        world.Ground(40, "#6d6a62");
+        Model wall = Load("wall"), key = Load("key");
+        world.PlaceRows(Map, cell: 2, (symbol, at) =>
+        {
+            if (symbol == '#') world.Place("wall", wall, at, solid: true);
+            if (symbol == 'k') keys.Add(world.Place("key", key, at + new Vector3(0, 1.1f, 0), floats: true));
+            if (symbol == '@') player = at;
+        });
+        world.Lamps.Add(lamp = new Lamp(player, 9, "#ffd9a0", 1.6f));
+        Entities.CreateEntity("hud").With(new CTransform(new Vec2(110, 40))).With(score = new CText("", 30) { Color = SkiaSharp.SKColors.White });
+        Input.MapKeys("ahead", GeKeys.W, GeKeys.Up);
+        Input.MapKeys("left", GeKeys.A, GeKeys.Left);
+        Input.MapKeys("right", GeKeys.D, GeKeys.Right);
+    }
+
+    protected override void Step(World3D world, float seconds)
+    {
+        heading += ((Input.IsActionActive("right") ? 1 : 0) - (Input.IsActionActive("left") ? 1 : 0)) * 120 * seconds;
+        var ahead = Vector3.TransformNormal(-Vector3.UnitZ, Model.Turned(heading));
+        if (Input.IsActionActive("ahead")) player = world.Walk(player, ahead * 3 * seconds, radius: 0.4f);
+        foreach (var key in keys) key.Heading += 90 * seconds;
+        foreach (var key in keys.Where(k => Vector3.Distance(k.At, player) < 1.4f).ToArray()) { keys.Remove(key); world.Things.Remove(key); }
+        score.Text = $"Keys left {keys.Count}";
+        var eye = player + new Vector3(0, 1.6f, 0);
+        lamp.At = eye;
+        world.Camera = new Camera3D(eye, eye + ahead, View: 70);
+    }
+}
+```
+
+![The scene above, played by a script in the container](graphics-3d/headless-play.jpg)
+
+`Walk` is a simple stand-in in the spike. In the package it asks the physics library.
+
+### Conventions
+
+| | Rule | Why |
+|---|---|---|
+| Units | Metres, seconds, degrees in files and tools | A size can be checked against a person |
+| Axes | Right-handed, Y up | glTF, and what the flying game chose by itself |
+| Ahead | -Z. Heading 0 is -Z, 90 is +X, clockwise from above | Seen from above, X goes right and Z goes down, as in the 2D engine. A map as rows of text is placed without flipping |
+| Imported models | Turned half round on import | [glTF faces +Z](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#coordinate-system-and-units) |
+| Turn | One number is a heading, three are pitch, heading, roll | One number is enough for most things |
+| Shape size | Always the full box it fills: width, height, depth | No radius, half height or diameter to guess |
+| A model's origin | Between its feet, on the ground | "Place it there" then needs no arithmetic |
+
+### Models
+
+A made model is a file in `models/`, strict like the engine's other formats: unknown keys are refused.
+
+```json
+{ "name": "house", "parts": [
+  { "shape": "box", "size": [9, 5, 7], "at": [0, 2.5, 0], "color": "#e8dcc6" },
+  { "shape": "wedge", "size": [10, 3, 8], "at": [0, 6.5, 0], "color": "#a4493d" },
+  { "shape": "box", "size": [1.2, 2.2, 0.2], "at": [0, 1.1, -3.5], "color": "#5b3a29" },
+  { "shape": "box", "size": [1.4, 1.2, 0.2], "at": [2.8, 2.8, -3.5], "color": "#7fa8c4", "mirror": "x" } ] }
+```
+
+Shapes: `box`, `wedge`, `sphere`, `cylinder`, `cone`, `capsule`, `ring`, and `mesh` with points and faces.
+Parts take `at`, `turn`, `color`, `surface`, `glow`, `opacity`, `mirror` and `sheet` (thin, seen from both
+sides). A model is one draw however many parts it has, and copies of it share that draw.
+
+![A model sheet with a 1.75 m person for scale](graphics-3d/headless-model.jpg)
+
+glTF is read with [SharpGLTF](https://github.com/vpenades/SharpGLTF): metal and roughness materials,
+PNG and JPEG textures, skins and clips. Anything else a file asks for is named in the answer, not dropped.
+
+### Physics
+
+**[Jolt](https://github.com/jrouwe/JoltPhysics) through
+[JoltPhysicsSharp](https://github.com/amerkoleci/JoltPhysicsSharp) 2.30**, hidden behind the package's own
+words: `Solid`, `Walk`, `Touching`, `Ray`, `Falls`. 200 falling boxes cost 0.4 ms a tick on both machines.
+
+What we found, and what follows:
+
+- **The same drop ended differently on the Mac and in the container**, and identically each time on one
+  machine. The binding's
+  [build option for equal results](https://github.com/amerkoleci/joltc/blob/main/CMakeLists.txt) is off.
+  Tests with falling bodies must allow a margin, and a recording is only exact on the machine type that made it.
+  Walking and rays against fixed things should be checked separately.
+- The package has binaries for Windows, macOS, Linux and Android. **There are none for iOS or the
+  browser**, so both need our own build.
+- Its build file turns AVX2 on, so an x64 machine without it may not run this. `doctor` should check.
+
+### Weak devices
+
+- **Three levels.** Starting values: render scale 0.6, 0.75 and 1; multisampling 1, 4 and 4; shadow map 1024,
+  1024 and 2048; lamps 2, 4 and 8. Under load the render scale drops first, quickly, and returns slowly.
+- **Tone mapping happens in the scene shader**, before multisampling is resolved. That fixes the jagged
+  bright edges of the first spike and saves a full-screen pass.
+- **Budgets are measured, not guessed.** `measure` reports triangles, draws, lamps and texture memory and
+  compares them with limits set from a real phone in step 6.
+- **The device can be lost at any time.** The world lives in ordinary memory, so everything on the GPU can be
+  made again. After two failures the game says so instead of looping.
+- **No Vulkan or Metal:** the game says what is missing. There is no 2D imitation of 3D.
+
+### Rules learned from the earlier spike
+
+1. Never divide one `Vector3` by another: some .NET builds for Android then
+   [give wrong answers](https://github.com/JoshuaPeddle/GameEngine/pull/115). Banned at build time. In that
+   test the CoreCLR runtime was right, and
+   [.NET 11 makes CoreCLR the default for MAUI apps on Android](https://devblogs.microsoft.com/dotnet/coreclr-progress-and-mono-timeline-dotnet-maui/).
+2. WebGPUSharp 0.6.0 never frees objects it creates, so what is made each frame or each resize is released by
+   the package, and a test counts live objects.
+3. A phone's limit is often the processor recording draws, not the GPU. Measure them separately.
+4. Paint 2D panels that cost more than a millisecond off the frame's thread.
+5. After loading, drop the copies that only loading needed.
+
+### Licences
+
+All free and permissive: WebGPUSharp, SharpGLTF, Jolt and its binding (MIT), Dawn (BSD 3-Clause),
+SwiftShader (Apache 2.0, never shipped inside a game). Their notices go into
+[`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) and into release packages.
+
+## 2. Pictures without a GPU
+
+[SwiftShader](https://github.com/google/swiftshader) is a Vulkan driver that runs on the processor. It is on
+NuGet as [Silk.NET.Vulkan.SwiftShader.Native](https://www.nuget.org/packages/Silk.NET.Vulkan.SwiftShader.Native).
+Dawn opens `libvulkan.so.1` by name, so the drawing process is started with that name pointing at
+SwiftShader when the machine has no driver of its own. The play worker is a separate process already.
+
+**Tested** on a 2015 four-core Xeon E3-1220 v5, in Docker with `--network none --cap-drop ALL` and an ordinary user:
+
+| | Container, 4 cores | Container, 1 core | M4 Mac, its GPU |
+|---|---|---|---|
+| Start to first use | 0.1 s | 0.1 s | 0.1 to 0.9 s |
+| 640x360, shadows, 4x multisampling, 39,000 triangles | 35 ms | 103 ms | 4 ms |
+| The same at 1280x720 | 72 ms | 206 ms | 7 to 28 ms |
+| First sheet of six views, with shader compilation | 0.7 s | 0.8 s | 0.5 s |
+| Later sheets | 0.09 s | 0.2 s | 0.06 s |
+| 640x360 with 2.3 million triangles | 0.9 s | not run | 0.03 s |
+| Peak memory | 290 to 340 MB | 307 MB | not measured |
+
+The Mac was shared with other work, so its times are rough.
+
+**What quality is lost: almost none in the picture.** It is the same code and the same shaders. In played
+frames 0.6 % of pixels differed from the Mac's by more than 8 of 255, mostly on edges. What is lost is speed.
+A picture says nothing about frame rate on a real device, and faults of a particular GPU driver do not show.
+Heavy scenes stay usable for stills, not for watching.
+
+**What it needs:** 24 MB for the driver (71 MB to download, for all platforms at once), and on Linux `libc++1`, because WebGPUSharp's Dawn depends on it and
+plain .NET images lack it. The 2D engine already needs `libfontconfig1`. `doctor` should name both, or the
+package should carry a Dawn that has it built in. A machine where neither can be installed has not been tested,
+nor have ARM Linux and Windows without a GPU.
+
+## 3. The server
+
+`GameEngine.Editor.Mcp3D`. Eight tools. Every one that makes something returns
+a picture and findings, so making and looking are one call.
+
+| Tool | Purpose | Arguments |
+|---|---|---|
+| `guide_3d` | How 3D games are written here, one full example, exact types | `topics` |
+| `scene3d_create` | Add the package and a playable starter scene to a project | `project`, `scene` |
+| `model_make` | Describe models from shapes | `models`, `replace` |
+| `model_import` | Bring in a `.glb` | `name`, `file`, `height`, `facing`, `credit`, `replace` |
+| `world_make` | Ground, sky, sun, haze, lamps, and walls from rows of text | `name`, `sky`, `sun`, `fog`, `ground`, `lamps`, `rows`, `legend`, `cell`, `replace` |
+| `world_place` | Put, move or remove things in a world file | `world`, `things`, `remove` |
+| `look` | See a model, a world or a running scene from anywhere, several views at once | `model` or `world` or `scene` or `lastPlay`, `seed`, `views`, `style`, `size` |
+| `measure` | Sizes, distances, reachability, mistakes and cost | the same subject, `between`, `reach`, `things` |
+
+Every tool also takes `project`. One example each:
+
+```json
+guide_3d       { "topics": ["overview", "camera", "World3D"] }
+
+scene3d_create { "project": "PaperGlider", "scene": "PlayScene" }
+
+model_make     { "models": [ { "name": "tree", "parts": [
+                 { "shape": "cylinder", "size": [0.8, 3, 0.8], "at": [0, 1.5, 0], "color": "#6b4a32" },
+                 { "shape": "cone", "size": [5, 5, 5], "at": [0, 4.5, 0], "color": "#3f7a45" } ] } ] }
+
+model_import   { "name": "fox", "file": "downloads/fox.glb", "height": 0.7, "facing": "+z",
+                 "credit": "A. Maker, example.org, CC0" }
+
+world_make     { "name": "yard", "sky": "night", "fog": { "start": 3, "end": 16 },
+                 "ground": { "size": 40, "color": "#6d6a62" },
+                 "lamps": [ { "at": [0, 3, 0], "reach": 9, "color": "#ffd9a0" } ],
+                 "rows": ["#####", "#k..#", "#.@.#", "#####"], "cell": 2,
+                 "legend": { "#": "wall", "k": "key", "@": "start" } }
+
+world_place    { "world": "yard", "things": [
+                 { "name": "bench", "model": "bench", "at": [2, 0, -3], "turn": 90, "solid": true } ],
+                 "remove": ["key 2"] }
+
+look           { "scene": "PlayScene", "seed": 5,
+                 "views": ["game", "top", { "from": [4, 3, 6], "at": "ring 1" }] }
+
+measure        { "scene": "FogScene", "seed": 5, "between": [["player", "key 1"]],
+                 "reach": { "from": "player", "to": ["key 1", "key 2", "gate"], "radius": 0.4 } }
+```
+
+- **Views** are words (`game`, `front`, `back`, `left`, `right`, `top`, `corner`, `around` for six) or a camera
+  with `from`, `at` and optional `angle`. `at` takes a point or a thing's name.
+- **Styles** are `lit`, `things`, `depth`, `wire` and `faces`.
+- **Common guesses are accepted**, as the 2D server found it must: `position` for `at`, `rotation` for `turn`,
+  `colour` for `color`, `cube` for `box`, `torus` for `ring`. The answer uses the proper word.
+- **A refusal lists every problem at once** and ends with the caller's own arguments, corrected.
+- **Nested arguments always come with an example** in the tool's description.
+
+### Together with the 2D server
+
+| Question | Answer |
+|---|---|
+| Whose code? | The same operations library and host, with another list of tools. A fix reaches both. |
+| Which project? | Both start with the same `--projects` folder. `scene3d_create` takes the project's name and remembers it. With several projects and no name given, a tool refuses and lists them. |
+| Who saves files? | Both write through the same journal and locks, so `history` and `undo` of the 2D server cover 3D files. Undoing across two servers needs its own test. |
+| How is it played? | With `play_start`, `play_step`, `play_save` and `tests_run`. Their pictures include 3D. |
+| How does `look` see a moment of play? | Every play leaves a recording, and one session can [continue another's](https://github.com/JoshuaPeddle/GameEngine/pull/113). `lastPlay` runs it again in the 3D server's own process and stops at the same tick. The state's hash is compared, and a difference is reported with the picture. |
+| Only one of them connected? | The 3D server says in its instructions which tools belong to the other. The 2D server mentions 3D in one line of its `overview`. |
+
+`scene3d_create` also points all four platform projects at the new scene and removes the template's own scene and
+test. That alone was 10 or 11 calls in each trial. The 2D server should offer the same for a named scene.
+
+## 4. How an agent judges 3D
+
+One flat picture hides size, distance and what is behind things. So a look is several views and some numbers.
+
+- **One sheet, fixed angles.** Views share one picture with labels. For a model: corner, front, right, back, top,
+  faces. The same angles every time make two versions comparable.
+- **Scale.** The ground has one-metre squares and a 1.75 m person stands beside a model.
+- **Styles.** `things` gives each thing its own colour, `depth` shows distance, `faces` shows inside-out
+  surfaces in red, `wire` shows triangles.
+- **Numbers from the picture.** For each thing in view: pixels, box on screen and distance. The spike printed
+  `ring 1 379 px at 72 m`. "In view but 9 pixels" and "hidden behind the house" are facts, not guesses.
+- **Numbers from the world.** `between` answers in the first thing's own terms: "ring 1 is 90 m ahead and 17 m
+  above". `reach` answers "key 2 cannot be reached, the way ends at (4, 0, -6)".
+
+Findings, with how to fix each. The spike planted the first four and found them all:
+
+```
+crate part 0 (mesh): faces point inwards; list each face's points counterclockwise as seen from outside.
+crate floats 1.4 m above the ground; lower it or set "floats": true.
+rock is buried: its top is 3.55 m below the ground.
+wall a and wall b overlap by 1.04 m.
+```
+
+Also: open edges, pictures that are nearly black or one flat colour, a camera inside something, two surfaces in
+the same place, a thing much larger or smaller than a person when its name suggests otherwise, and cost.
+
+Looking at the spike's own sheets taught three more rules:
+
+1. A view from above must drop the haze. The first one was a plain blue rectangle.
+2. The person must step aside when it hides the model. It covers the plane in the side view.
+3. `faces` must treat thin sheets separately. It coloured a correct paper plane red.
+
+False alarms cost trust, so each finding needs a test on scenes that are right.
+
+## The design tested on paper
+
+The calls an agent would make, with **3D server calls in bold**. Both include two rounds of repair and
+two of improvement.
+
+**Flying game, 26 calls.**
+
+1. `project_create { "name": "PaperGlider" }`
+2. **`scene3d_create { "project": "PaperGlider", "scene": "PlayScene" }`**
+3. **`guide_3d { "topics": ["overview", "ground", "camera"] }`**
+4. **`model_make { "models": [plane, tree, house, hoop] }`**, returning four sheets
+5. to 9. `files_write`: `Valley.cs`, `Flight.cs`, `PlayScene.cs` and two test files
+10. to 14. `tests_run`, `files_edit`, `tests_run`, `files_edit`, `tests_run`
+15. **`look { "scene": "PlayScene", "seed": 1, "views": ["game", "top", { "from": [40, 60, 240], "at": "ring 1" }] }`**
+16. **`measure { "scene": "PlayScene", "seed": 1, "between": [["plane", "ring 1"], ["ring 1", "ring 2"]] }`**
+17. `files_edit`: start level with the ring
+18. `play_start { "scene": "PlayScene", "seed": 1, "steps": [{ "ticks": 300, "screenshot": true }] }`
+19. `play_step { "steps": [{ "hold": ["Right"], "ticks": 50 }] }`
+20. **`look { "lastPlay": true, "views": ["game", { "from": [15, 45, 200], "at": "plane" }] }`**
+21. to 26. twice `files_edit`, `tests_run`, `play_start`
+
+**Maze, 24 calls.**
+
+1. `project_create { "name": "FogMaze" }`
+2. **`scene3d_create { "project": "FogMaze", "scene": "FogScene" }`**
+3. **`guide_3d { "topics": ["overview", "lamps", "walking"] }`**
+4. **`model_make { "models": [wall, key, gate, pursuer] }`**
+5. to 8. `files_write`: `Maze.cs`, `FogScene.cs` and two test files
+9. to 13. `tests_run`, `files_edit`, `tests_run`, `files_edit`, `tests_run`
+14. **`look { "scene": "FogScene", "seed": 7, "views": ["game", "top", { "from": "player", "at": "key 1" }, { "from": "player", "at": "pursuer" }] }`**
+15. **`measure { "scene": "FogScene", "seed": 7, "reach": { "from": "player", "to": ["key 1", "key 2", "key 3", "gate"], "radius": 0.4 } }`**
+16. `play_start { "scene": "FogScene", "seed": 7, "steps": [{ "hold": ["W"], "ticks": 90 }, { "hold": ["Right"], "ticks": 30 }] }`
+17. `play_step { "steps": [{ "hold": ["W"], "ticks": 60 }] }`
+18. **`look { "lastPlay": true, "views": ["game", "top"] }`**
+19. to 24. twice `files_edit`, `tests_run`, `play_start`
+
+| | Needed then | On paper | If its other work stayed the same |
+|---|---|---|---|
+| Flying game | 90 | 26 | about 68 |
+| Maze | 118 | 24 | about 52 |
+
+The last column is the cautious one. It takes away only calls that this design makes unnecessary (28 and 72) and
+adds the six 3D calls. Expect results between the two columns. These are two runs by one assistant, so step 3
+of the plan repeats them.
+
+The test changed the design four times: `look` and `measure` accept a running scene, `from` takes a
+thing's name, several models fit in one call, and `scene3d_create` replaces the start scene everywhere.
+
+## 5. Plan
+
+A session is as in [the exploration](18-3d-graphics.md#tiers): one focused agent session ending in a reviewable
+pull request. Effort is judgement. Waiting for review and devices will take longer than the work.
+
+| Step | What it delivers | Sessions |
+|---|---|---|
+| 1. Phone | The game above on one Android phone in the normal app: 3D surface, 2D layer and touch | 2 to 3 |
+| 2. Core | World, shapes, strict formats with schemas, renderer, releasing, picture tests in CI on SwiftShader | 3 to 4 |
+| 3. Server | The eight tools without import, then **both trial games again** | 3 to 4 |
+| 4. Physics | Jolt behind our words, walking, touching, rays, falling | 2 to 3 |
+| 5. Import | glTF, textures, skins and clips | 2 to 3 |
+| 6. Devices | Windows and Linux windows, quality levels, device loss, budgets from a phone | 2 to 3 |
+| 7. Ready | Guide, template, notices, release packages, a sample game | 1 to 2 |
+| | **Total** | **15 to 22** |
+
+**Step 1 proves the most.** Pictures for agents are proven, and drawing on a phone was proven in the exploration.
+The two layers together, inside a normal game of ours on a phone, are not. It passes if:
+
+- the median frame is 16.7 ms for ten minutes at the medium level,
+- the 2D layer costs at most 2 ms a frame on the processor when all of it changes,
+- touch, rotation, switching apps and locking the screen work 20 times in a row, and memory does not grow.
+
+If it fails, stop and choose again before anything else is built. The fallback is a transparent Avalonia
+surface over a separate 3D one, which Android supports and nobody here has tried.
+
+### Risks
+
+| Risk | What we do |
+|---|---|
+| Painting 2D on the processor is too slow at phone resolution | Measured in step 1. Repaint only changed panels |
+| One person maintains the WebGPU binding | All use of it sits in one internal layer. Google publishes Dawn for Android and Apple |
+| The driver package for headless pictures falls behind | Pin it. The system's own software driver is the second choice |
+| Pictures look right and the game runs badly | `measure` warns by budget. A phone test before every release |
+| Two servers confuse an agent | Step 3 counts wrong calls. If they are common, one server with two sets of tools |
+| Scope grows towards tier 2 | The "out" column above. Changing it is a decision, not a pull request |
+
+### Before it is announced
+
+1. A new agent, given one paragraph, makes both trial games with fewer than half the calls of the first runs
+   and no drawing code of its own.
+2. The sample game runs for 30 minutes on one Android phone, macOS, Windows and Linux.
+3. The headless tests pass in CI in a container without a network.
+4. Installing takes one command per server, and `doctor` names every missing piece.
+5. Limits are written down: which phones, which formats, no iPhone or browser if that is still so.
+
+## The browser
+
+Not in the first version, and nothing in it may rule the browser out. What a browser version would need:
+
+| Need | Today | What it takes |
+|---|---|---|
+| Another binding | WebGPUSharp supports the browser only through [an experimental compiler](https://github.com/EmilSV/WebGPUSharp#platform-support). Our browser games use the normal .NET one | A second implementation of the internal GPU layer on [Evergine's binding](https://github.com/EvergineTeam/WebGPU.NET). It targets .NET 11; .NET 10 needs its version 2026.3.31.26 and an older WebGPU API |
+| Async start | The spike waits for the GPU. In a browser [the adapter, the device and reading back are promises](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API), and waiting for one on the only thread never ends | The host awaits the device before it starts the scene, and shows progress |
+| Streaming | The browser app embeds every asset and opens it at once | Models as separate files, fetched before the scene that names them |
+| Memory | Desktop code can keep copies freely | One heap, whose limit [may have to be lowered for phones](https://learn.microsoft.com/en-us/aspnet/core/blazor/performance/webassembly-runtime-performance). Free meshes and pictures after upload, keep only collision shapes, set a budget per scene |
+| Older devices | The spike reads things from a storage buffer in the vertex stage | Browsers' compatibility mode [allows none there by default](https://github.com/gpuweb/gpuweb/blob/main/proposals/compatibility-mode.md). Use vertex buffers |
+| Physics | No binary | Build the binding's C library with the Emscripten version of the .NET SDK. Jolt itself [runs in browsers](https://github.com/jrouwe/JoltPhysics.js) |
+| Speed | Not measured | [Compiling ahead of time](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-build-tools-and-aot), at about twice the download |
+| The page | | HTTPS, a WebGPU canvas, and a clear message where WebGPU is missing. No WebGL version |
+
+Seven rules for the first version keep this possible:
+
+1. No type of the WebGPU binding in the public API. All use of it is in one internal layer.
+2. Building a world never touches the GPU. This holds in the spike already.
+3. The host starts the GPU, and that call is async on every platform. No game code waits for it.
+4. Nothing in play reads back from the GPU. Picking a thing uses a ray in ordinary memory.
+5. A scene names the models it needs, so that a host can fetch them first. `Load` only finds what is already there.
+6. No compute shaders, no storage buffers in the vertex stage, and no need for threads. Physics must also run on one.
+7. The vector rule applies there too: the browser keeps the Mono runtime, which has not been tested for that fault.
+
+CI builds the scene code for the browser from step 2, which costs little and shows early when a
+rule is broken. A first browser trial is 3 to 5 sessions after step 6: binding, start-up, one scene in Chrome and
+Safari, then physics.
+
+## 6. Rejected
+
+| Idea | Why not |
+|---|---|
+| Godot or Stride for 3D | The best choice for a large 3D game. Here it would mean a second project format, loop, input, tests and headless play beside ours, and none of the 2D tools would work on it. See [the comparison](18-3d-graphics.md#options) |
+| Our own software renderer for agents | A second renderer to maintain, and agents would judge a picture that players never see. SwiftShader runs the real one |
+| Mesa's software driver | Should work too, but must be installed as root. Kept as the fallback, untested |
+| 3D tools inside the 2D server | Decided: many clients load tool families only when needed |
+| Play tools in the 3D server | Two ways to play one game would drift apart |
+| One "run this code" tool | Flexible, but each call is a guess, and undo and checks are lost |
+| One tool per shape or per property | Dozens of names to choose from and many small calls |
+| 3D entities and level files | The 2D components, systems and editor would all need a second meaning |
+| BepuPhysics | All C#, so it would run everywhere, and the first thing to try if building Jolt for iOS or the browser fails. It has no ready character controller in the library, and leans on .NET's vector code, where the Android fault was |
+| Finding or generating models online | Licences and network access. An agent's own tools can fetch a file, and `model_import` records its credit |
+
+## Decisions needed
+
+1. **The gate.** Accept "3D with our 2D layer on top" as the phone test, with Avalonia controls over 3D on phones
+   left for later? Default: yes.
+2. **First phone platform.** Default: Android. An iPhone needs our own Jolt build and a separate way to draw.
+3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking a plain Android app.
+4. **When to try the browser.** Default: after step 6.
+
+## Running the test
+
+```bash
+dotnet run -c Release --project spikes/graphics-3d-headless -- all out
+```
+
+The [Dockerfile](../spikes/graphics-3d-headless/Dockerfile) holds the container commands. Other modes: `sheet`,
+`valley`, `play`, `bench`, `physics` and `compare`. The spike has no textures, patterns, opacity, import or
+animation, and its checks compare boxes, not exact shapes.
