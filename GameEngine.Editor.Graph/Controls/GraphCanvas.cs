@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
@@ -30,7 +31,7 @@ public sealed class GraphCanvas : Control
     {
         ClipToBounds = true;
         Focusable = true;
-        SizeChanged += (_, _) => { if (fitPending) Fit(); };
+        SizeChanged += (_, _) => { if (fitPending && start != null) Start(); else if (fitPending) Fit(); };
         GotFocus += (_, _) => InvalidateVisual();
         LostFocus += (_, _) => InvalidateVisual();
     }
@@ -50,12 +51,26 @@ public sealed class GraphCanvas : Control
         set { state = value; InvalidateVisual(); }
     }
 
-    public void Show(GraphView view, bool keepPlace = false)
+    // Opens on the whole graph, or at a size that can be read on the card named.
+    public void Show(GraphView view, bool keepPlace = false, GraphNode? on = null)
     {
         graph = view;
         Shown?.Invoke(view);
+        start = on;
         if (keepPlace) InvalidateVisual();
+        else if (on != null) Start();
         else Fit();
+    }
+
+    private GraphNode? start;
+
+    private void Start()
+    {
+        fitPending = Bounds.Width < 1;
+        if (fitPending || graph == null || start == null) return;
+        var (pan, zoom) = Framing(graph.Bounds);
+        if (zoom < Readable) (pan, zoom) = Framing(start.Bounds, Readable, Readable);
+        Look(pan, zoom);
     }
 
     public void Look(SKPoint pan, float zoom)
@@ -67,12 +82,13 @@ public sealed class GraphCanvas : Control
         InvalidateVisual();
     }
 
-    public void Fit()
+    public void Fit(bool whole = false)
     {
+        start = null;
         fitPending = Bounds.Width < 1;
         if (fitPending || graph == null) return;
-        // Tall graphs start readable at the top rather than whole and tiny.
-        var (pan, zoom) = Framing(graph.Bounds, 0.45f);
+        // Tall graphs start readable at the top rather than whole and tiny, unless all of it is asked for.
+        var (pan, zoom) = Framing(graph.Bounds, whole ? MinimumZoom : 0.45f);
         Look(pan, zoom);
     }
 
@@ -89,6 +105,22 @@ public sealed class GraphCanvas : Control
 
     // The smallest size at which rows can be read without leaning in.
     public const float Readable = 0.8f;
+
+    // The whole card where there is room for it, or else its full width at the row that matters.
+    public void Reveal(GraphNode node, GraphRow? row)
+    {
+        const float margin = 24;
+        float zoom = Math.Max(Zoom, Readable);
+        if (node.Bounds.Width * zoom > Bounds.Width - margin * 2 && zoom > Readable)
+        {
+            Zoom = zoom = Readable;
+            InvalidateVisual();
+        }
+        bool fits = node.Bounds.Height * zoom <= Bounds.Height - margin * 2;
+        Reveal(fits ? node.Bounds
+            : row == null ? SKRect.Create(node.Bounds.Left, node.Bounds.Top, node.Bounds.Width, Math.Min(node.Bounds.Height, 60))
+            : SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
+    }
 
     // Brings part of the graph into view at a size that can be read, moving no further than that takes.
     public void Reveal(SKRect area)
@@ -167,6 +199,10 @@ public sealed class GraphCanvas : Control
         if (dragging) return;
         var (node, row) = Hit(e.GetPosition(this));
         Select(node, row);
+        if (node == null) return;
+        // Not before a second click can land, which has to find the card where it was.
+        int still = gliding;
+        DispatcherTimer.RunOnce(() => { if (still == gliding && state.SelectedNode == node.Id && graph?.Nodes.Contains(node) == true) Reveal(node, row); }, TimeSpan.FromMilliseconds(450));
     }
 
     public void Select(GraphNode? node, GraphRow? row)
@@ -220,7 +256,7 @@ public sealed class GraphCanvas : Control
     private void Highlight(GraphNode node, GraphRow? row)
     {
         State = state with { SelectedNode = node.Id, SelectedRow = row };
-        Reveal(row == null ? SKRect.Create(node.Bounds.Left, node.Bounds.Top, node.Bounds.Width, Math.Min(node.Bounds.Height, 60)) : SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
+        Reveal(node, row);
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

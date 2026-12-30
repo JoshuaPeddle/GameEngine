@@ -402,6 +402,59 @@ public class LogicGraphTests
         Avalonia.Rect Place(Control c) => new(Avalonia.VisualExtensions.TranslatePoint(c, default, _window)!.Value, c.Bounds.Size);
     }
 
+    // The largest scene, so that nothing fits by luck.
+    [AvaloniaTest]
+    public void ALargeSceneOpensReadableAndCardsAreShownWhole()
+    {
+        var root = typeof(LogicGraphTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "RepositoryRoot").Value!;
+        Show(Path.Combine(root, "GameEngine.Demo", "GameEngine.Demo.csproj"), null);
+        Editor.Code.Show(Path.Combine(root, "GameEngine.Demo", "SceneEmberbrook.cs"));
+        Wait(() => _panel.IsSettled && Graph.Scene?.Name == "SceneEmberbrook", 90);
+        var canvas = Graph.Canvas;
+        Assert.That(canvas.Zoom, Is.GreaterThanOrEqualTo(GraphCanvas.Readable));
+        Assert.That(canvas.Graph!.Nodes.Any(IsWhole), Is.True, "it opens on a card, not between them");
+
+        var card = canvas.Graph.Nodes.Where(n => n.Rows.Count > 1 && n.Bounds.Height * canvas.Zoom < canvas.Bounds.Height - 60).Last();
+        canvas.Reveal(card, card.Rows[0]);
+        Wait(() => IsWhole(card));
+
+        Press("Whole scene");
+        Assert.That(canvas.Zoom, Is.LessThan(GraphCanvas.Readable));
+        Assert.That(canvas.Graph.Nodes.All(IsWhole), "the whole scene means all of it");
+
+        bool IsWhole(GameEngine.Editor.Graph.Layout.GraphNode node)
+        {
+            var (left, right) = (node.Bounds.Left * canvas.Zoom + canvas.Pan.X, node.Bounds.Right * canvas.Zoom + canvas.Pan.X);
+            var (top, bottom) = (node.Bounds.Top * canvas.Zoom + canvas.Pan.Y, node.Bounds.Bottom * canvas.Zoom + canvas.Pan.Y);
+            return left >= 0 && right <= canvas.Bounds.Width && top >= 0 && bottom <= canvas.Bounds.Height;
+        }
+
+        void Press(string name)
+        {
+            _panel.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, name)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaTest]
+    public void TheBorderBetweenCodeAndGraphCanBeDragged()
+    {
+        Open();
+        Edit("HopScene.cs");
+        var border = _panel.GetVisualDescendants().OfType<GridSplitter>().Single(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Border between code and graph");
+        var from = Avalonia.VisualExtensions.TranslatePoint(border, new Avalonia.Point(2, 200), _window)!.Value;
+        var before = Graph.Bounds.Width;
+
+        _window.MouseDown(from, Avalonia.Input.MouseButton.Left);
+        _window.MouseMove(from.WithX(from.X - 60));
+        _window.MouseMove(from.WithX(from.X - 120));
+        _window.MouseUp(from.WithX(from.X - 120), Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        _window.CaptureRenderedFrame();
+
+        Assert.That(Graph.Bounds.Width, Is.EqualTo(before + 120).Within(8));
+    }
+
     // Going to a line must not leave its text selected, or the next key would replace it.
     [AvaloniaTest]
     public void TypingAfterGoingToALineKeepsThatLine()

@@ -83,8 +83,9 @@ public sealed class LogicPanel : UserControl
         sourceScroll = new ScrollViewer { Content = source, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         previewFrame = new Border { Child = Preview, Height = 270, Background = Brushes.Black, IsVisible = false };
 
-        var fit = new Button { Content = "Fit" };
-        fit.Click += (_, _) => Canvas.Fit();
+        var fit = new Button { Content = "Whole scene" };
+        ToolTip.SetTip(fit, "Everything the scene does, seen from further away");
+        fit.Click += (_, _) => { if (Page is not LogicPage.Overview) Open(new LogicPage.Overview()); Canvas.Fit(whole: true); };
         back.Click += (_, _) => { if (history.Count > 0) Open(history.Pop(), remember: false); };
         play.Click += (_, _) => { if (IsPlaying || starting != null) StopPlaying(); else _ = StartPlayingAsync(); };
         looks.IsCheckedChanged += (_, _) => Refresh(keepPlace: true);
@@ -108,12 +109,14 @@ public sealed class LogicPanel : UserControl
         {
             list.IsVisible = asList.IsChecked == true;
             Canvas.IsVisible = !list.IsVisible;
+            Explain();
             list.Show(list.IsVisible ? Canvas.Graph : null);
         };
         Canvas.Shown += view => { if (list.IsVisible) list.Show(view); };
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
+        SizeChanged += (_, _) => Explain();
         DockPanel.SetDock(back, Dock.Left);
         DockPanel.SetDock(tools, Dock.Right);
         heading.Margin = new Thickness(12, 0);
@@ -246,7 +249,7 @@ public sealed class LogicPanel : UserControl
                 .Where(p => Holds(p.Span)).OrderBy(p => p.Span.EndLine - p.Span.StartLine).ThenBy(p => p.Row == null ? 1 : 0).FirstOrDefault();
             if (node == null) return false;
             if (Canvas.State.SelectedNode != node.Id || Canvas.State.SelectedRow != row) Canvas.Select(node, row);
-            Canvas.Reveal(row == null ? SkiaSharp.SKRect.Create(node.Bounds.Left, node.Bounds.Top, node.Bounds.Width, Math.Min(node.Bounds.Height, 60)) : SkiaSharp.SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
+            Canvas.Reveal(node, row);
             return true;
         }
     }
@@ -259,7 +262,7 @@ public sealed class LogicPanel : UserControl
         if (Canvas.State.Changes is not { Any: true } marks || Canvas.Graph is not { } graph) return;
         var node = graph.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? graph.Nodes.First(n => marks.Nodes.Contains(n.Id));
         var row = node.Rows.FirstOrDefault(marks.Rows.Contains);
-        Canvas.Reveal(row == null ? node.Bounds : SkiaSharp.SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
+        Canvas.Reveal(node, row);
     }
 
     // Raised when the reader picks a step, so an editor can move its own caret there.
@@ -357,7 +360,7 @@ public sealed class LogicPanel : UserControl
                 Page = page;
                 back.IsEnabled = history.Count > 0;
                 heading.Text = Title(logic, page);
-                Canvas.Show(view, samePlace);
+                Canvas.Show(view, samePlace, StartOn(view, marks));
                 Mark(marks);
             }
             if (changes.Any) { changedAt = DateTime.UtcNow; fading.Start(); }
@@ -443,9 +446,18 @@ public sealed class LogicPanel : UserControl
         var options = Options(scene.Logic, Page);
         var view = Build(scene.Logic, Page, options);
         heading.Text = Title(scene.Logic, Page);
-        Canvas.Show(view, keepPlace);
-        Mark(previous != null ? GraphChanges.Between(Build(previous, Page, options), view, Changes.Changed) : GraphChanges.None);
+        var marks = previous != null ? GraphChanges.Between(Build(previous, Page, options), view, Changes.Changed) : GraphChanges.None;
+        Canvas.Show(view, keepPlace, StartOn(view, marks));
+        Mark(marks);
     }
+
+    // The note about brackets is for the drawing, and gives way to it where there is little room.
+    private void Explain() => legend.IsVisible = !list.IsVisible && Bounds.Height is (0 or >= 380);
+
+    // Beside the code there is no room to read a whole scene at once, so it opens on what changed
+    // last, or on its first card. The caret then takes it to the method it is in.
+    private GraphNode? StartOn(GraphView view, GraphChanges marks) => !compact ? null
+        : view.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? view.Nodes.FirstOrDefault(n => marks.Nodes.Contains(n.Id)) ?? view.Nodes.FirstOrDefault(n => n.Rows.Count > 0);
 
     private ViewOptions Options(SceneLogic logic, LogicPage page) => new()
     {
