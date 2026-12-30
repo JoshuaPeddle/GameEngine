@@ -13,10 +13,15 @@ if (words is ["help", ..] || options.Contains("--help") || (args.Length == 0 && 
 
         usage: {Product.Command} mcp --projects <folder> [options]
                                     Start the MCP server on stdin and stdout, for an agent's client.
-               {Product.Command} setup [claude | codex | json] [--projects <folder>] [--write [file]]
-                                    Print what a client needs to start it. With --write, set it up.
+               {Product.Command} setup [claude | codex | json | names] [--projects <folder>] [--write | --remove [file]]
+                                    Print what a client needs to start it. With --write, set it up; with
+                                    --remove, take it out again. For json, --key <name> says where the file
+                                    keeps its servers and --timeout-key <name> adds a time limit under that
+                                    name. names prints every tool, for a client that allows each by name.
                {Product.Command} doctor
                                     Say what this machine can build, and how to fix what is missing.
+               {Product.Command} doctor --config <file>
+                                    Start the server from a client's settings file, as that client will.
                {Product.Command} prepare
                                     Fetch what new games need, so that they can be made without a network.
                {Product.Command} <operation> [arguments as JSON, or - for stdin] --projects <folder> [options]
@@ -54,6 +59,7 @@ return words switch
     [] or ["mcp"] => await ServerCommand.RunAsync(options),
     ["setup", ..] => SetupCommand.Run([.. words.Skip(1)], options),
     ["prepare"] => await PrepareCommand.RunAsync(options),
+    ["doctor"] when options.Contains("--config") => await ClientCheck.RunAsync(options),
     ["doctor"] when !Console.IsOutputRedirected => await DoctorCommand.RunAsync(options),
     _ => await OperationCommand.RunAsync(words, options)
 };

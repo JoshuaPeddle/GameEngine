@@ -71,12 +71,22 @@ a client starts the server without a shell, so `~` and variables are not filled 
   "mcpServers": {
     "gameengine": {
       "command": "/Users/you/.dotnet/tools/gameengine",
-      "args": ["mcp", "--projects", "/Users/you/Games"],
-      "timeoutSeconds": 330
+      "args": ["mcp", "--projects", "/Users/you/Games"]
     }
   }
 }
 ```
+
+`gameengine setup json` prints this with the paths of the machine it runs on. `setup json --write <file>` puts
+it into the client's file, and `--remove <file>` takes it out again. Only that entry is touched: comments,
+entries that are switched off, order and spacing stay as they are, and a copy from before the first change
+stays beside the file. A file whose layout leaves any doubt is not changed; the command then prints what
+belongs in it. Servers are looked for under `mcpServers`, or `servers` when the file uses that; `--key <name>`
+names another place. `--timeout-key <name>` adds the time limit under the name the client has for it.
+
+`gameengine doctor --config <file>` tries it out: it reads the entry back, starts the server with exactly the
+command, arguments, folder and variables in it, and makes one call. When that works and the client still
+does not, the cause is in the client.
 
 From a source checkout, without publishing first, use these two instead. The first start builds, which
 takes a minute, and new games need the engine packages, which `doctor` reports on:
@@ -92,7 +102,8 @@ What a client has to be able to do, and what helps:
 - **Call tools and read text.** That is all. The server offers no resources or prompts, asks the client for
   nothing, and puts everything it says into the text of an answer. Pictures come beside it, for those who
   can see them, and the text says what is in them.
-- **Allow each tool by name.** `--list-tools` prints the names, one per line, and stops. They are stable.
+- **Allow each tool by name.** `gameengine setup names` prints the names, one per line and then joined by commas.
+  `--prefix gameengine__` puts in front what some clients add. The names are stable.
 - **Everything is an argument.** No environment variable is needed; `--help` lists the options.
 - **Its own time limit.** A call answers within 45 seconds unless it is told to wait longer. Longer work goes
   on as a job, and `job_wait` collects it, also in a later session once it has finished. A client that is cut

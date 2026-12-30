@@ -9,7 +9,7 @@ namespace GameEngine.Editor.Mcp;
 // touched: everything else keeps its order, its spacing and its comments.
 internal static class SettingsFile
 {
-    private const string Servers = "mcpServers";
+    public const string UsualKey = "mcpServers";
 
     private static readonly JsonSerializerOptions Readable = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly JsonReaderOptions Lenient = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -18,17 +18,29 @@ internal static class SettingsFile
 
     private sealed record Found(int RootOpen, bool RootEmpty, int? ServersOpen, bool ServersEmpty, Entry? Own, int OwnValue);
 
+    /// <summary>Where a file keeps its servers: under the usual name, or under "servers" when it does so already.</summary>
+    public static string KeyIn(string text)
+    {
+        const string other = "servers";
+        if (string.IsNullOrWhiteSpace(text) || JsonNode.Parse(text, documentOptions: Documents) is not JsonObject settings || settings.ContainsKey(UsualKey))
+            return UsualKey;
+
+        // Any program may have "servers" of another kind, so they have to look like these.
+        return settings[other] is JsonObject servers && servers.Count > 0
+            && servers.All(server => server.Value is JsonObject one && (one.ContainsKey("command") || one.ContainsKey("url"))) ? other : UsualKey;
+    }
+
     /// <summary>The text with the entry in it, or null when it is there already.</summary>
-    public static string? With(string text, string name, JsonObject entry)
+    public static string? With(string text, string key, string name, JsonObject entry)
     {
         if (string.IsNullOrWhiteSpace(text))
-            return new JsonObject { [Servers] = new JsonObject { [name] = entry.DeepClone() } }.ToJsonString(Readable) + "\n";
+            return new JsonObject { [key] = new JsonObject { [name] = entry.DeepClone() } }.ToJsonString(Readable) + "\n";
 
         var bytes = Encoding.UTF8.GetBytes(text);
-        var found = Find(bytes, name);
+        var found = Find(bytes, key, name);
         var unit = Indent(text);
         string Value(int depth) => entry.ToJsonString(Readable).ReplaceLineEndings("\n" + string.Concat(Enumerable.Repeat(unit, depth)));
-        var key = JsonSerializer.Serialize(name, Readable);
+        string Quoted(string word) => JsonSerializer.Serialize(word, Readable);
 
         string changed;
         if (found.Own is { } own)
@@ -38,22 +50,28 @@ internal static class SettingsFile
             changed = Splice(bytes, found.OwnValue, own.End, Value(2));
         }
         else if (found.ServersOpen is { } open)
-            changed = Splice(bytes, open, open, $"\n{unit}{unit}{key}: {Value(2)}{(found.ServersEmpty ? $"\n{unit}" : ",")}");
+        {
+            var place = AfterRemark(bytes, open);
+            changed = Splice(bytes, place, place, $"\n{unit}{unit}{Quoted(name)}: {Value(2)}{(!found.ServersEmpty ? "," : Closes(bytes, place) ? $"\n{unit}" : string.Empty)}");
+        }
         else
-            changed = Splice(bytes, found.RootOpen, found.RootOpen,
-                $"\n{unit}\"{Servers}\": {{\n{unit}{unit}{key}: {Value(2)}\n{unit}}}{(found.RootEmpty ? "\n" : ",")}");
+        {
+            var place = AfterRemark(bytes, found.RootOpen);
+            changed = Splice(bytes, place, place,
+                $"\n{unit}{Quoted(key)}: {{\n{unit}{unit}{Quoted(name)}: {Value(2)}\n{unit}}}{(!found.RootEmpty ? "," : Closes(bytes, place) ? "\n" : string.Empty)}");
+        }
 
-        return Checked(text, changed, name, entry);
+        return Checked(text, changed, key, name, entry);
     }
 
     /// <summary>The text without the entry, or null when it has none.</summary>
-    public static string? Without(string text, string name)
+    public static string? Without(string text, string key, string name)
     {
         if (string.IsNullOrWhiteSpace(text))
             return null;
 
         var bytes = Encoding.UTF8.GetBytes(text);
-        if (Find(bytes, name).Own is not { } own)
+        if (Find(bytes, key, name).Own is not { } own)
             return null;
 
         // Its comma goes with it: the one after it, or before it when it is the last.
@@ -69,7 +87,7 @@ internal static class SettingsFile
         else
             start = before >= 0 && bytes[before] == ',' ? before : before + 1;
 
-        return Checked(text, Splice(bytes, start, end, string.Empty), name, null);
+        return Checked(text, Splice(bytes, start, end, string.Empty), key, name, null);
     }
 
     /// <summary>Replaces a file in one step, so that no other program ever reads half of it.</summary>
@@ -92,9 +110,9 @@ internal static class SettingsFile
         }
     }
 
-    private static JsonDocumentOptions Documents => new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    public static JsonDocumentOptions Documents => new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
-    private static Found Find(byte[] bytes, string name)
+    private static Found Find(byte[] bytes, string key, string name)
     {
         var reader = new Utf8JsonReader(bytes, Lenient);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
@@ -107,7 +125,7 @@ internal static class SettingsFile
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
             rootEmpty = false;
-            var isServers = reader.ValueTextEquals(Servers);
+            var isServers = reader.ValueTextEquals(key);
             reader.Read();
             if (!isServers)
             {
@@ -116,7 +134,7 @@ internal static class SettingsFile
             }
 
             if (reader.TokenType != JsonTokenType.StartObject || serversOpen != null)
-                throw new JsonException($"it does not hold one object of servers under \"{Servers}\"");
+                throw new JsonException($"it does not hold one object of servers under \"{key}\"");
 
             serversOpen = (int)reader.BytesConsumed;
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
@@ -142,22 +160,41 @@ internal static class SettingsFile
         return new Found(rootOpen, rootEmpty, serversOpen, serversEmpty, own, ownValue);
     }
 
+    // A remark behind an opening bracket belongs to it and stays there.
+    private static int AfterRemark(byte[] bytes, int open)
+    {
+        var end = Array.IndexOf(bytes, (byte)'\n', open);
+        if (end < 0)
+            return open;
+        if (end > open && bytes[end - 1] == '\r')
+            end--;
+        return Encoding.UTF8.GetString(bytes.AsSpan(open, end - open)).TrimStart().StartsWith("//", StringComparison.Ordinal) ? end : open;
+    }
+
+    // Whether the closing bracket follows on the same line, and has to be moved to one of its own.
+    private static bool Closes(byte[] bytes, int place)
+    {
+        while (place < bytes.Length && bytes[place] is (byte)' ' or (byte)'\t')
+            place++;
+        return place < bytes.Length && bytes[place] is not ((byte)'\r' or (byte)'\n');
+    }
+
     private static string Splice(byte[] bytes, int start, int end, string text) =>
         Encoding.UTF8.GetString(bytes.AsSpan(0, start)) + text + Encoding.UTF8.GetString(bytes.AsSpan(end));
 
     // Rather nothing than a file that its program no longer reads, or reads differently.
-    private static string Checked(string before, string after, string name, JsonObject? entry)
+    private static string Checked(string before, string after, string key, string name, JsonObject? entry)
     {
         var expected = JsonNode.Parse(before, documentOptions: Documents)!.AsObject();
-        if (expected[Servers] == null && entry != null)
-            expected[Servers] = new JsonObject();
+        if (expected[key] == null && entry != null)
+            expected[key] = new JsonObject();
         if (entry != null)
-            expected[Servers]!.AsObject()[name] = entry.DeepClone();
+            expected[key]!.AsObject()[name] = entry.DeepClone();
         else
-            expected[Servers]!.AsObject().Remove(name);
+            expected[key]!.AsObject().Remove(name);
 
         if (!JsonNode.DeepEquals(expected, JsonNode.Parse(after, documentOptions: Documents)) || (IsStrict(before) && !IsStrict(after)))
-            throw new JsonException("its layout is too unusual to change safely. Add the entry by hand");
+            throw new JsonException("its layout is too unusual to change safely");
         return before.Contains("\r\n") ? after.ReplaceLineEndings("\r\n") : after;
     }
 

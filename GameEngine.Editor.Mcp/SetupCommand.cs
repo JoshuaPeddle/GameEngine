@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Catalog;
 
 namespace GameEngine.Editor.Mcp;
 
@@ -16,6 +17,7 @@ internal static class SetupCommand
 
     public static int Run(IReadOnlyList<string> words, IReadOnlyList<string> options)
     {
+        var (key, timeoutKey) = (options.ValueOf("--key"), options.ValueOf("--timeout-key"));
         var projects = Path.GetFullPath(options.ValueOf("--projects") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games"));
         string[] server = [.. ThisProgram(), "mcp", "--projects", projects];
         var (write, remove) = (options.Contains("--write"), options.Contains("--remove"));
@@ -39,14 +41,16 @@ internal static class SetupCommand
 
                       {Shown(Codex(server))}
 
-                    Any other client, in the file where it keeps "mcpServers", or
+                    Any other client, in the file where it keeps its servers, or
                     '{Product.Command} setup json --write <file>':
 
-                    {Json(server)}
+                    {Json(server, key, timeoutKey)}
+
+                    '{Product.Command} doctor --config <file>' then starts it from that file, as the client will.
 
                     With --remove in place of --write, each of them takes the entry out again.
 
-                    A client that allows each tool by name gets the names from '{Product.Command} --list-tools'.
+                    {Limits}
                     Then ask the agent to run doctor, and for a game.
                     """);
                 return 0;
@@ -58,14 +62,22 @@ internal static class SetupCommand
                 return Do(remove ? ["codex", "mcp", "remove", Product.Command] : Codex(server), write || remove);
 
             case ["json"] when write || remove:
-                return Change(options.ValueOf(write ? "--write" : "--remove"), write ? Entry(server) : null);
+                return Change(options.ValueOf(write ? "--write" : "--remove"), key, write ? Entry(server, timeoutKey) : null);
 
             case ["json"]:
-                Console.WriteLine(Json(server));
+                Console.WriteLine(Json(server, key, timeoutKey));
+                Console.Error.WriteLine(Limits);
+                return 0;
+
+            case ["names"]:
+                var names = OperationCatalog.Describe(operations => operations.Select(operation => options.ValueOf("--prefix") + operation.Name).ToArray());
+                Console.WriteLine(string.Join('\n', names));
+                Console.WriteLine();
+                Console.WriteLine(string.Join(',', names));
                 return 0;
 
             default:
-                Console.Error.WriteLine($"setup knows claude, codex and json{(words.Count > 0 ? $", but not '{string.Join(' ', words)}'" : ", and needs one of them to know what to write")}. Any client that reads \"mcpServers\" takes json.");
+                Console.Error.WriteLine($"setup knows claude, codex, json and names{(words.Count > 0 ? $", but not '{string.Join(' ', words)}'" : ", and needs one of them to know what to write")}. Any other client takes json.");
                 return 1;
         }
     }
@@ -81,15 +93,26 @@ internal static class SetupCommand
 
     private static string[] Codex(string[] server) => ["codex", "mcp", "add", Product.Command, "--", .. server];
 
-    private static JsonObject Entry(string[] server) => new()
-    {
-        ["command"] = server[0],
-        ["args"] = new JsonArray([.. server.Skip(1).Select(part => JsonValue.Create(part))]),
-        ["timeoutSeconds"] = LongestWaitSeconds
-    };
+    private static string Limits =>
+        $"A call takes up to {LongestWaitSeconds} seconds when the agent asks to wait that long, and up to 60 otherwise. Clients name that setting "
+        + $"differently, so it is only in the entry with --timeout-key <name>. A client that allows each tool by name gets them from '{Product.Command} setup names'.";
 
-    private static string Json(string[] server) =>
-        new JsonObject { ["mcpServers"] = new JsonObject { [Product.Command] = Entry(server) } }.ToJsonString(Readable);
+    private static JsonObject Entry(string[] server, string? timeoutKey)
+    {
+        var entry = new JsonObject
+        {
+            ["command"] = server[0],
+            ["args"] = new JsonArray([.. server.Skip(1).Select(part => JsonValue.Create(part))])
+        };
+        if (timeoutKey != null)
+            entry[timeoutKey] = LongestWaitSeconds * (timeoutKey.EndsWith("ms", StringComparison.OrdinalIgnoreCase) || timeoutKey.Contains("milli", StringComparison.OrdinalIgnoreCase) ? 1000 : 1);
+        return entry;
+    }
+
+    private static string Json(string[] server, string? key, string? timeoutKey) => Json(Entry(server, timeoutKey), key);
+
+    private static string Json(JsonObject entry, string? key) =>
+        new JsonObject { [key ?? SettingsFile.UsualKey] = new JsonObject { [Product.Command] = entry.DeepClone() } }.ToJsonString(Readable);
 
     private static string Shown(string[] command) => string.Join(' ', command.Select(part => part.Contains(' ') ? $"\"{part}\"" : part));
 
@@ -114,7 +137,7 @@ internal static class SetupCommand
         }
     }
 
-    private static int Change(string? file, JsonObject? entry)
+    private static int Change(string? file, string? key, JsonObject? entry)
     {
         if (file == null)
         {
@@ -128,7 +151,8 @@ internal static class SetupCommand
             var bytes = exists ? File.ReadAllBytes(file) : [];
             var hasMark = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
             var text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(hasMark ? bytes.AsSpan(3) : bytes);
-            var changed = entry != null ? SettingsFile.With(text, Product.Command, entry) : SettingsFile.Without(text, Product.Command);
+            key ??= SettingsFile.KeyIn(text);
+            var changed = entry != null ? SettingsFile.With(text, key, Product.Command, entry) : SettingsFile.Without(text, key, Product.Command);
             if (changed == null)
             {
                 Console.WriteLine(entry != null ? $"{file} already has '{Product.Command}' as it should be." : $"{file} has no '{Product.Command}' to remove.");
@@ -147,7 +171,7 @@ internal static class SetupCommand
         }
         catch (Exception problem) when (problem is JsonException or IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            Console.Error.WriteLine($"{file} was left as it is: {problem.Message}");
+            Console.Error.WriteLine($"{file} was left as it is: {problem.Message.TrimEnd('.')}.{(entry != null ? $" This is what belongs in it:\n{Json(entry, key)}" : " Take the entry out by hand.")}");
             return 1;
         }
     }
