@@ -1,0 +1,8 @@
+<Project>
+  <!-- For a game that references GameEngine.Core as a project. The package brings this by itself. -->
+  <Import Project="../GameEngine.Core/build/GameEngine.Core.targets" />
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)GameEngine.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../GameEngine.Analyzers.CodeFixes/GameEngine.Analyzers.CodeFixes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
