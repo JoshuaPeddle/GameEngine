@@ -52,7 +52,7 @@ public class PlayTests
 
     // Forty million characters and no line break, on both streams, and then the game goes on.
     [Test]
-    public async Task OutputWithoutEndDoesNotFillTheEditorsMemory()
+    public async Task OutputWithoutEndDoesNotHoldTheGameUp()
     {
         using var game = await Start("""
             var line = new byte[1 << 20]; System.Array.Fill(line, (byte)'x');
@@ -60,12 +60,47 @@ public class PlayTests
             for (int i = 0; i < 40; i++) { output.Write(line); errors.Write(line); }
             output.Flush(); errors.Flush(); told = "yes";
             """);
-        long before = GC.GetTotalAllocatedBytes(), held = GC.GetTotalMemory(forceFullCollection: true), most = 0;
-        using (new Timer(_ => most = Math.Max(most, GC.GetTotalMemory(false)), null, 0, 5))
-            for (int i = 0; i < 3; i++) Assert.That(Told(await Tick(game)), Is.EqualTo("yes"), "an answer is found behind whatever the game wrote");
+        for (int i = 0; i < 3; i++) Assert.That(Told(await Tick(game)), Is.EqualTo("yes"), "an answer is found behind whatever the game wrote");
+    }
 
-        TestContext.Out.WriteLine($"held {held / 1048576} MB before, {most / 1048576} MB at most, allocated {(GC.GetTotalAllocatedBytes() - before) / 1048576} MB");
-        Assert.That(most - held, Is.LessThan(60 << 20));
+    // What reading takes is counted on this thread alone. The memory of the whole process also has
+    // in it what other tests are doing and what the machine has not cleaned up yet.
+    [Test]
+    public void OutputWithoutEndDoesNotFillTheEditorsMemory()
+    {
+        const int Length = 40_000_000;
+        List<string> said = [], answered = [];
+        long bounded = Taken(() => PlayOutput.ReadAsync(new Endless(Length, "@play {\"id\":1}\n"), "@play ", said.Add, answered.Add).GetAwaiter().GetResult());
+        long whole = Taken(() => new Endless(Length, "\n").ReadLine());
+
+        TestContext.Out.WriteLine($"{Length} characters take {bounded / 1024.0:0.0} KB, and {whole / 1048576.0:0.0} MB when a line is read whole");
+        Assert.That(answered, Is.EqualTo(new[] { "{\"id\":1}" }));
+        Assert.That(said, Is.EqualTo(new[] { new string('x', PlayOutput.KeptOfALine) }));
+        Assert.That(bounded, Is.LessThan(256 << 10));
+        Assert.That(whole, Is.GreaterThan(Length * 2L), "or this would not measure anything");
+
+        static long Taken(Action read)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            read();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    // That many characters and then an end, all of it there at once, so that nothing leaves the thread.
+    private sealed class Endless(int length, string end) : TextReader
+    {
+        private int at;
+
+        public override int Peek() => at < length ? 'x' : at < length + end.Length ? end[at - length] : -1;
+        public override int Read() { int next = Peek(); if (next >= 0) at++; return next; }
+
+        public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancel = default)
+        {
+            int read = 0;
+            for (var to = buffer.Span; read < to.Length && Read() is >= 0 and var next; read++) to[read] = (char)next;
+            return ValueTask.FromResult(read);
+        }
     }
 
     [Test]
