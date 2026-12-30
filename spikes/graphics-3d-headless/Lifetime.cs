@@ -35,10 +35,12 @@ public static class Lifetime
     public static void Free(BindGroupLayout value) => Release(value);
     public static void Free(PipelineLayout value) => Release(value);
 
+    // The device is the one type that is wrapped without a second reference. Releasing it twice leaves Dawn working with
+    // freed memory, which Linux survives and Android does not.
     public static void Free(Gpu gpu)
     {
         Release(gpu.Queue);
-        Release(gpu.Device);
+        Inner<DeviceHandle>.Safe(gpu.Device).Dispose();
         Release(gpu.Adapter);
     }
 }

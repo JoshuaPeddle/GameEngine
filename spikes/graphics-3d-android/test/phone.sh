@@ -11,11 +11,14 @@ begin() {
   trap finish EXIT; trap "exit 143" INT TERM
   [ "$(heat)" -lt 420 ] || { echo "too hot: $(heat)"; exit 4; }
   # WHILE_INSTALLING may name a command that answers a question the phone asks during an installation.
-  if [ -n "$INSTALL" ]; then { [ -z "$WHILE_INSTALLING" ] || { sleep 7; $WHILE_INSTALLING; } > /dev/null 2>&1; } & phone install --user 0 -r "$APK" | tail -1; wait $!; fi
+  if [ -n "$INSTALL" ]; then { [ -z "$WHILE_INSTALLING" ] || { sleep 7; $WHILE_INSTALLING; } > /dev/null 2>&1; } & phone uninstall --user 0 $APP > /dev/null; phone install --user 0 "$APK" | tail -1 | grep -E "Success|complete" || { echo "the app was not installed"; exit 7; }; wait $!; fi
   phone shell am force-stop --user 0 $APP; SINCE=$(phone shell date +%s | tr -d '\r')
   # Kept from the start on this side: the phone's own buffer is short and forgets the beginning of a long test.
   KEPT=$(mktemp); phone logcat -v epoch -s 'Proof3D:*' 'AndroidRuntime:E' 'DEBUG:F' 'mono-rt:E' > "$KEPT" 2> /dev/null & KEEPER=$!
   open; sleep 12
+  # An older app left on the phone would answer just as well, so the log has to name the build that was compiled last.
+  built=$(python3 "$HERE/build.py" "$HERE/../obj/Release/net10.0-android/android-arm64/Proof3D.dll"); running=$(log | sed -n 's/.*BUILD \([0-9a-f]*\).*/\1/p' | tail -1)
+  [ "$built" = "$running" ] || { echo "the phone runs build '$running', not '$built'"; [ -n "$ANY_BUILD" ] || exit 8; }
 }
 finish() {
   [ -z "$KEEPER" ] || kill "$KEEPER" 2> /dev/null; rm -f "$KEPT"

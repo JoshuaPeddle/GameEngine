@@ -50,6 +50,7 @@ public sealed class Loop
     public Loop(IAssetSource assets, Action<string> log)
     {
         _log = log;
+        log($"BUILD {typeof(Loop).Module.ModuleVersionId:N} on {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
         _engine = new Engine(audioEnabled: false, assetSource: assets);
         _scene = new ProofScene();
         _scene.Tapped += tap => { log("TAP " + tap); _touched = Interlocked.Exchange(ref _touch, 0); };
