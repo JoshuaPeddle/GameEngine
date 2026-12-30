@@ -2,6 +2,7 @@
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Services;
 using ReactiveUI;
+using ReactiveUI.Binding;
 using System.Collections.ObjectModel;
 using System;
 using System.IO;

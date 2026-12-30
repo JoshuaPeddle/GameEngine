@@ -254,7 +254,7 @@ Names, arguments and descriptions come from the code; this is the map.
 - **Long work becomes a job.** A call waits up to 45 seconds and then returns an id. That is
   shorter than Codex's default limit of 60 seconds for one call.
 - **Limits**: 60 seconds and 36,000 ticks for one play call, 2 GB for a running game, 10 minutes
-  for a build and 40 for a release package, 30,000 characters for one piece of a file, 4 screenshots a call.
+  for a build and 40 for a release package, 30,000 characters for one piece of a file, 4 screenshots a call and one of how it ends.
 
 ### Pictures and sounds
 
@@ -383,8 +383,8 @@ stuck, and what changed:
 Playing a package by hand before these runs found one more: a shipped game shows an FPS counter, and
 the preview hid it. It no longer does, and `release_check` warns about it.
 
-What a client still cannot do, and says so: hear the sounds, run the finished package, or change
-the title and icon of the desktop window.
+What a client still cannot do, and says so: hear the sounds, or run the finished package. The desktop
+window's title and icon, which every client asked for, now follow `project_configure`.
 
 ## Next: a second server for 3D
 
