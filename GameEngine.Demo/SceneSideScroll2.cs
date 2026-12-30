@@ -53,8 +53,8 @@ namespace GameEngine.Demo
             };
             entityManager.CreateEntity("camera").With(camera);
 
-            score = new CText("Coins: 0", 32);
-            entityManager.CreateEntity("score").With(new CTransform(new Vec2(50, 50))).With(score);
+            score = new CText("Coins: 0", 32) { TextAlign = SkiaSharp.SKTextAlign.Left };
+            entityManager.CreateEntity("score").With(new CTransform(new Vec2(20, 50))).With(score);
         }
 
         private void CreateLevel()

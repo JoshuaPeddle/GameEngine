@@ -61,7 +61,7 @@ public class LogicGraphTests
     private IEnumerable<string> Rows => Graph.Canvas.Graph!.Nodes.SelectMany(node => node.Rows).Select(row => row.Text);
     private IEnumerable<string> Marked => Graph.Canvas.State.Changes?.Rows.Select(row => row.Text) ?? [];
 
-    private void Open()
+    private void Open(EditorTab tab = EditorTab.Code)
     {
         _folder = Directory.CreateTempSubdirectory("ge-graph-").FullName;
         File.WriteAllText(PathOf("Hop.csproj"), "<Project />");
@@ -69,10 +69,10 @@ public class LogicGraphTests
         File.WriteAllText(PathOf("Rules.cs"), Rules);
         File.WriteAllText(PathOf("MenuScene.cs"), Other);
         File.WriteAllText(PathOf("Choices.cs"), "public class Choices { private int picked; public void Pick() => picked = 2; }");
-        Show(PathOf("Hop.csproj"), (project, _) => { _opened++; return Task.FromResult(LogicProject.From(project, Compile())); });
+        Show(PathOf("Hop.csproj"), (project, _) => { _opened++; return Task.FromResult(LogicProject.From(project, Compile())); }, tab);
     }
 
-    private void Show(string project, Func<string, CancellationToken, Task<LogicProject>>? open)
+    private void Show(string project, Func<string, CancellationToken, Task<LogicProject>>? open, EditorTab tab = EditorTab.Code)
     {
         _opened = 0;
         _window = new AssetEditorWindow { Width = 1500, Height = 900 };
@@ -82,6 +82,8 @@ public class LogicGraphTests
         _panel = _window.GetVisualDescendants().OfType<CodeAndGraph>().Single();
         // Before there is a project, because the window's own timer may look for one at any moment.
         _panel.OpenProject = open;
+        Editor.SelectedTab = (int)tab;
+        Dispatcher.UIThread.RunJobs();
         Editor.ProjectEditor.ProjectFolderPath = project;
         Editor.Live.Open(project, Path.Combine(Path.GetTempPath(), "ge-graph-state-" + Guid.NewGuid().ToString("N")));
     }
@@ -498,9 +500,8 @@ public class LogicGraphTests
     [AvaloniaTest]
     public void NothingIsReadWhileTheGraphCannotBeSeen()
     {
-        Open();
-        Editor.SelectedTab = (int)EditorTab.Level;
-        Dispatcher.UIThread.RunJobs();
+        // Away before there is a project: the window's own timer may read one at any moment before.
+        Open(EditorTab.Level);
         for (var i = 0; i < 20; i++)
         {
             _panel.Tick();
@@ -508,6 +509,11 @@ public class LogicGraphTests
         }
 
         Assert.That(_opened, Is.Zero);
+
+        Editor.SelectedTab = (int)EditorTab.Code;
+        Dispatcher.UIThread.RunJobs();
+        Edit("HopScene.cs");
+        Assert.That(_opened, Is.EqualTo(1));
     }
 
     [AvaloniaTest]

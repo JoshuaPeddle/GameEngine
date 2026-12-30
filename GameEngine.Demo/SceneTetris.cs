@@ -136,7 +136,7 @@ namespace GameEngine.Demo
 
         private void BuildLabels(EntityManager entityManager)
         {
-            scoreText = AddLabelEntity(entityManager, "score", new Vec2(PreviewX, 380), "Score 0", 28).GetComponent<CText>();
+            scoreText = AddLabelEntity(entityManager, "score", new Vec2(PreviewX, 380), "Score 0", 24).GetComponent<CText>();
             linesText = AddLabel(entityManager, "lines", new Vec2(PreviewX, 420), "Lines 0", 24);
             levelText = AddLabel(entityManager, "level", new Vec2(PreviewX, 456), "Level 0", 24);
 
