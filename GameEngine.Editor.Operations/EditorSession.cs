@@ -8,6 +8,9 @@ public sealed record EditorSessionOptions
     /// <summary>The folder that holds the user's games. Nothing outside it is read or written on request.</summary>
     public required string ProjectsFolder { get; init; }
 
+    /// <summary>Extra folders that files may be imported from, never written to.</summary>
+    public string[] ImportFolders { get; init; } = [];
+
     /// <summary>The user's signing files, each naming a keystore and its passwords. Callers choose one by its name.</summary>
     public string[] SigningFiles { get; init; } = [];
 

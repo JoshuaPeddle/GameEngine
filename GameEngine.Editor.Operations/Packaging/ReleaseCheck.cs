@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using GameEngine.Editor.Operations.Art;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Projects;
 
@@ -52,6 +53,7 @@ public static partial class ReleaseCheck
                 "Set Engine!.RenderOptions.DrawFps = false in the first scene's Initialize."));
 
         AddSoundFindings(project, platforms, findings);
+        AddCreditFindings(project, findings);
 
         foreach (var platform in platforms)
         {
@@ -85,6 +87,24 @@ public static partial class ReleaseCheck
         return needed.Length == 0
             ? []
             : [.. (await Doctor.ToolsAsync(cancellation)).Where(check => needed.Contains(check.Name) && !check.Ok)];
+    }
+
+    private static void AddCreditFindings(OpenProject project, List<ReleaseFinding> findings)
+    {
+        try
+        {
+            if (ContentCheck.ReadManifest(project) is not { } manifest)
+                return;
+
+            var names = manifest.Animations.Select(animation => animation.Name).Concat(manifest.Sounds.Select(sound => sound.Name));
+            if (AssetSources.WithoutCredit(project, names) is { Count: > 0 } unsourced)
+                findings.Add(new ReleaseFinding(FindingKind.Person, $"Nobody has said who made these imported files, or under which licence: {string.Join(", ", unsourced)}.",
+                    $"Write a credit for each in {AssetSources.PathIn(project)}, and replace what may not be used."));
+        }
+        catch (OperationException problem)
+        {
+            findings.Add(new ReleaseFinding(FindingKind.Warning, problem.Message, "Correct the file."));
+        }
     }
 
     private static void AddSoundFindings(OpenProject project, IReadOnlyList<GamePlatform> platforms, List<ReleaseFinding> findings)

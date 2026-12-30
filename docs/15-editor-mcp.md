@@ -149,6 +149,7 @@ Names, arguments and descriptions come from the code; this is the map.
 | Knowing things | `engine_reference`, `doctor` |
 | Files | `files_find`, `files_read`, `files_write`, `files_edit`, `files_move`, `files_delete` |
 | Levels | `level_read`, `level_edit` |
+| Pictures and sounds | `assets_list`, `asset_add` |
 | Building and playing | `game_build`, `play_start`, `play_step`, `play_save`, `play_stop`, `tests_run` |
 | Shipping | `release_check`, `release_build` |
 | Long work | `job_wait`, `job_cancel` |
@@ -165,6 +166,28 @@ Names, arguments and descriptions come from the code; this is the map.
   shorter than Codex's default limit of 60 seconds for one call.
 - **Limits**: 60 seconds and 36,000 ticks for one play call, 2 GB for a running game, 10 minutes
   for a build and 40 for a release package, 30,000 characters for one piece of a file, 4 screenshots a call.
+
+### Pictures and sounds
+
+`asset_add` takes one of six sources, writes the file and names it in `assets.json`:
+
+- `file`: from the project, the projects folder or an `--import-from` folder
+- `base64`: from the conversation, up to 5 MB
+- `pixels`: pixel art as rows of characters with a palette, one list of rows per frame
+- `shapes`: rectangles, ellipses, polygons, SVG paths and text
+- `tones`: sound effects from simple waves
+- `generate`: an image from ComfyUI at `GAMEENGINE_COMFYUI_URL`, with the client the editor
+  already uses. If nothing answers there, it says so at once and names the alternatives. This was
+  tested against a stand-in server, not a real ComfyUI.
+
+- Names that differ only in case are the same name, on every platform, so a project behaves the
+  same on a Mac, on Windows and on Linux. Replacing keeps the file and the name the game already
+  uses, and one `undo` brings the old file back.
+- A file is opened in full before it is taken. One that is cut off, damaged, compressed in a way
+  not every platform plays, or larger than a phone can hold is refused with the reason.
+- `asset-sources.json`, beside `assets.json`, records where each one came from: drawn here, made
+  from tones, generated with its prompt, checkpoint and seed, or imported from a file, with the
+  `credit` that names its author and licence. `release_check` lists imported files without one.
 
 ### Release packages
 
@@ -211,9 +234,9 @@ made, which come to hundreds of megabytes. The next release build takes as long 
 |---|---|
 | New Game, Open, recent projects | `project_create`, `project_open` |
 | Save Project | not needed; every change is written at once |
-| Import a texture | `files_edit` on `assets.json`; bringing in the image itself is the art pull request |
-| Define an animation | `files_edit` on `assets.json` |
-| Generate an image | the art pull request |
+| Import a texture, define an animation | `asset_add` |
+| Rename or remove one | `files_edit` on `assets.json`, `files_delete` |
+| Generate an image | `asset_add` with `generate` |
 | Load, save and preview a level | `level_read`, `level_edit`, `play_start` with a level |
 | Add, remove, rename and place entities | `level_edit` |
 | Add, remove and edit components | `level_edit` |
