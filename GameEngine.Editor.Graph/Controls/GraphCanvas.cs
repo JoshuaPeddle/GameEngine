@@ -33,7 +33,7 @@ public sealed class GraphCanvas : Control
         Focusable = true;
         SizeChanged += (_, change) =>
         {
-            if (fitPending && start != null) Start();
+            if (fitPending && fillsView) Start();
             else if (fitPending) Fit();
             // What was in the middle stays there when somebody drags the panel's border.
             else if (change.PreviousSize.Width > 0 && change.WidthChanged) Look(new SKPoint(Pan.X + (float)(change.NewSize.Width - change.PreviousSize.Width) / 2, Pan.Y), Zoom);
@@ -57,26 +57,45 @@ public sealed class GraphCanvas : Control
         set { state = value; InvalidateVisual(); }
     }
 
-    // Opens on the whole graph, or at a size that can be read on the card named.
-    public void Show(GraphView view, bool keepPlace = false, GraphNode? on = null)
+    // Opens on the whole graph. With little room, only when all of it can be read there, and else at
+    // reading size on the card named, or at the beginning.
+    public void Show(GraphView view, bool keepPlace = false, bool littleRoom = false, GraphNode? on = null)
     {
         graph = view;
         Shown?.Invoke(view);
-        start = on;
+        (start, fillsView) = (on, littleRoom);
         if (keepPlace) InvalidateVisual();
-        else if (on != null) Start();
+        else if (littleRoom) Start();
         else Fit();
     }
 
     private GraphNode? start;
+    private bool fillsView;
 
     private void Start()
     {
         fitPending = Bounds.Width < 1;
-        if (fitPending || graph == null || start == null) return;
+        if (fitPending || graph == null) return;
         var (pan, zoom) = Framing(graph.Bounds);
-        if (zoom < Readable) (pan, zoom) = Framing(start.Bounds, Readable, Readable);
+        if (zoom < Readable) (pan, zoom) = Around(start?.Bounds ?? SKRect.Create(graph.Bounds.Left, graph.Bounds.Top, 0, 0));
         Look(pan, zoom);
+    }
+
+    // A readable view with this in it, filled with as much of the rest as there is room for: one
+    // card in the middle would leave half the panel empty beside it.
+    private (SKPoint Pan, float Zoom) Around(SKRect area)
+    {
+        const float margin = 24;
+        float width = (float)Bounds.Width, height = (float)Bounds.Height;
+        float zoom = Math.Clamp((width - margin * 2) / Math.Max(1, graph!.Bounds.Width), Readable, Reading);
+        float wide = width / zoom, tall = height / zoom, edge = margin / zoom;
+        float left = Within(area.MidX - wide / 2, graph.Bounds.Left - edge, graph.Bounds.Right + edge - wide);
+        // Near the top, because what follows from it is below and beside it.
+        float top = Within(area.Top - Math.Max(edge, Math.Min(tall / 4, (tall - area.Height) / 2)), graph.Bounds.Top - edge, graph.Bounds.Bottom + edge - tall);
+        return (new SKPoint(-left * zoom, -top * zoom), zoom);
+
+        // All of it fits this way: in the middle. Otherwise no further than its ends.
+        static float Within(float wanted, float first, float last) => last < first ? (first + last) / 2 : Math.Clamp(wanted, first, last);
     }
 
     public void Look(SKPoint pan, float zoom)
@@ -90,7 +109,7 @@ public sealed class GraphCanvas : Control
 
     public void Fit(bool whole = false)
     {
-        start = null;
+        fillsView = false;
         fitPending = Bounds.Width < 1;
         if (fitPending || graph == null) return;
         // Tall graphs start readable at the top rather than whole and tiny, unless all of it is asked for.
@@ -109,14 +128,15 @@ public sealed class GraphCanvas : Control
         return (new SKPoint(x - area.Left * zoom, y - area.Top * zoom), zoom);
     }
 
-    // The smallest size at which rows can be read without leaning in.
-    public const float Readable = 0.8f;
+    // The smallest size at which rows can still be read, and the one it goes to from further away.
+    public const float Readable = 0.7f;
+    public const float Reading = 0.8f;
 
     // The whole card where there is room for it, or else its full width at the row that matters.
     public void Reveal(GraphNode node, GraphRow? row)
     {
         const float margin = 24;
-        float zoom = Math.Max(Zoom, Readable);
+        float zoom = Zoom < Readable ? Reading : Zoom;
         if (node.Bounds.Width * zoom > Bounds.Width - margin * 2 && zoom > Readable)
         {
             Zoom = zoom = Readable;
@@ -128,14 +148,37 @@ public sealed class GraphCanvas : Control
             : SKRect.Create(node.Bounds.Left, node.Bounds.Top + row.Top, node.Bounds.Width, row.Height));
     }
 
+    // Where the small map is, in the corner, when only part of the graph is on screen.
+    public SKRect? MapPlace
+    {
+        get
+        {
+            if (graph == null || Bounds.Width < 420 || Bounds.Height < 300) return null;
+            var (all, width, height) = (graph.Bounds, (float)Bounds.Width, (float)Bounds.Height);
+            if (all.Left * Zoom + Pan.X >= -1 && all.Top * Zoom + Pan.Y >= -1 && all.Right * Zoom + Pan.X <= width + 1 && all.Bottom * Zoom + Pan.Y <= height + 1) return null;
+            float scale = Math.Min(140 / Math.Max(1, all.Width), 170 / Math.Max(1, all.Height)), edge = GraphPainter.MapMargin * 2;
+            float wide = Math.Max(36, all.Width * scale + edge), tall = Math.Max(36, all.Height * scale + edge);
+            return SKRect.Create(width - wide - 10, height - tall - 10, wide, tall);
+        }
+    }
+
+    private bool onMap;
+
+    private void GoToOnMap(SKRect place, Point at)
+    {
+        float scale = GraphPainter.MapScale(graph!, place);
+        float x = graph!.Bounds.MidX + ((float)at.X - place.MidX) / scale, y = graph.Bounds.MidY + ((float)at.Y - place.MidY) / scale;
+        Look(new SKPoint((float)Bounds.Width / 2 - x * Zoom, (float)Bounds.Height / 2 - y * Zoom), Zoom);
+    }
+
     // Brings part of the graph into view at a size that can be read, moving no further than that takes.
     public void Reveal(SKRect area)
     {
         if (Bounds.Width < 1) return;
         if (Zoom < Readable)
         {
-            float w = (float)Bounds.Width / 2, h = (float)Bounds.Height / 2;
-            Glide(new SKPoint(w - area.MidX * Readable, h - area.MidY * Readable), Readable);
+            var (pan, zoom) = Around(area);
+            Glide(pan, zoom);
             return;
         }
         const float margin = 24;
@@ -143,6 +186,12 @@ public sealed class GraphCanvas : Control
         float width = (float)Bounds.Width, height = (float)Bounds.Height;
         float x = left < margin || right - left > width - margin * 2 ? margin - left : right > width - margin ? width - margin - right : 0;
         float y = top < margin || bottom - top > height - margin * 2 ? margin - top : bottom > height - margin ? height - margin - bottom : 0;
+        // Nor under the map, which stands in the corner.
+        if (MapPlace is { } map && map.IntersectsWith(new SKRect(left + x, top + y, right + x, bottom + y)))
+        {
+            float aside = right + x + 8 - map.Left;
+            if (left + x - aside >= margin) x -= aside; else y -= bottom + y + 8 - map.Top;
+        }
         if (Math.Abs(x) + Math.Abs(y) < 1) return;
         Glide(new SKPoint(Pan.X + x, Pan.Y + y), Zoom);
     }
@@ -179,6 +228,9 @@ public sealed class GraphCanvas : Control
         pressed = last = e.GetPosition(this);
         dragging = false;
         e.Pointer.Capture(this);
+        e.Handled = true;
+        onMap = MapPlace is { } map && map.Contains((float)pressed.X, (float)pressed.Y);
+        if (onMap) { GoToOnMap(MapPlace!.Value, pressed); return; }
         if (e.ClickCount == 2 && Hit(pressed) is ({ } node, var row)) Opened?.Invoke(node, row);
         e.Handled = true;
     }
@@ -189,6 +241,7 @@ public sealed class GraphCanvas : Control
         var at = e.GetPosition(this);
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed)
         {
+            if (onMap) { if (MapPlace is { } map) GoToOnMap(map, at); return; }
             dragging |= Math.Abs(at.X - pressed.X) + Math.Abs(at.Y - pressed.Y) > 5;
             if (dragging) Look(new SKPoint(Pan.X + (float)(at.X - last.X), Pan.Y + (float)(at.Y - last.Y)), Zoom);
             last = at;
@@ -202,7 +255,7 @@ public sealed class GraphCanvas : Control
     {
         base.OnPointerReleased(e);
         e.Pointer.Capture(null);
-        if (dragging) return;
+        if (dragging || onMap) return;
         var (node, row) = Hit(e.GetPosition(this));
         Select(node, row);
         if (node == null) return;
@@ -287,12 +340,12 @@ public sealed class GraphCanvas : Control
 
     public override void Render(DrawingContext context)
     {
-        if (graph != null) context.Custom(new Draw(new Rect(Bounds.Size), graph, state, Pan, Zoom));
+        if (graph != null) context.Custom(new Draw(new Rect(Bounds.Size), graph, state, Pan, Zoom, MapPlace));
         else context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         if (IsFocused) context.DrawRectangle(FocusPen, new Rect(Bounds.Size).Deflate(1));
     }
 
-    private sealed class Draw(Rect bounds, GraphView graph, PaintState state, SKPoint pan, float zoom) : ICustomDrawOperation
+    private sealed class Draw(Rect bounds, GraphView graph, PaintState state, SKPoint pan, float zoom, SKRect? map) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public bool HitTest(Point p) => bounds.Contains(p);
@@ -312,6 +365,7 @@ public sealed class GraphCanvas : Control
             var visible = SKRect.Create(-pan.X / zoom, -pan.Y / zoom, (float)bounds.Width / zoom, (float)bounds.Height / zoom);
             GraphPainter.Paint(canvas, graph, zoom, visible, state);
             canvas.Restore();
+            if (map is { } place) GraphPainter.PaintMap(canvas, graph, place, visible, state);
         }
     }
 }

@@ -238,6 +238,37 @@ public static class GraphPainter
         foreach (var row in node.Rows) Row(canvas, node, row, zoom, state);
     }
 
+    // All of the graph in a corner, without words: where things are, what is lit or changed, and
+    // which part of it is on screen.
+    public static void PaintMap(SKCanvas canvas, GraphView view, SKRect place, SKRect visible, PaintState state)
+    {
+        float scale = MapScale(view, place);
+        using (var back = Fill(new SKColor(0x1D, 0x20, 0x27, 235))) canvas.DrawRoundRect(place, 6, 6, back);
+        using (var edge = Line(CardEdge, 1)) canvas.DrawRoundRect(place, 6, 6, edge);
+        canvas.Save();
+        canvas.ClipRect(SKRect.Inflate(place, -2, -2));
+        canvas.Translate(place.MidX - view.Bounds.MidX * scale, place.MidY - view.Bounds.MidY * scale);
+        canvas.Scale(scale);
+        foreach (var node in view.Nodes)
+        {
+            float heat = state.Heat is { } hot ? node.Rows.Where(r => r.Site >= 0).Select(r => hot(r.Site)).DefaultIfEmpty().Max() : 0;
+            bool changed = state.Changes is { } edit && (edit.Nodes.Contains(node.Id) || node.Rows.Any(edit.Rows.Contains));
+            var color = Mix(Mix(Header(node.Style) == CardFill ? CardEdge : Header(node.Style), new SKColor(255, 255, 255), 0.15f), Hot, heat);
+            using var fill = Fill(node.Id == state.SelectedNode ? Selected : changed ? Mix(color, Fresh, state.ChangeStrength) : color);
+            canvas.DrawRect(node.Bounds, fill);
+        }
+        using var here = Line(Ink, 1.4f / scale);
+        using var light = Fill(Ink.WithAlpha(24));
+        canvas.DrawRect(visible, light);
+        canvas.DrawRect(visible, here);
+        canvas.Restore();
+    }
+
+    public const float MapMargin = 6;
+
+    public static float MapScale(GraphView view, SKRect place) =>
+        Math.Min((place.Width - MapMargin * 2) / Math.Max(1, view.Bounds.Width), (place.Height - MapMargin * 2) / Math.Max(1, view.Bounds.Height));
+
     // Far out, one readable name per box beats a page of unreadable rows.
     private static void BigTitle(SKCanvas canvas, GraphNode node, float zoom)
     {
