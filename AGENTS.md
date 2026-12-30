@@ -42,6 +42,8 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Editor.Operations` | Every editor operation without a UI, and the catalogue clients read. Add an operation here, not in a client. |
 | `GameEngine.Editor.Mcp` | The MCP server: that catalogue over stdio. See `docs/15-editor-mcp.md` for its trust model and setup. |
 | `GameEngine.Editor.PlayWorker` | Runs one game scene in its own process, on the engine the game references |
+| `GameEngine.Editor.Graph` | Reads a scene's C# into a graph of triggers, rules and stages, and highlights it as the scene runs. `docs/17-visual-logic.md` |
+| `GameEngine.Editor.Graph.Worker` | Plays a scene for the graph in a process of its own, with its own home folder. `docs/17-visual-logic.md` |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
 | `docs/` | Review, findings register (`GE-nn`), action plan. Not published. |
 
