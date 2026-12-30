@@ -113,6 +113,25 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task TooManyPicturesAndASeedNothingUsesDoNotStopAGame()
+    {
+        var steps = Enumerable.Range(0, 6).Select(_ => new { ticks = 5, screenshot = true }).ToArray();
+
+        var played = await _server.CallAsync("play_start", new { level = "levels/level1.json", seed = 7, steps });
+        var next = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        var state = System.Text.Json.Nodes.JsonNode.Parse(EditorServer.TextOf(played))!;
+        await _server.DoAsync("play_stop", new { });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(state["tick"]!.GetValue<int>(), Is.EqualTo(30));
+            Assert.That(state["screenshots"]!.AsArray().Select(image => image!["tick"]!.GetValue<int>()), Is.EqualTo(new[] { 5, 10, 15, 20, 30 }), "the first four, and how it ends");
+            Assert.That(state["notes"]!.ToJsonString(), Does.Contain("takes no seed").And.Contain("Only the first 4 of 6"));
+            Assert.That(next["notes"], Is.Null);
+        });
+    }
+
+    [Test]
     public async Task ASavedRecordingPlaysBackTheSame()
     {
         await _server.DoAsync("play_start", new { });

@@ -98,6 +98,59 @@ public class NeutralClientTests
         Assert.That(Read("n.txt"), Is.EqualTo("12 12 of 30"));
     }
 
+    private const string DoorMap = """{ "action": "map", "map": { "tileSize": 32, "rows": ["...", ".D.", "###"], "legend": { "#": { "tag": "floor", "components": [{ "type": "CBoundingBox", "size": { "x": 32, "y": 32 }, "blockVision": true, "blockMovement": true }] }, "D": { "tag": "door", ALIGN "components": [{ "type": "CTransform", "position": { "x": 0, "y": 0 }, "layer": 3 }, { "type": "CBoundingBox", "size": { "x": 32, "y": 64 }, "blockVision": false, "blockMovement": false }] } } } }""";
+
+    // A door two cells tall. Its cell is from 32 to 64, and the floor starts at 64.
+    [TestCase("", 16, true)]
+    [TestCase("\"align\": \"center\",", 16, false)]
+    [TestCase("\"align\": \"bottom\",", 0, false)]
+    [TestCase("\"align\": \"topLeft\",", 32, false)]
+    public async Task ABoxLargerThanACellStandsWhereItIsToldTo(string align, double top, bool warned)
+    {
+        var answer = (await Call("level_edit", $$"""{ "level": "levels/one.json", "create": true, "changes": [{{DoorMap.Replace("ALIGN", align)}}] }""")).ToJson();
+        var level = GameEngine.Core.Utils.LevelFile.LoadFromJson(Read(answer.Contains("\"path\":\"levels/one.json\"") ? "levels/one.json" : "missing"));
+        var transform = level.Entities.Single(entity => entity.Tag == "door").Components.Single(component => component.Type == "CTransform").Data;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(transform.GetProperty("position").GetProperty("x").GetDouble(), Is.EqualTo(32));
+            Assert.That(transform.GetProperty("position").GetProperty("y").GetDouble(), Is.EqualTo(top));
+            Assert.That(transform.GetProperty("layer").GetInt32(), Is.EqualTo(3), "the rest of a CTransform is kept");
+            Assert.That(answer, Does.Contain("was not used, because the cell gives it"));
+            Assert.That(answer.Contains("larger than a cell of 32"), Is.EqualTo(warned));
+        });
+    }
+
+    [Test]
+    public async Task AListSentAsTextIsReadAndSaysWhereItIsBroken()
+    {
+        var text = JsonSerializer.Serialize($"[{DoorMap.Replace("ALIGN", string.Empty)}]");
+        var broken = JsonSerializer.Serialize("[" + DoorMap.Replace("ALIGN", string.Empty) + "}]");
+
+        var refused = await Refused("level_edit", $$"""{ "level": "levels/two.json", "create": true, "changes": {{broken}} }""");
+        await Call("level_edit", $$"""{ "level": "levels/two.json", "create": true, "changes": {{text}} }""");
+
+        Assert.That(refused, Does.Contain("not valid JSON").And.Contain("Brackets that do not match").And.Contain("\"blockMovement\": false }] } } } }"));
+        Assert.That(Read("levels/two.json"), Does.Contain("door"));
+    }
+
+    [Test]
+    public async Task ALevelWhoseTextDoesNotMatchPointsToTheToolForLevels()
+    {
+        await Call("level_edit", $$"""{ "level": "levels/one.json", "create": true, "changes": [{{DoorMap.Replace("ALIGN", string.Empty)}}] }""");
+
+        Assert.That(await Refused("files_edit", """{ "path": "levels/one.json", "old_string": "..D..", "new_string": "D...." }"""), Does.Contain("level_edit is easier"));
+        Assert.That(await Refused("files_edit", """{ "path": "b.cs", "old_string": "Go(12)", "new_string": "" }"""), Does.Not.Contain("level_edit"));
+    }
+
+    [Test]
+    public async Task WhatWasAddedIsNamedByAPathThatCanBePassedOn()
+    {
+        var added = System.Text.Json.Nodes.JsonNode.Parse((await Call("asset_add", """{ "name": "Dot", "pixels": { "palette": { "#": "#1d2b53" }, "frames": [["##", "##"]] } }""")).ToJson())!;
+
+        Assert.That((await Call("files_read", $$"""{ "path": "{{added["file"]}}" }""")).ToJson(), Does.Not.Contain("does not exist"));
+    }
+
     [Test]
     public async Task SeveralFilesChangeTogetherOrNotAtAll()
     {

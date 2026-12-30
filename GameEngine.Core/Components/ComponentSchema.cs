@@ -44,7 +44,7 @@ namespace GameEngine.Core.Components
             new("CTransform",
                 "Where the entity is, how fast it is moving, and how it is drawn.",
                 [
-                    Required("position", ComponentValueKind.Vector, "Position in virtual pixels."),
+                    Required("position", ComponentValueKind.Vector, "Top left of the bounding box in virtual pixels, or the middle of the sprite without a box."),
                     Optional("velocity", ComponentValueKind.Vector, "Velocity in virtual pixels per second."),
                     Optional("scale", ComponentValueKind.Vector, "Draw scale; defaults to 1 on both axes."),
                     Optional("rotation", ComponentValueKind.Number, "Rotation in degrees; defaults to 0."),

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -122,6 +123,15 @@ internal static class ArgumentReader
         try
         {
             return JsonNode.Parse(text);
+        }
+        catch (JsonException problem) when (!type.IsArray || type.GetElementType() != typeof(string))
+        {
+            // Said here, because further on it would only look like the wrong kind of value.
+            var line = text.Split('\n')[problem.LineNumber ?? 0];
+            var before = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(line).AsSpan(0, (int)Math.Min(problem.BytePositionInLine ?? 0, Encoding.UTF8.GetByteCount(line))));
+            throw new OperationException(
+                $"A {(type.IsArray ? "list" : "value")} was sent as text, and that text is not valid JSON: it goes wrong just after "
+                + $"'{before[^Math.Min(before.Length, 60)..]}'. Brackets that do not match are the usual reason. It can also be sent as it is, not as text.");
         }
         catch (JsonException)
         {

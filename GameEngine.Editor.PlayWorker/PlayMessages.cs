@@ -25,7 +25,7 @@ public sealed record PlayStep
     [Description("Press at 'from', move in a straight line over the step, release at 'to'.")]
     public PlayDrag? Drag { get; init; }
 
-    [Description("Take a screenshot when this step ends. At most 4 per call.")]
+    [Description("Take a screenshot when this step ends. Only the first 4 of a call are taken, and one of how it ends.")]
     public bool? Screenshot { get; init; }
 }
 
@@ -50,6 +50,7 @@ public sealed record PlayRequest
 {
     public const string Start = "start";
     public const string Advance = "advance";
+    public const int MostScreenshots = 4;
 
     public required int Id { get; set; }
     public required string Operation { get; set; }

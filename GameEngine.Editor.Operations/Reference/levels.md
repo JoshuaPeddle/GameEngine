@@ -12,3 +12,5 @@ To set up entities as they are made, use a loader:
   loader.LoadLevel(LevelFile.LoadFromFile("levels/level1.json", AssetSource), entities, input, audio);
 
 For more levels, give the scene a public int Level property and call ChangeScene(new PlayScene { Level = Level + 1 }). Unknown components, properties and value types are refused with a message that says what is allowed.
+
+A CTransform position is the top left of the entity's CBoundingBox, in the file as in code. Only an entity without a box is placed by the middle of its sprite. level_edit's map does this sum for you: by default it puts the middle of the box on the middle of the cell. For something taller or wider than a cell, such as a door, set align to bottom (it stands on the cell's lower edge) or topLeft.
