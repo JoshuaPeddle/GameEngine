@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Art;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Projects;
@@ -29,7 +30,8 @@ internal sealed class RunOperations(EditorSession session)
         }, cancellation);
     }
 
-    [Operation("play_start", "Start playing a scene or level", OpenWorld = true)]
+    [Operation("play_start", "Start playing a scene or level", OpenWorld = true,
+        Example = """{"steps":[{"hold":["Right"],"ticks":60},{"hold":["Space"],"ticks":5},{"ticks":30,"screenshot":true}]}""")]
     [Description("Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.")]
     public Task<OperationResult> Start(
         [Description("Scene class name.")] string? scene = null,
@@ -78,8 +80,9 @@ internal sealed class RunOperations(EditorSession session)
         }, cancellation);
     }
 
-    [Operation("play_step", "Advance the running game")]
-    [Description("Plays the running game forward with scripted input and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].")]
+    [Operation("play_step", "Advance the running game",
+        Example = """{"steps":[{"hold":["Right"],"ticks":30},{"tap":{"x":100,"y":80}},{"drag":{"from":{"x":100,"y":200},"to":{"x":300,"y":200}},"ticks":12},{"ticks":60,"screenshot":true}]}""")]
+    [Description("Plays the running game forward with scripted input (keys held, taps, and drags for swiping or pulling) and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up.")]
     public async Task<OperationResult> Step(
         PlayStep[] steps,
         PlayView? view = null,
@@ -214,7 +217,11 @@ internal sealed class RunOperations(EditorSession session)
             data["changedSinceBuild"] = new JsonArray([.. changed.Select(file => JsonValue.Create(file))]);
 
         if (response.Images.Length > 0)
+        {
             ChangeJournal.Replace(project.State.LastPicture, response.Images[^1].Png);
+            data["screenshots"] = JsonSerializer.SerializeToNode(
+                response.Images.Select(image => new { image.Tick, looks = PictureInWords.Of(image.Png) }), OperationJson.Options);
+        }
 
         return OperationResult.Of(summary, data,
             [.. response.Images.Select(image => new OperationImage($"Tick {image.Tick}", image.Png, "image/png"))]);

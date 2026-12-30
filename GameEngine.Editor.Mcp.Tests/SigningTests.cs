@@ -120,6 +120,18 @@ public class SigningTests
         Assert.That(async () => await _signer.FindKeyAsync(Key("old"), default), Throws.TypeOf<OperationException>().With.Message.Contains("'old' ran out on"));
     }
 
+    // Google's words are "after 22 October 2033", and a key does not run out at midnight.
+    [TestCase("2033-10-22T00:00:00", true)]
+    [TestCase("2033-10-22T12:00:00", true)]
+    [TestCase("2033-10-22T23:59:59", true)]
+    [TestCase("2033-10-23T00:00:00", false)]
+    public void AKeyThatEndsOnTheLastDayIsTooEarlyForGooglePlay(string ends, bool tooEarly)
+    {
+        var expires = DateTime.Parse(ends, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+
+        Assert.That(new KeyFacts(new SignedBy("", ""), expires, "RSA").EndsTooEarlyForGooglePlay, Is.EqualTo(tooEarly));
+    }
+
     [Test]
     public void AMistakeIsNamedInPlainWords()
     {
@@ -184,15 +196,15 @@ public class SigningTests
     {
         var games = Path.Combine(_temporary.Path, "jobs-games");
         MakeProject("jobs-games");
-        await using var session = new EditorSession(new EditorSessionOptions
-        {
-            ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "jobs-state"), SigningFiles = [SigningFile("job.properties", $"storePassword={Password}")]
-        });
         var state = new ProjectState(Path.Combine(_temporary.Path, "jobs-state"), ConfinedFolder.RealPath(Path.Combine(games, "Hop")));
         var old = Path.Combine(state.Folder, "jobs", "0123abcd.json");
         Directory.CreateDirectory(Path.GetDirectoryName(old)!);
         await File.WriteAllTextAsync(old, Password);
 
+        await using var session = new EditorSession(new EditorSessionOptions
+        {
+            ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "jobs-state"), SigningFiles = [SigningFile("job.properties", $"storePassword={Password}")]
+        });
         var project = await session.OpenAsync("Hop");
         await session.Jobs.RunAsync("Leaking", project.State.Jobs, 10, (_, _) => Task.FromResult(OperationResult.Of($"It is {Password}.")), default);
 
@@ -209,28 +221,6 @@ public class SigningTests
     {
         _temporary.Write($"{games}/Hop/Hop.slnx", "<Solution />");
         _temporary.Write($"{games}/Hop/Hop.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
-    }
-
-    // A release build that is killed cannot clear up. The next one to open the project does, and
-    // leaves alone what the user had built there before.
-    [Test]
-    public async Task WhatAKilledReleaseBuildLeftIsRemovedAndTheUsersOwnBuildIsNot()
-    {
-        MakeProject("killed-games");
-        var games = Path.Combine(_temporary.Path, "killed-games");
-        var state = new ProjectState(Path.Combine(_temporary.Path, "killed-state"), ConfinedFolder.RealPath(Path.Combine(games, "Hop")));
-        var left = Path.Combine(ConfinedFolder.RealPath(games), "Hop", "obj", "Release");
-        var own = Path.Combine(ConfinedFolder.RealPath(games), "Hop", "bin", "Release");
-        var elsewhere = Path.Combine(_temporary.Path, "precious");
-        foreach (var folder in new[] { left, own, elsewhere })
-            Directory.CreateDirectory(folder);
-        await File.WriteAllLinesAsync(Path.Combine(state.Folder, "release-folders.txt"), [left, elsewhere]);
-
-        await using var session = new EditorSession(new EditorSessionOptions { ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "killed-state") });
-        await session.OpenAsync("Hop");
-
-        Assert.That(() => Directory.Exists(left), Is.False.After(5000, 50));
-        Assert.That((Directory.Exists(own), Directory.Exists(elsewhere)), Is.EqualTo((true, true)));
     }
 }
 

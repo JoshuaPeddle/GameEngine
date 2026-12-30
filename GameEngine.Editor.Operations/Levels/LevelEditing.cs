@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GameEngine.Core.Utils;
+using GameEngine.Editor.Operations.Catalog;
 
 namespace GameEngine.Editor.Operations.Levels;
 
@@ -13,7 +14,8 @@ public enum LevelAction
     Unset,
     Retag,
     Move,
-    Metadata
+    Metadata,
+    Map
 }
 
 public sealed record LevelGrid
@@ -31,10 +33,41 @@ public sealed record LevelGrid
     public double? StepY { get; init; }
 }
 
+public sealed record LevelTile
+{
+    public required string Tag { get; init; }
+
+    [Description("Its components, without a CTransform: the cell gives the position.")]
+    public JsonObject[]? Components { get; init; }
+}
+
+public sealed record LevelMap
+{
+    [Also("map", "tiles", "data")]
+    [Description("One string per row, one character per cell, like [\"#..#\",\"####\"]. A dot or a space is empty.")]
+    public required string[] Rows { get; init; }
+
+    [Description("What each character places, like {\"#\":{\"tag\":\"wall\",\"components\":[...]}}.")]
+    public required Dictionary<string, LevelTile> Legend { get; init; }
+
+    [Also("tile", "size", "cellSize")]
+    [Description("Virtual pixels per cell, across and down.")]
+    public required double TileSize { get; init; }
+
+    [Description("Left edge of the first column. Defaults to 0.")]
+    public double? X { get; init; }
+
+    [Description("Top edge of the first row. Defaults to 0.")]
+    public double? Y { get; init; }
+
+    [Description("First remove every entity with a tag from the legend, so that a changed map can be sent again.")]
+    public bool? Replace { get; init; }
+}
+
 public sealed record LevelChange
 {
     [Description("add: a new entity from tag and components. remove: delete entities. set: add a component, or change only the given properties of one that is there (null clears a property). "
-        + "unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties.")]
+        + "unset: remove the component named by type. retag: rename to newTag. move: change spawn order to position 'to'. metadata: change the level's name, version, description or properties. map: place many entities from rows of characters.")]
     public required LevelAction Action { get; init; }
 
     [Description("Number of the entity to act on, counted from 1 as level_read shows it. Numbers mean the level as it was before this call, even after earlier changes in the same call.")]
@@ -45,6 +78,9 @@ public sealed record LevelChange
 
     [Description("For add: the components, each an object with a \"type\".")]
     public JsonObject[]? Components { get; init; }
+
+    [Description("For map: the whole layout. Each entity stands in the middle of its cell.")]
+    public LevelMap? Map { get; init; }
 
     [Description("For add: lay out copies in a grid, offsetting each one's position. Saves writing a wall tile by tile.")]
     public LevelGrid? Repeat { get; init; }
@@ -135,6 +171,10 @@ public static class LevelEditing
                 rows.InsertRange(Math.Min(position, rows.Count), moving);
                 return metadata;
 
+            case LevelAction.Map:
+                Place(rows, change.Map ?? throw new OperationException("It needs a 'map' with rows, legend and tileSize."), change.To);
+                return metadata;
+
             default:
                 return Merge(metadata, change.Metadata ?? throw new OperationException("It needs a 'metadata' object."));
         }
@@ -173,6 +213,65 @@ public static class LevelEditing
         }
 
         rows.InsertRange(change.To is { } to ? Position(to, rows.Count + 1) : rows.Count, added);
+    }
+
+    private static void Place(List<Row> rows, LevelMap map, int? to)
+    {
+        if (!double.IsFinite(map.TileSize) || map.TileSize <= 0)
+            throw new OperationException($"map.tileSize must be more than 0, but was {map.TileSize}.");
+        if (map.Legend.Keys.FirstOrDefault(key => key.Length != 1 || key is "." or " ") is { } wrong)
+            throw new OperationException($"map.legend has '{wrong}'. Use one character for each, and not a dot or a space, which mean empty.");
+
+        var kinds = map.Legend.ToDictionary(entry => entry.Key[0], entry => Kind(entry.Key, entry.Value));
+        var added = new List<Row>();
+        for (var down = 0; down < map.Rows.Length; down++)
+        {
+            for (var across = 0; across < map.Rows[down].Length; across++)
+            {
+                var written = map.Rows[down][across];
+                if (written is '.' or ' ')
+                    continue;
+                if (!kinds.TryGetValue(written, out var kind))
+                    throw new OperationException($"map.rows[{down}] has '{written}' at column {across + 1}, which the legend does not explain. It has: {string.Join(" ", kinds.Keys)}.");
+
+                // A position is the corner of the box, or the middle of the sprite without one.
+                var (width, height) = kind.Box ?? (0, 0);
+                var position = new JsonObject
+                {
+                    ["type"] = "CTransform",
+                    ["position"] = new JsonObject
+                    {
+                        ["x"] = (map.X ?? 0) + (across + 0.5) * map.TileSize - width / 2,
+                        ["y"] = (map.Y ?? 0) + (down + 0.5) * map.TileSize - height / 2
+                    }
+                };
+                added.Add(new Row(null, new EntityData { Tag = kind.Tag, Components = [ReadComponent(position), .. kind.Components] }));
+            }
+        }
+
+        if (added.Count > MaxCopies)
+            throw new OperationException($"The map places {added.Count} entities, more than the {MaxCopies} one change may add.");
+        if (map.Replace == true)
+            rows.RemoveAll(row => kinds.Values.Any(kind => kind.Tag == row.Entity.Tag));
+        rows.InsertRange(to is { } at ? Position(at, rows.Count + 1) : rows.Count, added);
+    }
+
+    private static (string Tag, List<ComponentData> Components, (double Width, double Height)? Box) Kind(string key, LevelTile tile)
+    {
+        var components = (tile.Components ?? []).Select(ReadComponent).ToList();
+        if (string.IsNullOrWhiteSpace(tile.Tag))
+            throw new OperationException($"map.legend['{key}'] needs a tag.");
+        if (components.Any(component => component.Type == "CTransform"))
+            throw new OperationException($"map.legend['{key}'] has a CTransform, but the cell gives the position. Leave it out.");
+
+        var box = components.FirstOrDefault(component => component.Type == "CBoundingBox");
+        if (box == null)
+            return (tile.Tag, components, null);
+
+        var data = JsonNode.Parse(box.Data.GetRawText())!.AsObject();
+        return data[KeyFor(data, "size")] is JsonObject size && TryNumber(size["x"], out var width) && TryNumber(size["y"], out var height)
+            ? (tile.Tag, components, (width, height))
+            : (tile.Tag, components, null);
     }
 
     private static ComponentData Offset(ComponentData component, double x, double y)

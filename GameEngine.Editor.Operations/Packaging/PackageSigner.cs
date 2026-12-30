@@ -14,7 +14,13 @@ public sealed record SignedBy(string Sha256, string Owner)
 }
 
 /// <summary>A key as its certificate describes it.</summary>
-public sealed record KeyFacts(SignedBy Signs, DateTime Expires, string Algorithm);
+public sealed record KeyFacts(SignedBy Signs, DateTime Expires, string Algorithm)
+{
+    // It has to be valid until after 22 October 2033: https://developer.android.com/studio/publish/app-signing
+    private static readonly DateTime FirstDayThatWillDo = new(2033, 10, 23, 0, 0, 0, DateTimeKind.Utc);
+
+    public bool EndsTooEarlyForGooglePlay => Expires < FirstDayThatWillDo;
+}
 
 // Signs a finished Android package, as a step of its own after the project's build. Passwords go
 // to Java's and Android's own tools through the environment of that one process.

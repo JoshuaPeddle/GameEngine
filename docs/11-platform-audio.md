@@ -5,7 +5,7 @@ constructing its first engine. Each engine owns one backend across scene changes
 disposes it when the engine is disposed. No additional third-party native library was
 introduced for mobile or the browser. Apple uses the .NET AVFoundation bindings, Android
 uses the .NET Android framework bindings, and the browser uses built-in Web Audio APIs.
-SDL2_mixer remains the desktop backend.
+The desktop opens the device with SDL2 and does its own decoding and mixing.
 
 ## Platforms and formats
 
@@ -14,8 +14,7 @@ SDL2_mixer remains the desktop backend.
 | iOS | `GameEngine.Audio.Apple`, `net10.0-ios`: AVAudioEngine and a pool of 31 AVAudioPlayerNode effect voices; AVQueuePlayer with AVPlayerLooper for streaming music | Prefer AAC in M4A for music and short PCM WAV effects. Effects are decoded once into cached AVAudioPcmBuffers. Music is read by AVFoundation without decoding the entire track into an effect buffer. OGG/Vorbis is not a supported iOS content choice. |
 | Android | `GameEngine.Audio.Android`, `net10.0-android`: SoundPool effects, MediaPlayer looping music | Prefer OGG/Vorbis or AAC/M4A music and short WAV or OGG effects. SoundPool defaults to 16 streams, configurable in the backend constructor. Keep each effect below SoundPool's approximately 1 MB decoded sample limit. MediaPlayer streams from a private cache file. |
 | Browser | WebAudioBackend in the browser head, with `wwwroot/audioInterop.js` | Prefer AAC/M4A music for the supported browsers, with WAV effects. OGG support depends on the browser and codec. Effects use cached decodeAudioData buffers; music uses looping HTMLAudioElement streams routed through Web Audio gain nodes. Playback waits for a pointer or keyboard gesture. |
-| Windows desktop | GameEngine.Audio.Sdl | The existing SDL2_mixer DLL and decoder build determine formats. WAV remains the demo baseline. Music still uses a decoded, looping mixer channel. |
-| Linux and macOS desktop | GameEngine.Audio.Sdl when the host supplies SDL2_mixer | Native mixer installation/distribution remains a separate open part of GE-77. The repository still supplies only a Windows mixer DLL. |
+| Windows, Linux and macOS desktop | `GameEngine.Audio.Sdl`: SDL2 opens the device, `SoundClip` decodes and `SoundMixer` adds up 32 voices | WAV (PCM or float), OGG/Vorbis (NVorbis) and MP3 (NLayer), decoded once into memory at 44.1 kHz stereo. A three-minute song takes about 32 MB. SDL2 itself comes with the package for Windows, macOS and x64 Linux; on ARM Linux the system's `libSDL2` is used. |
 
 The demo keeps its existing CC0 WAV files so every backend exercises the same content.
 Production mobile games should convert long WAV music to AAC/M4A or OGG as above and

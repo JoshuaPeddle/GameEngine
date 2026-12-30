@@ -24,9 +24,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Core\GameEngine.Core.csproj" />
+    <ProjectReference Include="..\GameEngine.Audio.Sdl\GameEngine.Audio.Sdl.csproj" />
     <Compile Include="../GameEngine.Audio.Android/AndroidAudioFocus.cs" Link="Platform/AndroidAudioFocus.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Fixtures\*.*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\GameEngine.Core\levels\level.schema.json" Link="levels\level.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

@@ -68,10 +68,11 @@ public static partial class TestRunner
             ];
 
             var file = Path.Combine(results, "results.trx");
+            var errors = found.Where(diagnostic => diagnostic.IsError).ToArray();
+            BuildMemory.Keep(project, BuildMemory.Tests, File.Exists(file), errors);
             if (File.Exists(file))
                 return Read(file, outcome, project.Files) with { Warnings = warnings };
 
-            var errors = found.Where(diagnostic => diagnostic.IsError).ToArray();
             if (errors.Length > 0)
                 return new TestOutcome(false, 0, 0, 0, outcome.Duration.TotalSeconds, [], errors, warnings);
 

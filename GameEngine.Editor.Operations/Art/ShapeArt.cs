@@ -1,19 +1,29 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Catalog;
 using SkiaSharp;
 
 namespace GameEngine.Editor.Operations.Art;
 
 public enum ShapeKind
 {
+    [Also("rectangle", "square", "roundrect", "roundedRect")]
     Rect,
+    Circle,
+    [Also("oval")]
     Ellipse,
+    Line,
+    [Also("poly", "triangle")]
     Polygon,
     Path,
     Text
 }
 
-public sealed record Shape
+public sealed record Shape : ITidied
 {
+    [Description("rect and ellipse take x, y, width and height; circle takes cx, cy and r; line takes two points and a stroke; polygon, path and text say below what they take.")]
+    [Also("type", "shape")]
     public required ShapeKind Kind { get; init; }
 
     [Description("Left edge. For text, its horizontal centre.")]
@@ -26,47 +36,137 @@ public sealed record Shape
 
     public float? Height { get; init; }
 
+    [Description("circle: its middle, across.")]
+    public float? Cx { get; init; }
+
+    [Description("circle: its middle, down.")]
+    public float? Cy { get; init; }
+
+    [Description("circle: its radius.")]
+    public float? R { get; init; }
+
     [Description("rect: how round the corners are.")]
     public float? Radius { get; init; }
 
-    [Description("polygon: x and y of each corner in turn, like [0,0, 32,16, 0,32].")]
+    [Description("polygon: x and y of each corner in turn, like [0,0, 32,16, 0,32]. line: x and y of both ends.")]
     public float[]? Points { get; init; }
 
+    [Also("d", "path")]
     [Description("path: SVG path data, like 'M4 28 L16 4 L28 28 Z'.")]
     public string? Data { get; init; }
 
     public string? Text { get; init; }
 
+    [Also("fontSize")]
     [Description("text: size in pixels.")]
     public float? Size { get; init; }
 
+    [Also("color", "colour", "fillColor")]
     [Description("Colour as #rrggbb, or #aarrggbb for a transparent one.")]
     public string? Fill { get; init; }
 
     [Description("Second colour, to fade to from top to bottom.")]
     public string? FillTo { get; init; }
 
+    [Also("strokeColor", "outline")]
     [Description("Outline colour.")]
     public string? Stroke { get; init; }
 
+    [Also("lineWidth")]
     public float? StrokeWidth { get; init; }
 
+    [Also("rotation", "angle")]
     [Description("Degrees to turn it around the middle of the image.")]
     public float? Rotate { get; init; }
+
+    /// <summary>Takes the words of SVG, which say the same with other numbers.</summary>
+    public static void Tidy(JsonObject given)
+    {
+        var kind = given.Word("kind");
+        if (kind == "circle" && given.Number("r", "radius") is { } r)
+            Oval(given, given.Number("cx", "x") ?? r, given.Number("cy", "y") ?? r, r, r);
+        else if (kind == "circle" && given.Number("width") != null)
+        {
+            given["kind"] = "ellipse";
+            given.Default("height", given["width"]!.DeepClone());
+        }
+        else if (kind is "ellipse" or "oval" && given.Number("rx") is { } rx)
+            Oval(given, given.Number("cx") ?? rx, given.Number("cy") ?? rx, rx, given.Number("ry") ?? rx);
+        else if (kind is not ("polygon" or "path" or "text") && given.Number("rx") is { } corner)
+        {
+            given.Default("radius", corner);
+            given.Drop("rx", "ry");
+        }
+
+        if (kind == "line" && (given.Number("x1"), given.Number("y1"), given.Number("x2"), given.Number("y2")) is ({ } x1, { } y1, { } x2, { } y2))
+        {
+            given["kind"] = "path";
+            given["data"] = string.Create(CultureInfo.InvariantCulture, $"M{x1} {y1} L{x2} {y2}");
+            given.Default("stroke", given["fill"]?.DeepClone());
+            given.Drop("x1", "y1", "x2", "y2", "fill");
+        }
+
+        if (kind == "line" && given["points"] is JsonArray { Count: 4 } ends && Enumerable.Range(0, 4).All(index => ends[index] is JsonValue))
+        {
+            given["kind"] = "path";
+            given["data"] = $"M{ends[0]} {ends[1]} L{ends[2]} {ends[3]}";
+            given.Default("stroke", given["fill"]?.DeepClone());
+            given.Drop("points", "fill");
+        }
+
+        if (given["points"] is JsonValue text && text.TryGetValue<string>(out var written))
+            given["points"] = new JsonArray([.. written.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Select(number => JsonValue.Create(number))]);
+        else if (given["points"] is JsonArray { Count: > 0 } points && points[0] is JsonArray or JsonObject)
+            given["points"] = new JsonArray([.. ((JsonArray)given["points"]!).SelectMany(point =>
+                point is JsonArray pair ? pair.Select(number => number?.DeepClone()) : [point?["x"]?.DeepClone(), point?["y"]?.DeepClone()])]);
+    }
+
+    private static void Oval(JsonObject given, double x, double y, double across, double down)
+    {
+        given.Drop("cx", "cy", "r", "radius", "rx", "ry");
+        given["kind"] = "ellipse";
+        given["x"] = x - across;
+        given["y"] = y - down;
+        given["width"] = across * 2;
+        given["height"] = down * 2;
+    }
 }
 
-public sealed record ShapeArt
+public sealed record ShapeArt : ITidied
 {
     [Description("Width of one frame in pixels.")]
     public required int Width { get; init; }
 
-    [Description("Height in pixels.")]
+    [Description("Height in pixels. Defaults to the width.")]
     public required int Height { get; init; }
 
+    [Also("shapes", "layers", "items", "elements")]
     [Description("One list of shapes per animation frame, drawn in order on a transparent background.")]
     public required Shape[][] Frames { get; init; }
 
     private const int MaxSide = 2048;
+
+    public static void Tidy(JsonObject given)
+    {
+        if (given["size"] is JsonArray { Count: 2 } sides)
+        {
+            given.Default("width", sides[0]?.DeepClone());
+            given.Default("height", sides[1]?.DeepClone());
+        }
+        else
+            given.Default("width", given["size"]?.DeepClone());
+
+        given.Drop("size");
+        given.Default("height", given["width"]?.DeepClone());
+        given.Default("width", given["height"]?.DeepClone());
+
+        // One frame, given without the list around it.
+        if (given["frames"] is JsonArray { Count: > 0 } frames && frames[0] is JsonObject)
+        {
+            given.Remove("frames");
+            given["frames"] = new JsonArray(frames);
+        }
+    }
 
     public (SKBitmap Image, int Frames) Draw()
     {
@@ -141,6 +241,12 @@ public sealed record ShapeArt
             case ShapeKind.Rect:
                 builder.AddRoundRect(new SKRoundRect(Box(), shape.Radius ?? 0));
                 return builder.Detach();
+
+            case ShapeKind.Circle:
+                throw new OperationException($"{where} is a circle and needs 'cx', 'cy' and 'r'.");
+
+            case ShapeKind.Line:
+                throw new OperationException($"{where} is a line and needs 'points': x and y of both ends.");
 
             case ShapeKind.Ellipse:
                 builder.AddOval(Box());

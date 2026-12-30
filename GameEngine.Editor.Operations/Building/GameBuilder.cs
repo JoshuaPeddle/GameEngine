@@ -39,6 +39,7 @@ public sealed class GameBuilder(OpenProject project)
         if (!succeeded && !diagnostics.Any(diagnostic => diagnostic.IsError))
             diagnostics = [.. diagnostics, new BuildDiagnostic("error", "BUILD", $"dotnet build failed without a diagnostic: {outcome.Tail(10)}")];
 
+        BuildMemory.Keep(project, BuildMemory.Game, succeeded, diagnostics);
         return new BuildOutcome(succeeded, diagnostics, succeeded ? assembly : null, Math.Round(outcome.Duration.TotalSeconds, 1));
     }
 

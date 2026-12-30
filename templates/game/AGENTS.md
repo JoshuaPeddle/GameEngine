@@ -26,7 +26,7 @@ the tests need none.
 | `src/GameTemplate/assets.json` | Names every texture, animation and sound. |
 | `src/GameTemplate/level.schema.json` | JSON Schema for level files. Levels point at it with `$schema`. |
 | `src/GameTemplate/assets.schema.json` | JSON Schema for the asset manifest. |
-| `src/GameTemplate.Desktop` etc. | Platform heads. They set the startup scene and nothing else. |
+| `src/GameTemplate.Desktop` etc. | Platform heads. They set the startup scene and the sound backend, and nothing about the game. |
 | `tests/GameTemplate.Tests` | Headless scene tests. |
 
 ## Level format
