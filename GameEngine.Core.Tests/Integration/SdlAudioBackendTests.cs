@@ -103,7 +103,7 @@ public class SoundMixerTests
         two.Play(0, Clip([.. Enumerable.Repeat((short)16_000, 2000)]), 1, loops: false);
         two.Play(1, Clip([.. Enumerable.Repeat((short)16_000, 2000)]), 1, loops: false);
 
-        Assert.That(Render(alone, 500), Is.EqualTo(loud.Take(1000)).Within(1));
+        Assert.That(Render(alone, 500), Is.EqualTo(loud.Take(500).SelectMany(sample => new[] { sample, sample })).Within(1), "one channel, heard on both sides");
         Assert.That(Render(two, 500), Is.All.EqualTo(32_000).Within(1));
     }
 
