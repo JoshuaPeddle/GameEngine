@@ -59,7 +59,7 @@ No native binary is kept in this repository. Desktop games get SDL2's own librar
 | System.CodeDom, System.Text.Json | MIT |
 | TextMateSharp.Grammars | MIT (grammars carry their own upstream licenses) |
 | Tmds.DBus.Protocol | MIT |
-| Xamarin.AndroidX.Core.SplashScreen | MIT |
+| Xamarin.AndroidX.Core.SplashScreen | MIT, with Google's AndroidX library under Apache-2.0 |
 
 All of the above are compatible with redistributing GameEngine under MIT.
 

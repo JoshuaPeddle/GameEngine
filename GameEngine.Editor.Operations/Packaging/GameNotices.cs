@@ -21,7 +21,8 @@ public static partial class GameNotices
         [
             ("Zlib", "SDL2#, the C# wrapper: Copyright (c) 2013-2024 Ethan Lee"),
             ("Zlib", "SDL2, the library it brings: Copyright (C) 1997-2024 Sam Lantinga")
-        ]
+        ],
+        ["NLayer"] = [("MIT", "Copyright (c) 2018 Mark Heath, Andrew Ward & Contributors")]
     };
 
     /// <param name="assetsFile">project.assets.json, which a restore writes.</param>
