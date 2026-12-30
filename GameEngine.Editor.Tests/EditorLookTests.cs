@@ -242,7 +242,7 @@ public class EditorLookTests
         Editor.SelectedTab = (int)EditorTab.Level;
         Editor.LevelEditor.Level.SelectedLevelEntity = Editor.LevelEditor.Level.LevelEntities[0];
         Settle();
-        _window.GetVisualDescendants().OfType<TextBox>().Single(field => AutomationProperties.GetName(field) == "Position X").Focus();
+        _window.GetVisualDescendants().OfType<TextBox>().First(field => field.IsEffectivelyVisible && AutomationProperties.GetName(field) == "Position X").Focus();
 
         _window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Tab, Avalonia.Input.RawInputModifiers.None);
 
