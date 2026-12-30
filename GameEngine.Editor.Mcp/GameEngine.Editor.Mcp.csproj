@@ -31,7 +31,7 @@
     <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" Condition="!Exists('../artifacts/packaging/tool/Tool.props')" />
     <None Include="..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
-    <None Include="..\licenses\*.txt" Pack="true" PackagePath="\licenses\" Visible="false" Condition="!Exists('../artifacts/packaging/tool/Tool.props')" />
+    <None Include="..\licenses\*.txt" Pack="true" PackagePath="licenses/%(Filename)%(Extension)" Visible="false" Condition="!Exists('../artifacts/packaging/tool/Tool.props')" />
   </ItemGroup>
   <!-- The native parts of SkiaSharp for one platform are 10 MB, and for all of them together 47. The
        runtime is left out, because making games needs the .NET SDK anyway. Without the property,
