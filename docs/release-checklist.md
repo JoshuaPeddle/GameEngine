@@ -2,16 +2,16 @@
 
 What only the owner can do to make the tool public, in order. Everything else is prepared. Formats and rules were checked against the official pages on 2026-12-29; each step links to its source.
 
-**How the install promise is kept honest.** The install command appears in the README, the site and `llms.txt` only when `published` in [`site/product.json`](../site/product.json) holds a version. The check `Ready for the public` then asks nuget.org for exactly that version, and that it was built from this repository. The site is not deployed when that fails. The package's own readme does show the install command, because nobody can see it before the package exists.
+**The name.** The product has no final name. Everything uses a working title, and this page says "(name)" and "(id)" where the real ones will go. They live only in [`site/product.json`](../site/product.json), and CI fails when another file holds them.
 
-## 1. Search for trademarks, before anything is published
+**How the install promise is kept honest.** Anyone can register a package id that nobody has published yet. So no file in this repository may tell people to install a package that this project has not published. CI searches every file for such commands. The install command appears in the README, the site and `llms.txt` only when `published` in `site/product.json` holds a version. The check `Ready for the public` then asks nuget.org for that version, and whether it belongs to the account in `nugetOwner`. The site is not deployed when that fails. The package's own readme and its registry record are made at release and are never committed.
 
-The name is **Playhatch**, with package id and command `playhatch`. `nameConfirmed` in `site/product.json` stays `false` until this step is done. Until then the check fails on purpose and the site is not deployed.
+## 1. Choose the name, before anything is published
 
-- **Needs:** a trademark search for software and games in the countries that matter to you, by you or a professional. Start with [Canada](https://ised-isde.canada.ca/cipo/trademark-search/srch), the [USA](https://tmsearch.uspto.gov/), the [EU](https://euipo.europa.eu/eSearch/) and [WIPO](https://branddb.wipo.int/). Search for "Playhatch" and for "Hatch". Nothing in this repository is a legal check.
-- **What to look at first.** playhatch.com was the web site of Hatch, a game streaming service owned by Rovio. The service [closed at the end of 2020](https://www.gamedeveloper.com/game-platforms/rovio-quietly-shutters-game-streaming-service-hatch), and Rovio [announced in 2022](https://rovio.com/articles/rovio-ramps-down-hatch-game-streaming-tech) that it was winding the company down. The domain is still registered and showed no page on 2026-12-29. A trademark can outlive a service.
-- **Then** set `nameConfirmed` to `true`.
-- **If the search says no:** change `name`, `packageId` and `command` in `site/product.json`, replace the wordmark files and `logo.svg` in `site/assets`, render `social.png` again (the command is in `site/social.html`), and run `dotnet run site/build.cs -- write`. After publishing, a new name means a new package.
+- **Needs:** a name, and a trademark search for software and games in the countries that matter to you, by you or a professional. Start with [Canada](https://ised-isde.canada.ca/cipo/trademark-search/srch), the [USA](https://tmsearch.uspto.gov/), the [EU](https://euipo.europa.eu/eSearch/) and [WIPO](https://branddb.wipo.int/). Nothing in this repository is a legal check.
+- **Also look for earlier use:** search the web for the name with "game", open every web address that starts with it, and look at what was there before. A trademark can outlive a service.
+- **Claim first, write later.** Register the web address and the accounts you want before the name appears in this repository, because it is public.
+- **Then** set `name`, `packageId`, `command` and `nameConfirmed` in `site/product.json`, and run `dotnet run site/build.cs -- write`. The working title's package id belongs to someone else on nuget.org, so nothing can be published under it.
 
 ## 2. Get the web address
 
@@ -19,12 +19,13 @@ The site works where it is, at https://joshuapeddle.com/GameEngine/, at no cost.
 
 - **Needs:** a domain registrar account and a yearly fee, then [a custom domain in the Pages settings](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site), then `site` in `site/product.json`.
 - **Do it before publishing the package.** The address is inside the package and in the MCP registry, and old versions keep the old one.
+- **A file for the top of the domain.** Agents look for `llms.txt` at the top of a domain, and this site is in a folder of joshuapeddle.com, which has none. `dotnet run site/build.cs -- root` prints a short one that points here. Put it beside `index.html` in the repository of your main site, so that it is served as https://joshuapeddle.com/llms.txt. With an address of its own, this site serves its `llms.txt` at the top by itself, and the extra file is optional.
 
 ## 3. Decide about the repository name
 
-GitHub [redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository) web links, clones and issues from the old name. It does **not** redirect GitHub Pages: `/GameEngine/` would stop working and become `/playhatch/`, unless you have a custom domain. Never create a new repository with the old name, because that ends the redirects.
+GitHub [redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository) web links, clones and issues from the old name. It does **not** redirect GitHub Pages: `/GameEngine/` would stop working and move to the new name, unless you have a custom domain. Never create a new repository with the old name, because that ends the redirects.
 
-**Recommendation: rename the repository now, before the first release. Keep the C# names.**
+**Recommendation: rename the repository as soon as the new name is claimed, and before the first release. Keep the C# names.**
 
 | What | Change it? | Where |
 |---|---|---|
@@ -33,41 +34,49 @@ GitHub [redirects](https://docs.github.com/en/repositories/creating-and-managing
 | Folders and clones on your machines | Your choice | `git remote set-url origin <new address>` |
 | Trusted publishing policy (step 4) | Create it after the rename | nuget.org |
 | `GameEngine.*` namespaces, projects and assemblies | **No** | About 330 C# files, every open pull request, every existing game and every example an agent has seen. Users of the tool gain nothing. |
-| `GameEngine.*` library package ids | Not now, but **before they are ever published** | The tool gives each game its own copies, so the libraries do not have to be on nuget.org. If you want them there, use `Playhatch.Core` and so on: the id `GameEngine` belongs to someone else, and a prefix that generic is unlikely to be reserved. Only `PackageId`, the template and the feed mapping for new games change; the namespaces stay. |
-
-**Careful:** [`nuget.yml`](../.github/workflows/nuget.yml) pushes all five `GameEngine.*` library packages for any tag that starts with `v`, once a nuget.org key is set. Remove them from that workflow, or rename their ids, before you give it access.
+| `GameEngine.*` library package ids | Not now, but **before they are ever published** | The tool gives each game its own copies, so the libraries do not have to be on nuget.org. If you want them there, use ids that start with the new name: a prefix as generic as the old one is unlikely to be reserved. Only `PackageId`, the template and the feed mapping for new games change; the namespaces stay. |
 
 ## 4. nuget.org
 
-1. **Merge the agent tools** and the packaging as a .NET tool. The tool's project imports [`packaging/tool/Tool.props`](../packaging/tool/Tool.props), which sets the id, command, description, tags, icon, readme, `.mcp/server.json` and the `McpServer` package type that nuget.org uses for [its list of MCP servers](https://www.nuget.org/packages?packagetype=mcpserver).
-2. **Create an account** at [nuget.org](https://www.nuget.org/users/account/LogOn). Needs a Microsoft account with two-factor sign-in, and a public user name.
-3. **Set up [trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)**, so that no key is stored anywhere. Needs: repository owner `JoshuaPeddle`, the repository's name, and the workflow file `nuget.yml`. The workflow then needs `id-token: write` and the `NuGet/login@v1` step in place of `NUGET_API_KEY`.
-4. **Try the package before it is public.** Pack it, install it from the folder with `dotnet tool install --global playhatch --add-source <folder>`, and follow the [agent guide](agent-guide.md) on a computer that has never seen this repository. Check that the command, its `mcp` argument and `--projects` are what the guide says. If not, change `toolArguments` in `site/product.json`. Try Windows too, or keep the note that says nobody has.
-5. **Publish** `nextVersion`. A version on nuget.org can be hidden, never replaced or deleted.
-6. **Reserve the prefix** `playhatch`: [write to account@nuget.org](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) with your nuget.org display name and the prefixes `playhatch` and `Playhatch.*`. Reservation is not certain. Their criteria ask that the prefix clearly identifies you.
+**Wait for the packaging change.** Do nothing here until the pull request that packs the tool and rewrites [`nuget.yml`](../.github/workflows/nuget.yml) is merged. The workflow of today pushes five library packages for any tag that starts with `v` and never packs the tool. **Do not give it a key or a trusted publishing policy.** The new one has to:
 
-> Hello, I am the owner of the nuget.org account (display name). Please reserve the ID prefixes `playhatch` and `Playhatch.*` for it. They are the name of my open source game engine, at (repository address). The first package is https://www.nuget.org/packages/playhatch. Thank you.
+- make the records with `dotnet run site/build.cs -- records <version>`, and pack only the tool with them,
+- install that package from its folder and from nowhere else, and start it with `dotnet run site/build.cs -- start <installed command>`, which uses exactly the arguments in `server.json`,
+- publish only after both have worked, and only when you start it on purpose.
+
+Then:
+
+1. **Create an account** at [nuget.org](https://www.nuget.org/users/account/LogOn). Needs a Microsoft account with two-factor sign-in, and a public user name. Put that name in `nugetOwner` in `site/product.json`.
+2. **Set up [trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)**, so that no key is stored anywhere. Needs: repository owner `JoshuaPeddle`, the repository's name, and the workflow file `nuget.yml`.
+3. **Try the package before it is public**, on a computer that has never seen this repository. Follow the [agent guide](agent-guide.md), but install from the folder with the package, with `--source` and not `--add-source`, which would also ask nuget.org. Try Windows too, or keep the note that says nobody has.
+4. **Publish.** A version on nuget.org can be hidden, never replaced or deleted.
+5. **Ask for the prefix:** [write to account@nuget.org](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) with your nuget.org display name and the prefixes you want. Reservation is not certain. Their criteria ask that the prefix clearly identifies you.
+
+> Hello, I am the owner of the nuget.org account (display name). Please reserve the ID prefix (name) for it. It is the name of my open source game engine, at (repository address). The first package is (package address). Thank you.
 
 ## 5. Turn the install command on
 
-When https://www.nuget.org/packages/playhatch shows the version:
+When the package's page on nuget.org shows the version:
 
-1. Set `published` in `site/product.json` to it, for example `"0.1.0"`, and `nextVersion` to the next one.
+1. Set `published` in `site/product.json` to it, for example `"0.1.0"`.
 2. Run `dotnet run site/build.cs -- write` and open a pull request. The check asks nuget.org.
 3. Merge it. The site updates by itself.
 
 ## 6. The MCP registry
 
-The [registry](https://modelcontextprotocol.io/registry/quickstart) is in preview, and several clients and directories read it. Do this after step 4, because it checks that the package's readme contains `mcp-name: io.github.JoshuaPeddle/playhatch`. It does.
+The [registry](https://modelcontextprotocol.io/registry/quickstart) is in preview, and several clients and directories read it. Do this after step 4, because it checks that the published package's readme holds the server's registry name. The records put it there.
+
+Take the version's commit, make the records again, and publish `server.json` from their folder:
 
 ```bash
 brew install mcp-publisher
-cd packaging/tool
+dotnet run site/build.cs -- records <version>
+cd artifacts/packaging/tool
 mcp-publisher login github
 mcp-publisher publish
 ```
 
-**Needs:** a browser sign-in as JoshuaPeddle, which proves the name `io.github.JoshuaPeddle/...`. The version in `server.json` has to be the one on nuget.org, so use the file from the commit that was published.
+**Needs:** a browser sign-in as JoshuaPeddle, which proves the name `io.github.JoshuaPeddle/...`.
 
 ## 7. Repository settings
 
@@ -90,19 +99,19 @@ Wait until a stranger can install it. Post as yourself, say that you made it, an
 
 **[MCP servers list](https://github.com/punkpeye/awesome-mcp-servers/blob/main/CONTRIBUTING.md)**, a pull request under Gaming. It needs a listing on [Glama](https://glama.ai/mcp/servers) first, and a link back to that listing in the README.
 
-> - [JoshuaPeddle/GameEngine](https://github.com/JoshuaPeddle/GameEngine) #️⃣ 🏠 🍎 🐧 - 2D game engine that agents drive themselves: create a game, draw its art, play it without a window, run its tests and package it for desktop, browser and Android.
+> - [JoshuaPeddle/(name)](repository address) #️⃣ 🏠 🍎 🐧 - 2D game engine that agents drive themselves: create a game, draw its art, play it without a window, run its tests and package it for desktop, browser and Android.
 
 **[Awesome .NET](https://github.com/quozd/awesome-dotnet/blob/master/CONTRIBUTING.md)**, a pull request under Game. It asks for projects that are stable, so do this later.
 
-> [Playhatch](https://github.com/JoshuaPeddle/GameEngine) - 2D game engine with scenes in C#, tests that run without a window, and an MCP server so that AI agents can build and play games.
+> [(name)](repository address) - 2D game engine with scenes in C#, tests that run without a window, and an MCP server so that AI agents can build and play games.
 
 **[Show HN](https://news.ycombinator.com/showhn.html)**. It has to be something people can run, and you have to be there to talk about it. Do not ask anyone to vote.
 
-> **Show HN: Playhatch, a 2D game engine that AI agents can use by themselves**
+> **Show HN: (name), a 2D game engine that AI agents can use by themselves**
 >
 > I made a small 2D game engine in C#, and then gave it an MCP server so that an agent can do everything through it: write scenes, draw pixel art, play the game with scripted input, look at screenshots, run tests and build a package. Nothing needs a window, so it works on a server.
 >
-> To test it I gave two different assistants the same paragraph about a moth that catches pollen. Both finished, in about 20 and 10 minutes. Both games are on the site, with what went wrong: one of them has a safe corner where nothing can reach you.
+> To test it I gave two different assistants the same request, for a game about a moth that catches pollen. Both finished, in 19 and 10 minutes. The site has a short film of both games, the request and what went wrong: one of them has a safe spot where little can reach you.
 >
 > It is 2D only, no iPhone build is proven, and nobody has run the Windows packages yet. MIT licensed, no account. I would like to know where your agent gets stuck.
 
@@ -128,6 +137,6 @@ Wait until a stranger can install it. Post as yourself, say that you made it, an
 
 ## After each release
 
-- Change `published` and `nextVersion`, and run `write`.
-- Publish the new `server.json` to the MCP registry.
+- Change `published`, and run `write`.
+- Publish the new `server.json` to the MCP registry, as in step 6.
 - Look at the limits in `site/parts/limits.md`. Take out what is no longer true, and add what you learned.

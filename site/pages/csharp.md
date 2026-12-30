@@ -6,7 +6,7 @@ description: Start a 2D game by hand in C# with {{name}}. An ordinary .NET 10 pr
 
 You do not need an AI agent. A {{name}} game is an ordinary .NET 10 project that you can open in Rider, Visual Studio or VS Code.
 
-The code lives in the `GameEngine` namespaces, such as `GameEngine.Core`, whatever the product is called.
+The namespaces start with `GameEngine.Core` and its neighbours, whatever the product is called.
 
 ## Make a project
 

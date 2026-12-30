@@ -1,15 +1,12 @@
 {
-  "_": "The one place for the product's name and release state. After a change run: dotnet run site/build.cs -- write",
+  "_": "The one place for the product's name and release state. GameEngine is a working title. After a change run: dotnet run site/build.cs -- write",
 
-  "name": "Playhatch",
-  "packageId": "playhatch",
-  "command": "playhatch",
+  "name": "GameEngine",
+  "packageId": "gameengine",
+  "command": "gameengine",
 
   "_published": "The version on nuget.org that the public pages may tell people to install, or null. The release gate asks nuget.org and refuses a version that is not there.",
   "published": null,
-
-  "_nextVersion": "The version written into the package's own records: server.json and packaging/Tool.props.",
-  "nextVersion": "0.1.0",
 
   "owner": "JoshuaPeddle",
   "author": "Joshua Peddle",
@@ -20,11 +17,17 @@
   "serverProject": "GameEngine.Editor.Mcp",
   "serverPullRequest": 113,
 
-  "_toolArguments": "What the installed command needs before its options to act as an MCP server.",
+  "_nugetOwner": "The nuget.org account that owns the package. The release gate asks nuget.org whether it does.",
+  "nugetOwner": null,
+
+  "_toolArguments": "What the installed command needs before its options to act as an MCP server. Nothing public shows it until the package is published, and the release starts the server with it first.",
   "toolArguments": ["mcp"],
 
   "_nameConfirmed": "Set to true after the trademark search in step 1 of docs/release-checklist.md. Until then the release gate fails and the site is not deployed.",
   "nameConfirmed": false,
+
+  "_comparisonChecked": "When the facts in site/pages/compare.md were last checked against their sources.",
+  "comparisonChecked": "2026-12-29",
 
   "tagline": "Describe a 2D game. Your AI agent builds it, plays it and packages it.",
   "shortDescription": "Free, open source 2D game engine that AI agents drive over MCP: build, play, test, package.",

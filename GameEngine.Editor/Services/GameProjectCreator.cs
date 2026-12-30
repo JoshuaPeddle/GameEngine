@@ -16,7 +16,7 @@ namespace GameEngine.Editor.Services
         public const string TemplatePackageId = "GameEngine.Templates";
 
         public static string InstallHint =>
-            $"Install the template first: dotnet new install {TemplatePackageId}";
+            $"Install the template first: pack templates/{TemplatePackageId}.csproj from the engine's source, then give the path of the .nupkg file to dotnet new install.";
 
         public static string? Validate(string? name)
         {

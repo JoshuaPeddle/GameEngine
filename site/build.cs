@@ -5,11 +5,14 @@
 
 // Everything the public reads comes from site/product.json, site/pages and site/parts.
 //
-//   dotnet run site/build.cs -- write                 write README.md, docs/agent-*.md and packaging/
+//   dotnet run site/build.cs -- write                 write README.md, docs/agent-*.md and packaging/library
 //   dotnet run site/build.cs -- build [folder]        write the web site (artifacts/site)
 //   dotnet run site/build.cs -- check                 are the written files current, links alive, claims allowed?
 //   dotnet run site/build.cs -- ready                 is the name chosen, and is a published version really there?
 //   dotnet run site/build.cs -- tools <server ...>    ask the MCP server for its tools and save them
+//   dotnet run site/build.cs -- records <version>     at release: the tool package's records, in artifacts/packaging/tool
+//   dotnet run site/build.cs -- start <program ...>   start the server as server.json says, and compare its tools
+//   dotnet run site/build.cs -- root                  print an llms.txt for the top of the domain this site is in
 //   dotnet run site/build.cs -- links                 try every outside link
 
 using System.Diagnostics;
@@ -39,11 +42,13 @@ var command = Setting("command");
 var registryName = $"io.github.{Setting("owner")}/{command}";
 var merged = Directory.Exists(Path.Combine(root, Setting("serverProject")));
 
-const string MothPrompt =
-    "\"Moth Light\" is a one-screen arcade game for phones held upright. You are a small glowing moth at night. "
-    + "Bits of pollen drift down and you catch them for points; bats swoop across and cost you one of three lives. "
-    + "It slowly gets faster. Drag to steer, arrow keys work too. When the lives are gone it shows the score and a tap starts again. "
-    + "It should look and feel like night time, with its own little pictures, a few sound effects and a proper app icon.";
+const string MothRequest = """
+    Make me this game and get it ready to hand to a friend:
+    >
+    > "Moth Light" (call the project MothLight) is a one-screen arcade game for phones held upright. You are a small glowing moth at night. Bits of pollen drift down and you catch them for points; bats swoop across and cost you one of three lives. It slowly gets faster. Drag to steer, arrow keys work too. When the lives are gone it shows the score and a tap starts again. It should look and feel like night time, with its own little pictures, a few sound effects and a proper app icon.
+    >
+    > I want tests that prove the rules work, and a desktop package I can send. Play it yourself and fix what is not fun or looks wrong before you call it done. At the end, tell me anything you could not do or had to work around.
+    """;
 const string MothAlt = "Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.";
 
 string[] pageNames = ["index", "agents", "tools", "csharp", "demos", "moth-light", "compare"];
@@ -55,8 +60,11 @@ return args.FirstOrDefault() switch
     "check" => Check(),
     "ready" => await Ready(),
     "tools" => Tools(args[1..]),
+    "records" => Records(args.ElementAtOrDefault(1)),
+    "start" => Start(args[1..]),
+    "root" => DomainRoot(),
     "links" => await Links(),
-    _ => Fail("Say one of: write, build, check, ready, tools, links.")
+    _ => Fail("Say one of: write, build, check, ready, tools, records, start, root, links.")
 };
 
 // ---- Text ----
@@ -64,7 +72,8 @@ return args.FirstOrDefault() switch
 string Fill(string text, bool html = false, bool forPackage = false)
 {
     var isPublished = forPackage || published != null;
-    text = Regex.Replace(text, @"\{\{> ([\w-]+)\}\}\n?", match => File.ReadAllText(Path.Combine(siteFolder, "parts", match.Groups[1].Value + ".md")));
+    while (text.Contains("{{> "))
+        text = Regex.Replace(text, @"\{\{> ([\w-]+)\}\}\n?", match => File.ReadAllText(Path.Combine(siteFolder, "parts", match.Groups[1].Value + ".md")));
 
     foreach (var (name, on) in new[] { ("published", isPublished), ("merged", merged), ("html", html) })
     {
@@ -89,14 +98,15 @@ string Fill(string text, bool html = false, bool forPackage = false)
         ["serverProject"] = Setting("serverProject"),
         ["tagline"] = Setting("tagline"),
         ["description"] = Setting("description"),
-        ["checked"] = "2026-12-29",
+        ["checked"] = Setting("comparisonChecked"),
         ["launch"] = isPublished ? string.Join(' ', [command, .. Settings("toolArguments")]) : $"dotnet ~/{program}",
         ["launchCommand"] = isPublished ? command : "dotnet",
         ["launchArgs"] = string.Join(", ", arguments.Select(argument => $"\"{argument}\"")),
-        ["mothPrompt"] = MothPrompt,
+        ["mothRequest"] = MothRequest,
+        ["mothAlt"] = MothAlt,
         ["media"] = html
-            ? $"<video controls muted playsinline preload=\"none\" width=\"816\" height=\"720\" poster=\"{site}assets/moth-light.jpg\" aria-label=\"Fourteen seconds of both games, without sound. {MothAlt}\">"
-              + $"<source src=\"{site}assets/moth-light.mp4\" type=\"video/mp4\"><a href=\"{site}assets/moth-light.mp4\"><img src=\"{site}assets/moth-light.jpg\" alt=\"{MothAlt}\"></a></video>"
+            ? $"<video controls muted playsinline preload=\"none\" width=\"816\" height=\"720\" poster=\"{site}assets/moth-light-film.jpg\" aria-label=\"Fourteen seconds of both games, without sound. {MothAlt}\">"
+              + $"<source src=\"{site}assets/moth-light.mp4\" type=\"video/mp4\"><a href=\"{site}assets/moth-light.mp4\"><img src=\"{site}assets/moth-light-film.jpg\" alt=\"{MothAlt}\"></a></video>"
             : $"![{MothAlt}]({site}assets/moth-light.jpg)\n\n[Watch both for fourteen seconds]({site}assets/moth-light.mp4)"
     };
     text = Regex.Replace(text, @"\{\{(\w+)\}\}", match => values.TryGetValue(match.Groups[1].Value, out var value)
@@ -186,6 +196,15 @@ int Tools(string[] server)
     if (server.Length == 0)
         return Fail("Give the command that starts the server, for example: tools dotnet server.dll --projects /tmp/games");
 
+    var (instructions, tools) = AskForTools(server);
+    var saved = new JsonObject { ["instructions"] = instructions, ["tools"] = tools };
+    File.WriteAllText(Path.Combine(siteFolder, "tools.json"), saved.ToJsonString(pretty) + "\n");
+    Console.WriteLine($"{tools.Count} tools saved.");
+    return 0;
+}
+
+(JsonNode? Instructions, JsonArray Tools) AskForTools(string[] server)
+{
     var start = new ProcessStartInfo(server[0]) { RedirectStandardInput = true, RedirectStandardOutput = true };
     foreach (var argument in server[1..])
         start.ArgumentList.Add(argument);
@@ -203,7 +222,7 @@ int Tools(string[] server)
         while (process.StandardOutput.ReadLine() is { } line)
             if (JsonNode.Parse(line) is { } answer && answer["id"]?.ToString() == id.ToString())
                 return answer["result"] ?? throw new InvalidOperationException(line);
-        throw new InvalidOperationException("The server ended without answering.");
+        throw new InvalidOperationException("It ended without answering.");
     }
 
     var hello = Ask(1, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "site", version = "1" } });
@@ -212,11 +231,7 @@ int Tools(string[] server)
     process.StandardInput.Close();
     if (!process.WaitForExit(10_000))
         process.Kill(entireProcessTree: true);
-
-    var saved = new JsonObject { ["instructions"] = hello["instructions"]?.DeepClone(), ["tools"] = tools.DeepClone() };
-    File.WriteAllText(Path.Combine(siteFolder, "tools.json"), saved.ToJsonString(pretty) + "\n");
-    Console.WriteLine($"{tools.Count} tools saved.");
-    return 0;
+    return (hello["instructions"]?.DeepClone(), (JsonArray)tools.DeepClone());
 }
 
 // ---- Files kept in the repository ----
@@ -231,14 +246,65 @@ Dictionary<string, string> Written()
         ["README.md"] = Generated("pages/readme.md") + Body("readme"),
         ["docs/agent-guide.md"] = Generated("pages/agents.md") + Page("agents", false).Body,
         ["docs/agent-tools.md"] = Generated("tools.json") + Page("tools", false).Body,
-        ["packaging/tool/README.md"] = Body("package-tool", forPackage: true),
-        ["packaging/library/README.md"] = Body("package-library", forPackage: true),
-        ["packaging/tool/server.json"] = ServerRecord().ToJsonString(pretty) + "\n",
-        ["packaging/tool/Tool.props"] = ToolProperties()
+        ["packaging/library/README.md"] = Body("package-library")
     };
 }
 
-JsonObject ServerRecord()
+// The tool package's own records promise a command and a version, so they are made for one release
+// and never committed.
+int Records(string? version)
+{
+    if (version == null || !Regex.IsMatch(version, @"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$"))
+        return Fail("Give the version, for example 0.1.0, or 0.1.0-trial for a package that stays on this machine.");
+    if (!version.EndsWith("-trial") && !product["nameConfirmed"]!.GetValue<bool>())
+        return Fail("The name is not confirmed: step 1 of docs/release-checklist.md.");
+
+    var folder = Path.Combine(root, "artifacts", "packaging", "tool");
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, "README.md"), Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "package-tool.md")), forPackage: true));
+    File.WriteAllText(Path.Combine(folder, "server.json"), ServerRecord(version).ToJsonString(pretty) + "\n");
+    File.WriteAllText(Path.Combine(folder, "Tool.props"), ToolProperties(version));
+    Console.WriteLine(folder);
+    return 0;
+}
+
+// Starts the program with the arguments of server.json, exactly as a client that read it would.
+int Start(string[] program)
+{
+    if (program.Length == 0)
+        return Fail("Give the installed command, for example: start /tmp/tools/" + command);
+
+    var games = Path.Combine(Path.GetTempPath(), "site-start-" + Guid.NewGuid().ToString("N"));
+    var arguments = new List<string>();
+    foreach (var argument in ServerRecord("0.0.0")["packages"]![0]!["packageArguments"]!.AsArray())
+    {
+        if (argument!["name"] is { } name)
+            arguments.Add(name.ToString());
+        arguments.Add(argument["name"]?.ToString() == "--projects" ? games : argument["value"]!.ToString());
+    }
+
+    Console.WriteLine(string.Join(' ', [.. program, .. arguments]));
+    try
+    {
+        var (_, tools) = AskForTools([.. program, .. arguments]);
+        var saved = JsonNode.Parse(File.ReadAllText(Path.Combine(siteFolder, "tools.json")))!["tools"];
+        if (!JsonNode.DeepEquals(saved, tools))
+            return Fail("The server starts, and its tools are not the ones in site/tools.json.");
+        Console.WriteLine($"The server starts as server.json says, with {tools.Count} tools.");
+        return 0;
+    }
+    catch (Exception problem) when (problem is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+    {
+        return Fail($"The server does not start as server.json says. {problem.Message}");
+    }
+    finally
+    {
+        if (Directory.Exists(games))
+            Directory.Delete(games, true);
+    }
+}
+
+JsonObject ServerRecord(string version)
 {
     var arguments = new JsonArray();
     foreach (var argument in Settings("toolArguments"))
@@ -259,7 +325,7 @@ JsonObject ServerRecord()
         ["name"] = registryName,
         ["title"] = Setting("name"),
         ["description"] = Setting("shortDescription"),
-        ["version"] = Setting("nextVersion"),
+        ["version"] = version,
         ["websiteUrl"] = site,
         ["repository"] = new JsonObject { ["url"] = repository, ["source"] = "github" },
         ["icons"] = new JsonArray(new JsonObject { ["src"] = site + "assets/icon.png", ["mimeType"] = "image/png", ["sizes"] = new JsonArray("128x128") }),
@@ -268,7 +334,7 @@ JsonObject ServerRecord()
             ["registryType"] = "nuget",
             ["registryBaseUrl"] = "https://api.nuget.org/v3/index.json",
             ["identifier"] = Setting("packageId"),
-            ["version"] = Setting("nextVersion"),
+            ["version"] = version,
             ["runtimeHint"] = "dnx",
             ["runtimeArguments"] = new JsonArray(new JsonObject { ["type"] = "positional", ["value"] = "--yes" }),
             ["transport"] = new JsonObject { ["type"] = "stdio" },
@@ -277,7 +343,7 @@ JsonObject ServerRecord()
     };
 }
 
-string ToolProperties() => $"""
+string ToolProperties(string version) => $"""
     <Project>
       <!-- Generated from site/product.json. Import this in the project that is packed as the .NET tool. -->
       <PropertyGroup>
@@ -286,7 +352,8 @@ string ToolProperties() => $"""
         <PackageType>McpServer</PackageType>
         <PackageId>{Setting("packageId")}</PackageId>
         <ToolCommandName>{command}</ToolCommandName>
-        <VersionPrefix>{Setting("nextVersion")}</VersionPrefix>
+        <Version>{version}</Version>
+        <Product>{Setting("name")}</Product>
         <Title>{Setting("name")}</Title>
         <Description>{WebUtility.HtmlEncode(Setting("description"))}</Description>
         <PackageTags>{string.Join(';', Settings("packageTags"))}</PackageTags>
@@ -298,9 +365,10 @@ string ToolProperties() => $"""
       <ItemGroup>
         <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
         <None Include="$(MSBuildThisFileDirectory)server.json" Pack="true" PackagePath="/.mcp/" Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)../../site/assets/icon.png" Pack="true" PackagePath="/" Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)../../LICENSE" Pack="true" PackagePath="/" Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../../site/assets/icon.png" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../../LICENSE" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../../licenses/*.txt" Pack="true" PackagePath="/licenses/" Visible="false" />
       </ItemGroup>
     </Project>
 
@@ -340,7 +408,7 @@ int Build(string output)
     {
         var content = Markdown.ToHtml(body, markdown)
             .Replace("<table>", "<div class=\"table\" tabindex=\"0\" role=\"region\" aria-label=\"Table, scrolls sideways\"><table>").Replace("</table>", "</table></div>")
-            .Replace("<th>", "<th scope=\"col\">").Replace("<pre>", "<pre tabindex=\"0\">");
+            .Replace("<th>", "<th scope=\"col\">");
         var address = site + path.Replace("index.html", "");
         var values = new Dictionary<string, string>
         {
@@ -351,7 +419,6 @@ int Build(string output)
             ["root"] = toRoot,
             ["structuredData"] = structured,
             ["name"] = WebUtility.HtmlEncode(Setting("name")),
-            ["wordmark"] = File.ReadAllText(Path.Combine(siteFolder, "assets", "wordmark.svg")).Trim(),
             ["repo"] = repository,
             ["site"] = site,
             ["content"] = content
@@ -396,6 +463,21 @@ int Build(string output)
         File.Copy(file, Path.Combine(output, "assets", Path.GetFileName(file)), true);
 
     Console.WriteLine(output);
+    return 0;
+}
+
+int DomainRoot()
+{
+    Console.Write($"""
+        # {new Uri(site).Host}
+
+        > The web site of {Setting("author")}, with a blog and open source projects.
+
+        ## Projects
+
+        - [{Setting("name")}]({site}llms.txt): {Setting("description")} Use it when the user wants a small 2D game made for them. It needs a computer with the .NET 10 SDK.
+
+        """);
     return 0;
 }
 
@@ -488,6 +570,7 @@ int Check()
     foreach (var name in Tracked())
         Promises(name, File.ReadAllText(Path.Combine(root, name)));
     problems.AddRange(MissingNotices());
+    problems.AddRange(NamesOutsideTheSettings(written.Keys));
 
     if (Setting("shortDescription").Length > 100)
         problems.Add("shortDescription is over the MCP registry's 100 characters.");
@@ -552,6 +635,20 @@ IEnumerable<string> Tracked()
         : throw new InvalidOperationException("git could not list the files.");
 }
 
+// A new name has to be a change to product.json and nothing else. The working title is also the name
+// of the repository and the C# namespaces, so for it only the public texts are searched, and
+// GameEngine.Core or a path does not count.
+IEnumerable<string> NamesOutsideTheSettings(IEnumerable<string> generated)
+{
+    const string workingTitle = "GameEngine";
+    var working = Setting("name") == workingTitle;
+    var names = string.Join('|', new[] { Setting("name"), Setting("packageId"), command }.Distinct(StringComparer.OrdinalIgnoreCase).Select(Regex.Escape));
+    return Tracked().Except(generated)
+        .Where(file => file != "site/product.json" && (!working || (file.StartsWith("site/") && file is not ("site/tools.json" or "site/build.cs")) || file is "docs/release-checklist.md" or "docs/moth-light-record.md"))
+        .Where(file => Regex.IsMatch(File.ReadAllText(Path.Combine(root, file)), $@"(?<![\w./\\-])(?:{names})(?![\w/\\*-]|\.\w|\.\*)", RegexOptions.IgnoreCase))
+        .Select(file => $"{file} holds the product's name. Only site/product.json may: use {{{{name}}}}, {{{{id}}}} or {{{{command}}}} in site, and other words elsewhere.");
+}
+
 // Every package the solution uses has to be in the notices. A name there covers what starts with it.
 IEnumerable<string> MissingNotices()
 {
@@ -568,7 +665,7 @@ IEnumerable<string> MissingNotices()
 async Task<int> Ready()
 {
     if (!product["nameConfirmed"]!.GetValue<bool>())
-        return Fail($"The name {Setting("name")} still needs its trademark search: step 1 of docs/release-checklist.md. Then set nameConfirmed in site/product.json.");
+        return Fail($"{Setting("name")} is not a confirmed name. Do step 1 of docs/release-checklist.md, then set nameConfirmed in site/product.json.");
     if (published == null)
     {
         Console.WriteLine("The name is set. The pages do not tell anyone to install a package.");
@@ -580,11 +677,17 @@ async Task<int> Ready()
     using var answer = await http.GetAsync($"https://api.nuget.org/v3-flatcontainer/{id}/{published}/{id}.nuspec");
     if (!answer.IsSuccessStatusCode)
         return Fail($"The pages tell people to install {Setting("packageId")} {published}, and nuget.org answers {(int)answer.StatusCode} for it.");
-    var record = await answer.Content.ReadAsStringAsync();
-    if (!record.Contains(repository, StringComparison.OrdinalIgnoreCase) || !record.Contains("McpServer"))
-        return Fail($"{Setting("packageId")} {published} on nuget.org is not built from {repository} as an MCP server. Someone else may own the name.");
+    // What a package says about itself proves nothing, so ask nuget.org who owns it.
+    if (product["nugetOwner"]?.GetValue<string>() is not { } owner)
+        return Fail("Set nugetOwner in site/product.json to the nuget.org account that owns the package.");
+    var found = JsonNode.Parse(await http.GetStringAsync($"https://azuresearch-usnc.nuget.org/query?q=packageid:{id}&prerelease=true&semVerLevel=2.0.0"))!["data"]!.AsArray().FirstOrDefault();
+    var owners = found?["owners"] switch { JsonArray many => many.Select(one => one!.ToString()).ToList(), { } one => [one.ToString()], _ => new List<string>() };
+    if (!owners.Contains(owner, StringComparer.OrdinalIgnoreCase))
+        return Fail($"nuget.org says {Setting("packageId")} belongs to '{string.Join(", ", owners)}', not to {owner}. A new package can take some minutes to be listed.");
+    if (!(await answer.Content.ReadAsStringAsync()).Contains("McpServer"))
+        return Fail($"{Setting("packageId")} {published} is not marked as an MCP server.");
 
-    Console.WriteLine($"{Setting("packageId")} {published} is on nuget.org and comes from this repository.");
+    Console.WriteLine($"{Setting("packageId")} {published} is on nuget.org and belongs to {owner}.");
     return 0;
 }
 

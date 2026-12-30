@@ -6,7 +6,7 @@
 
 ![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon.]({{raw}}site/assets/moth-light.jpg)
 
-*Made by two AI assistants from one paragraph, in about 20 and 10 minutes. [What went wrong]({{site}}moth-light/).*
+*Two AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What went wrong]({{site}}moth-light/).*
 
 ## Start
 
@@ -23,6 +23,8 @@ Start a new session and describe a game. [Setup for other clients, first steps a
 {{> limits}}
 
 The tools compile and run C# as the user who started them. This is not a sandbox.
+
+{{> yours}}
 
 ## More
 

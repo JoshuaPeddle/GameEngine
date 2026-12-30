@@ -57,6 +57,7 @@ SDL2 itself is licensed under the same terms and reaches this project through
 | CommunityToolkit.Mvvm | MIT |
 | coverlet.collector | MIT |
 | Microsoft.Build.\*, Microsoft.CodeAnalysis.\*, Microsoft.Extensions.\*, Microsoft.NET.\* | MIT |
+| ModelContextProtocol.Core (used by the MCP server and command line only) | Apache-2.0, [licence text](licenses/ModelContextProtocol.txt) |
 | NUnit, NUnit.Analyzers, NUnit3TestAdapter | MIT |
 | ppy.SDL2-CS | MIT (wrapping SDL2, zlib) |
 | ReactiveUI.Avalonia, System.Reactive | MIT |

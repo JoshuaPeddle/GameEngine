@@ -6,19 +6,19 @@ body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 system
 header,main,footer{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}
 header{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;align-items:center;justify-content:space-between}
 .brand{display:flex;gap:.5rem;align-items:center;font-weight:700;color:var(--ink);text-decoration:none;padding:.4rem 0}
-.brand svg{height:1.5rem;width:auto;margin-top:.15rem}
 nav{display:flex;flex-wrap:wrap;gap:0 1rem}
 nav a{padding:.4rem 0}
 a{color:var(--link);text-underline-offset:.15em}
-a:focus-visible,video:focus-visible,pre:focus-visible,.table:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+a:focus-visible,video:focus-visible,.table:focus-visible{outline:3px solid var(--link);outline-offset:3px}
 .skip{position:absolute;left:-99rem}
 .skip:focus{left:1rem;top:1rem;background:var(--paper);padding:.5rem 1rem;z-index:1}
 h1,h2,h3{line-height:1.2;text-wrap:balance}
 h1{font-size:clamp(1.9rem,1.3rem + 3vw,2.9rem);margin:1rem 0}
 h2{font-size:1.55rem;margin:2.75rem 0 .75rem}
 h3{font-size:1.15rem;margin:1.75rem 0 .5rem}
-.hero p{font-size:1.15rem}
+.hero p:not(.note){font-size:1.15rem}
 .actions{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center}
+.note{color:var(--soft)}
 .button{background:var(--button);color:var(--onbutton);padding:.7rem 1.3rem;border-radius:.5rem;font-weight:700;text-decoration:none}
 video,img{max-width:100%;height:auto}
 video{display:block;width:100%;border-radius:.6rem;background:#0a0620}

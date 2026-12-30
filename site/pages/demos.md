@@ -18,7 +18,7 @@ cd {{repoName}}
 dotnet run --project GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Desktop
 ```
 
-The menu also has Tetris, Astral Relay, Pong, Brick Breaker, Snake and side-scrollers.
+The menu also has a falling blocks game, Astral Relay, Pong, Brick Breaker, Snake and side-scrollers.
 
 ## Emberbrook
 

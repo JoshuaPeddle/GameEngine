@@ -4,7 +4,7 @@ description: Set up {{name}} in Claude Code, Codex or any stdio MCP client, make
 ---
 # Agent guide
 
-{{name}} is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same.
+{{name}} is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same. **If you are an agent setting this up for someone,** tell them what you are about to install and where, do steps 1 and 2, and ask them to start a new session.
 
 - Plain text of this page: {{site}}agents.md
 - Every tool with its arguments: {{site}}tools.md
@@ -112,9 +112,7 @@ play --project MyGame tests_run
 
 ## 3. Make a game
 
-Give the agent an idea in a sentence or a paragraph. This one has worked with two different assistants:
-
-> {{mothPrompt}}
+Give the agent an idea in a sentence or a paragraph. [This request]({{site}}moth-light.md) worked with two different assistants.
 
 If you are the agent, this order works well:
 
@@ -128,6 +126,8 @@ If you are the agent, this order works well:
 8. **`release_check`**, then **`release_build`** with a platform. The package is in the project's `artifacts` folder.
 
 At the end, tell the person what you could not check. You cannot hear sounds or run the finished package.
+
+{{> yours}}
 
 ## What it can and cannot do
 

@@ -2,7 +2,7 @@
 
 # Agent guide
 
-Playhatch is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same.
+GameEngine is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same. **If you are an agent setting this up for someone,** tell them what you are about to install and where, do steps 1 and 2, and ask them to start a new session.
 
 - Plain text of this page: https://joshuapeddle.com/GameEngine/agents.md
 - Every tool with its arguments: https://joshuapeddle.com/GameEngine/tools.md
@@ -28,7 +28,7 @@ git clone https://github.com/JoshuaPeddle/GameEngine.git
 cd GameEngine
 git fetch origin pull/113/head
 git checkout FETCH_HEAD
-dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.playhatch/mcp
+dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
 ```
 
 The two `git` lines in the middle fetch [pull request 113](https://github.com/JoshuaPeddle/GameEngine/pull/113), because the agent tools are still under review and not in the main branch.
@@ -36,7 +36,7 @@ The two `git` lines in the middle fetch [pull request 113](https://github.com/Jo
 A note about verifying workloads at the end is harmless. The last line of output names the folder. Check it:
 
 ```bash
-dotnet ~/.playhatch/mcp/GameEngine.Editor.Mcp.dll --help
+dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --help
 ```
 
 It prints the options and exits. If it prints an error instead, see [mistakes and recovery](#mistakes-and-recovery).
@@ -48,26 +48,26 @@ The server speaks MCP on its standard input and output. The client starts it. Th
 ### Claude Code
 
 ```bash
-claude mcp add playhatch --scope user -- dotnet ~/.playhatch/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
 claude mcp list
 ```
 
-The list should show `playhatch` as connected. **Start a new session**: one that was already open may not see the tools until you run `/mcp` in it and reconnect. Tools appear with the prefix `mcp__playhatch__`, for example `mcp__playhatch__doctor`.
+The list should show `gameengine` as connected. **Start a new session**: one that was already open may not see the tools until you run `/mcp` in it and reconnect. Tools appear with the prefix `mcp__gameengine__`, for example `mcp__gameengine__doctor`.
 
-Claude Code asks before each new tool. To allow all of this server's tools for one session, start it with `claude --allowedTools "mcp__playhatch"`. Read [what it may touch](#what-it-may-touch) first.
+Claude Code asks before each new tool. To allow all of this server's tools for one session, start it with `claude --allowedTools "mcp__gameengine"`. Read [what it may touch](#what-it-may-touch) first.
 
 ### Codex
 
 ```bash
-codex mcp add playhatch -- dotnet ~/.playhatch/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+codex mcp add gameengine -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
 ```
 
 `codex mcp list` shows it as enabled, which does not prove that it starts. Then add one line by hand, `startup_timeout_sec = 30`, because the default of 10 seconds can be too short. The entry in `~/.codex/config.toml` then looks like this, with your own full paths:
 
 ```toml
-[mcp_servers.playhatch]
+[mcp_servers.gameengine]
 command = "dotnet"
-args = ["/Users/you/.playhatch/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
+args = ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
 startup_timeout_sec = 30
 ```
 
@@ -80,9 +80,9 @@ Most clients take a JSON entry like this one. The file it goes in, and the name 
 ```json
 {
   "mcpServers": {
-    "playhatch": {
+    "gameengine": {
       "command": "dotnet",
-      "args": ["/Users/you/.playhatch/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
+      "args": ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
     }
   }
 }
@@ -96,7 +96,7 @@ Every tool is also a command that takes JSON and prints JSON. Run these in the f
 
 ```bash
 play() { dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games "$@"; }
-play --engine-packages ~/.playhatch/mcp/engine-packages project_create '{ "name": "MyGame" }'
+play --engine-packages ~/.gameengine/mcp/engine-packages project_create '{ "name": "MyGame" }'
 play engine_reference '{ "topics": ["overview"] }'
 play --project MyGame game_build
 play --project MyGame --images ~/Games play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }'
@@ -110,9 +110,7 @@ play --project MyGame tests_run
 
 ## 3. Make a game
 
-Give the agent an idea in a sentence or a paragraph. This one has worked with two different assistants:
-
-> "Moth Light" is a one-screen arcade game for phones held upright. You are a small glowing moth at night. Bits of pollen drift down and you catch them for points; bats swoop across and cost you one of three lives. It slowly gets faster. Drag to steer, arrow keys work too. When the lives are gone it shows the score and a tap starts again. It should look and feel like night time, with its own little pictures, a few sound effects and a proper app icon.
+Give the agent an idea in a sentence or a paragraph. [This request](https://joshuapeddle.com/GameEngine/moth-light.md) worked with two different assistants.
 
 If you are the agent, this order works well:
 
@@ -126,6 +124,8 @@ If you are the agent, this order works well:
 8. **`release_check`**, then **`release_build`** with a platform. The package is in the project's `artifacts` folder.
 
 At the end, tell the person what you could not check. You cannot hear sounds or run the finished package.
+
+**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it, in the package or on a screen in the game. These are [the engine's licence](https://github.com/JoshuaPeddle/GameEngine/blob/master/LICENSE) and the ones named in [the list of notices](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md). The tools do not add them for you yet.
 
 ## What it can and cannot do
 
@@ -220,8 +220,8 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 ## Remove it
 
-1. Run `claude mcp remove playhatch --scope user` or `codex mcp remove playhatch`.
-2. Delete `~/.playhatch` and the folder you cloned.
+1. Run `claude mcp remove gameengine --scope user` or `codex mcp remove gameengine`.
+2. Delete `~/.gameengine` and the folder you cloned.
 3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux.
 
 Your games stay in the games folder. They do not need the tools to build: each one carries its own copy of the engine.

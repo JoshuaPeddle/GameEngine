@@ -43,8 +43,28 @@ jobs:
       - name: Check files, links and claims
         run: dotnet run site/build.cs -- check
 
-  # Fails until the name is final, and whenever the pages tell people to install a version that
-  # nuget.org does not have. Make this a required check to keep such a change out of master.
+      # The registry tells clients how to start the packed tool. So pack it, install it from its
+      # folder alone, and start it with those arguments and no others.
+      - name: Start the packed tool as its registry record says
+        run: |
+          project=$(git grep -l "packaging/tool/Tool.props" -- '*.csproj' | head -1 || true)
+          if [ -z "$project" ]; then
+            echo "::notice::No project packs the tool yet, so its launch command is not tested. The pages do not show it."
+            exit 0
+          fi
+          dotnet run site/build.cs -- records 0.0.0-trial
+          dotnet pack "$project" -c Release -o "$RUNNER_TEMP/feed"
+          id=$(jq -r .packageId site/product.json)
+          dotnet tool install "$id" --version 0.0.0-trial --source "$RUNNER_TEMP/feed" --tool-path "$RUNNER_TEMP/tools"
+          dotnet run site/build.cs -- start "$RUNNER_TEMP/tools/$(jq -r .command site/product.json)"
+
+      - name: Compare server.json with the registry's schema
+        run: |
+          dotnet run site/build.cs -- records 0.0.0-trial
+          pipx run check-jsonschema --schemafile "$(jq -r '."$schema"' artifacts/packaging/tool/server.json)" artifacts/packaging/tool/server.json
+
+  # Fails until the name is confirmed, and whenever the pages tell people to install a version that
+  # nuget.org does not have from the project's own account. Make this a required check to keep such a change out of master.
   ready:
     name: Ready for the public
     runs-on: ubuntu-latest

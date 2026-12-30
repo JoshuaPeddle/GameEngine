@@ -1,6 +1,6 @@
-# Playhatch engine packages
+# GameEngine engine packages
 
-These packages are parts of [Playhatch](https://joshuapeddle.com/GameEngine/), a free, MIT licensed 2D game engine for .NET. A game made with its tool already has the ones it needs.
+These packages are parts of [GameEngine](https://joshuapeddle.com/GameEngine/), a free, MIT licensed 2D game engine for .NET. A game made with its tool already has the ones it needs.
 
 | Package | What it is |
 |---|---|
