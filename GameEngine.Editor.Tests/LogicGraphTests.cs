@@ -442,24 +442,133 @@ public class LogicGraphTests
         }
     }
 
+    // Somebody has dragged the graph to look at something. Neither their typing nor an agent's edit
+    // may pull it back to where the caret happens to be; moving the caret does.
+    [TestCase("typing"), TestCase("an agent")]
+    [AvaloniaTest]
+    public void OnlyTheCaretMovesTheViewBackToItself(string editedBy)
+    {
+        Open();
+        Edit("HopScene.cs");
+        Code.TextArea.Caret.Line = LineOf("private void Win()");
+        Wait(() => Graph.Canvas.State.SelectedNode != null);
+        var canvas = Graph.Canvas;
+        canvas.Look(new SkiaSharp.SKPoint(-3000, -2000), 1);
+        var before = Graph.Shown;
+
+        if (editedBy == "typing")
+        {
+            Code.TextArea.Focus();
+            _window.KeyTextInput(" ");
+        }
+        else
+            File.WriteAllText(PathOf("HopScene.cs"), Scene.Replace("    private int score;", "    // a note from somebody else\n    private int score;"));
+
+        Wait(() => _panel.IsSettled && Graph.Shown != before, 60);
+        Pump(600);
+        Assert.That((canvas.Pan, canvas.Zoom), Is.EqualTo((new SkiaSharp.SKPoint(-3000, -2000), 1f)));
+
+        Code.TextArea.Caret.Line = LineOf("public override void Update(");
+        Wait(() => canvas.Pan != new SkiaSharp.SKPoint(-3000, -2000));
+    }
+
+    [AvaloniaTest]
+    public void ASceneWithNothingInItSaysSo()
+    {
+        Open();
+        File.WriteAllText(PathOf("HopScene.cs"), Scene[..Scene.IndexOf("    private int score;", StringComparison.Ordinal)] + "    public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> reset) { }\n}\n");
+        Edit("HopScene.cs");
+
+        IEnumerable<string> Said() => _panel.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "");
+        Assert.That(Graph.Canvas.Graph!.Nodes.Any(n => n.Rows.Count > 0), Is.False);
+        Assert.That(Said(), Has.Some.Contains("does nothing of its own yet"));
+
+        Editor.Code.Show(PathOf("MenuScene.cs"));
+        Wait(() => Graph.Scene!.Name == "MenuScene");
+        Assert.That(Said(), Has.None.Contains("does nothing of its own yet"));
+    }
+
+    [AvaloniaTest]
+    public void TheBorderStaysWhereItWasPut()
+    {
+        Open();
+        Edit("HopScene.cs");
+        Drag(-120);
+        var put = Graph.Bounds.Width;
+        var toggle = _panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Equals(b.Content, "Graph"));
+
+        toggle.IsChecked = false;
+        Render();
+        toggle.IsChecked = true;
+        Render();
+        Assert.That(Graph.Bounds.Width, Is.EqualTo(put).Within(2), "after hiding the graph and showing it again");
+
+        var width = _window.Width;
+        _window.Width = 760;
+        Render();
+        _window.Width = width;
+        Render();
+        Assert.That(Graph.Bounds.Width, Is.EqualTo(put).Within(2), "after a small window");
+
+        toggle.IsChecked = false;
+        _window.Width = 760;
+        Render();
+        _window.Width = width;
+        Render();
+        Assert.That(Graph.IsEffectivelyVisible, Is.False, "a graph that was hidden by hand stays hidden");
+    }
+
+    // The list of files is part of the code's side, and must not eat up what is kept for the code.
+    [AvaloniaTest]
+    public void TheCodeCannotBeSqueezedAway()
+    {
+        Open();
+        Edit("HopScene.cs");
+        Drag(-900);
+        Assert.That(Code.Bounds.Width, Is.GreaterThan(320));
+        Drag(1200);
+        Assert.That(Graph.Bounds.Width, Is.GreaterThan(320));
+    }
+
     [AvaloniaTest]
     public void TheBorderBetweenCodeAndGraphCanBeDragged()
     {
         Open();
         Edit("HopScene.cs");
+        var before = Graph.Bounds.Width;
+        Drag(-60);
+        Assert.That(Graph.Bounds.Width, Is.EqualTo(before + 60).Within(8));
+    }
+
+    private void Drag(double by)
+    {
         var border = _panel.GetVisualDescendants().OfType<GridSplitter>().Single(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Border between code and graph");
         var from = Avalonia.VisualExtensions.TranslatePoint(border, new Avalonia.Point(2, 200), _window)!.Value;
-        var before = Graph.Bounds.Width;
-
         _window.MouseDown(from, Avalonia.Input.MouseButton.Left);
-        _window.MouseMove(from.WithX(from.X - 60));
-        _window.MouseMove(from.WithX(from.X - 120));
-        _window.MouseUp(from.WithX(from.X - 120), Avalonia.Input.MouseButton.Left);
+        _window.MouseMove(from.WithX(from.X + by / 2));
+        _window.MouseMove(from.WithX(from.X + by));
+        _window.MouseUp(from.WithX(from.X + by), Avalonia.Input.MouseButton.Left);
+        Render();
+    }
+
+    private void Render()
+    {
         Dispatcher.UIThread.RunJobs();
         _window.CaptureRenderedFrame();
-
-        Assert.That(Graph.Bounds.Width, Is.EqualTo(before + 120).Within(8));
+        Dispatcher.UIThread.RunJobs();
     }
+
+    private void Pump(int milliseconds)
+    {
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < milliseconds; Thread.Sleep(5))
+        {
+            _panel.Tick();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    }
+
+    private int LineOf(string code) => Code.Document.GetLineByOffset(Code.Text.IndexOf(code, StringComparison.Ordinal)).LineNumber;
 
     // Going to a line must not leave its text selected, or the next key would replace it.
     [AvaloniaTest]
@@ -740,10 +849,11 @@ public class LogicGraphTests
             TestContext.Out.WriteLine($"key presses wait {name}, in ms, middle / 99th of 100 / longest, by round: {string.Join(", ", rounds.Select(Told))}");
         TestContext.Out.WriteLine($"a key press itself, middle, by round: {string.Join(", ", keysWith.Select(k => $"{k:0.0}"))} with the graph, {string.Join(", ", keysWithout.Select(k => $"{k:0.0}"))} without");
         // A little on most of the time, a little on every key, and a freeze each time a new graph
-        // lands, which the first two would not notice.
+        // lands, which the first two would not notice. That last limit has a ceiling: on a busy
+        // machine three times a noisy round would let half a second pass.
         Assert.That(with.Min(Slow), Is.LessThan(Math.Max(50, without.Min(Slow) * 3)));
         Assert.That(keysWith.Min(), Is.LessThan(keysWithout.Min() + 15));
-        Assert.That(with.Min(took => took[^1]), Is.LessThan(Math.Max(150, without.Min(took => took[^1]) * 3)));
+        Assert.That(with.Min(took => took[^1]), Is.LessThan(Math.Clamp(without.Min(took => took[^1]) * 3, 150, 350)));
 
         void Shown(bool shown)
         {

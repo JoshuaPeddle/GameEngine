@@ -58,6 +58,9 @@ public sealed class LogicPanel : UserControl
     // Said before the button is pressed, since afterwards is too late.
     private readonly TextBlock playNote = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 0, 12, 6), TextWrapping = TextWrapping.Wrap, Text = PlayNote };
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
+    private readonly TextBlock nothingHere = new() { Foreground = Ink, FontSize = 13, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock howToGetIt = new() { Foreground = Quiet, FontSize = 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel nothing = new() { Spacing = 8, MaxWidth = 320, IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private LogicProject? project;
     // The version of the code the graph on screen was read from.
     private LogicProject? shown;
@@ -69,7 +72,7 @@ public sealed class LogicPanel : UserControl
     private readonly DockPanel middle = new();
     private readonly DockPanel right = new() { Background = Brush.Parse("#1D2027") };
     private readonly DockPanel bar = new() { Margin = new Thickness(12, 8), LastChildFill = true };
-    private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
+    private readonly WrapPanel tools = new() { ItemSpacing = 10, LineSpacing = 6 };
     // The version before the last edit, for as long as its changes are marked.
     private SceneLogic? previous;
     private readonly DispatcherTimer fading = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -117,7 +120,15 @@ public sealed class LogicPanel : UserControl
             Explain();
             list.Show(list.IsVisible ? Canvas.Graph : null);
         };
-        Canvas.Shown += view => { if (list.IsVisible) list.Show(view); };
+        nothing.Children.AddRange([nothingHere, howToGetIt]);
+        Canvas.Shown += view =>
+        {
+            if (list.IsVisible) list.Show(view);
+            nothing.IsVisible = view.Nodes.All(n => n.Rows.Count == 0);
+            (nothingHere.Text, howToGetIt.Text) = scene?.Logic.StepCount > 0
+                ? ("Every step here is hidden right now", "Turn on Visual changes or Code details to see them.")
+                : ("This scene does nothing of its own yet", "Its steps appear here as soon as its code does something.");
+        };
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
@@ -140,7 +151,7 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
         DockPanel.SetDock(about, Dock.Top);
-        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list } }]);
+        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list, nothing } }]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
