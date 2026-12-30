@@ -11,7 +11,7 @@ namespace GameEngine.Analyzers;
 /// project, or the fact that it may take one that is not seen. What a rule cannot trace back to
 /// something written in the project, it must not judge.
 /// </summary>
-internal sealed class Origins(Compilation compilation)
+internal sealed class Origins(Compilation compilation, INamedTypeSymbol? assets)
 {
     private readonly ConcurrentDictionary<ISymbol, ConcurrentBag<IOperation?>> values = new(SymbolEqualityComparer.Default);
     private readonly bool hasFriends = compilation.Assembly.GetAttributes()
@@ -83,7 +83,23 @@ internal sealed class Origins(Compilation compilation)
 
     private void Give(ISymbol? symbol, IOperation? value)
     {
-        if (symbol != null) values.GetOrAdd(symbol.OriginalDefinition, _ => []).Add(value);
+        if (symbol != null && IsWorthKeeping(symbol)) values.GetOrAdd(symbol.OriginalDefinition, _ => []).Add(value);
+    }
+
+    // Only tags and assets are ever traced, and only through what this project declares.
+    private bool IsWorthKeeping(ISymbol symbol)
+    {
+        var type = symbol switch
+        {
+            ILocalSymbol local => local.Type,
+            IFieldSymbol field => field.Type,
+            IParameterSymbol parameter => parameter.Type,
+            IPropertySymbol property => property.Type,
+            IMethodSymbol method => method.ReturnType,
+            _ => null
+        };
+        return (type?.SpecialType == SpecialType.System_String || EngineTypes.Is(type, assets))
+            && SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly);
     }
 
     private static bool IsInNestedFunction(IOperation operation)

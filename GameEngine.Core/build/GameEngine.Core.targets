@@ -1,11 +1,26 @@
 <Project>
-  <!-- These rules can still be wrong about unusual code, so they never fail a build. -->
-  <PropertyGroup>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);GAME002;GAME004;GAME006;GAME007</WarningsNotAsErrors>
-  </PropertyGroup>
   <!-- Shows the analyzer the names a game's data files declare. See docs/20-analyzer.md. -->
   <ItemGroup Condition="'$(GameEngineNameChecks)' != 'false'">
     <AdditionalFiles Include="$(MSBuildProjectDirectory)/assets.json" Condition="Exists('$(MSBuildProjectDirectory)/assets.json')" Visible="false" />
     <AdditionalFiles Include="$(MSBuildProjectDirectory)/levels/**/*.json" Visible="false" />
   </ItemGroup>
+  <!-- Raises the soft rules from suggestions to warnings, and keeps TreatWarningsAsErrors from
+       failing the build on them, unless the project asks for an error itself. -->
+  <Target Name="ShowSoftRules" BeforeTargets="CoreCompile" Condition="'$(GameEngineSoftRules)' != 'false'">
+    <PropertyGroup>
+      <GameEngineSeverities Condition="Exists('%(EditorConfigFiles.FullPath)')">$(GameEngineSeverities)$([System.IO.File]::ReadAllText('%(EditorConfigFiles.FullPath)'))</GameEngineSeverities>
+    </PropertyGroup>
+    <ItemGroup>
+      <GameEngineSoftRule Include="GAME002;GAME004;GAME006;GAME007" />
+      <GameEngineSoftRule Remove="$(WarningsAsErrors.Replace(',', ';'))" />
+      <GameEngineSoftRule Update="@(GameEngineSoftRule)">
+        <Raised>$([System.Text.RegularExpressions.Regex]::IsMatch($(GameEngineSeverities), '(?im)^\s*dotnet_diagnostic\.%(Identity)\.severity\s*=\s*error'))</Raised>
+      </GameEngineSoftRule>
+      <GameEngineSoftRule Remove="@(GameEngineSoftRule)" Condition="'%(Raised)' == 'True'" />
+      <EditorConfigFiles Include="@(GameEngineSoftRule->'$(MSBuildThisFileDirectory)%(Identity).globalconfig')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <WarningsNotAsErrors>$(WarningsNotAsErrors);@(GameEngineSoftRule)</WarningsNotAsErrors>
+    </PropertyGroup>
+  </Target>
 </Project>
