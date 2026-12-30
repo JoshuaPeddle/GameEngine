@@ -12,6 +12,8 @@ internal sealed class MethodCosts
 
     private readonly EngineTypes types;
     private readonly INamedTypeSymbol owner;
+    private readonly HashSet<ISymbol> worldLists = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ISymbol> reassigned = new(SymbolEqualityComparer.Default);
 
     private MethodCosts(EngineTypes types, INamedTypeSymbol owner) => (this.types, this.owner) = (types, owner);
 
@@ -27,6 +29,7 @@ internal sealed class MethodCosts
     public static MethodCosts Of(IOperation body, EngineTypes types, INamedTypeSymbol owner)
     {
         var costs = new MethodCosts(types, owner);
+        costs.ReadLocals(body);
         costs.Visit(body, certain: true);
         costs.MayLeaveScene = body.Descendants().OfType<IArgumentOperation>().Any(argument => costs.IsScene(argument.Parameter?.Type));
         return costs;
@@ -70,7 +73,7 @@ internal sealed class MethodCosts
                 Visit(access.WhenNotNull, certain: false);
                 return;
             case IForEachLoopOperation loop:
-                if (types.IsWorldList(loop.Collection)) Walk(loop.Collection, QueryFor(loop), certain);
+                if (IsWorldList(loop.Collection)) Walk(loop.Collection, QueryFor(loop), certain);
                 else Visit(loop.Collection, certain);
                 Visit(loop.Body, certain: false);
                 return;
@@ -103,11 +106,25 @@ internal sealed class MethodCosts
         if (IsLoad(method, name) && LoadsTheSameEachTime(call.Arguments)) Load(name, call, certain);
 
         if (method.IsExtensionMethod && method.ContainingType.Name == "Enumerable" && call.Arguments.Length > 0
-            && types.IsWorldList(call.Arguments[0].Value))
+            && IsWorldList(call.Arguments[0].Value))
             Walk(call.Arguments[0].Value, QueryFor(call), certain);
 
         bool isOwn = EngineTypes.Is(method.ContainingType, owner) && !method.IsVirtual && !method.IsAbstract;
         if (isOwn && certain) Calls.Add(method.OriginalDefinition);
+    }
+
+    // GetEntities(), or a variable that never holds anything else.
+    private bool IsWorldList(IOperation list) => types.IsWorldList(list)
+        || (EngineTypes.Unwrap(list) is ILocalReferenceOperation local && !reassigned.Contains(local.Local) && worldLists.Contains(local.Local));
+
+    private void ReadLocals(IOperation body)
+    {
+        foreach (var operation in body.Descendants())
+        {
+            if (operation is IVariableDeclaratorOperation { Initializer.Value: { } value } declarator && types.IsWorldList(value)) worldLists.Add(declarator.Symbol);
+            else if (operation is IAssignmentOperation { Target: ILocalReferenceOperation target }) reassigned.Add(target.Local);
+            else if (operation is IArgumentOperation { Parameter.RefKind: not RefKind.None, Value: ILocalReferenceOperation passed }) reassigned.Add(passed.Local);
+        }
     }
 
     private bool IsScene(ITypeSymbol? type) => type is INamedTypeSymbol named
@@ -140,7 +157,7 @@ internal sealed class MethodCosts
 
     private static bool MayLeave(IOperation statement) => statement.DescendantsAndSelf().Any(operation =>
         !IsInsideNestedFunction(operation, statement)
-        && (operation is IReturnOperation || (operation is IBranchOperation branch && !statement.DescendantsAndSelf().Contains(TargetOf(branch)))));
+        && (operation is IReturnOperation or IThrowOperation || (operation is IBranchOperation branch && !statement.DescendantsAndSelf().Contains(TargetOf(branch)))));
 
     private static IOperation? TargetOf(IBranchOperation branch)
     {
@@ -206,6 +223,9 @@ internal sealed class MethodCosts
                     ? (owned, comparison.RightOperand)
                     : types.IsTagOf(comparison.RightOperand, out owned) ? (owned, comparison.LeftOperand) : (null, null);
                 return tag != null && Refers(tag, entity) && value != null ? $"GetEntitiesWithTag({value.Syntax})" : null;
+            case IIsPatternOperation match when types.IsTagOf(match.Value, out var tagged) && tagged != null && Refers(tagged, entity):
+                var pattern = match.Pattern is INegatedPatternOperation negated && !wanted ? negated.Pattern : wanted ? match.Pattern : null;
+                return pattern is IConstantPatternOperation constant ? $"GetEntitiesWithTag({constant.Value.Syntax})" : null;
             case IInvocationOperation { TargetMethod: { Name: "HasComponent" or "TryGetComponent", TypeArguments.Length: 1 } method } call
                 when wanted && EngineTypes.Is(method.ContainingType, types.Entity) && call.Instance != null && Refers(call.Instance, entity)
                     && method.ReturnType.SpecialType == SpecialType.System_Boolean:

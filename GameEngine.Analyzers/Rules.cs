@@ -9,6 +9,10 @@ internal static class Rules
     private const string Category = "GameEngine";
     private const string HelpFile = "https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md";
 
+    // These can still be wrong about unusual code. As suggestions nothing turns them into errors
+    // unasked, and SoftRules shows them as warnings where that is safe.
+    public static readonly string[] Soft = ["GAME002", "GAME004", "GAME006", "GAME007"];
+
     public static readonly DiagnosticDescriptor UnknownAsset = Rule("GAME001", "The manifest has no such asset",
         "No {0} is named '{1}' in {2}, so this throws when it runs.{3}", atEndOfCompilation: true);
 
@@ -35,7 +39,7 @@ internal static class Rules
         "{0} walks every entity in every frame to pick some out. {1} returns just those, from a cache.");
 
     private static DiagnosticDescriptor Rule(string id, string title, string message, bool atEndOfCompilation = false) =>
-        new(id, title, message, Category, DiagnosticSeverity.Warning, isEnabledByDefault: true,
+        new(id, title, message, Category, Soft.Contains(id) ? DiagnosticSeverity.Info : DiagnosticSeverity.Warning, isEnabledByDefault: true,
             helpLinkUri: $"{HelpFile}#{id.ToLowerInvariant()}",
             customTags: atEndOfCompilation ? [WellKnownDiagnosticTags.CompilationEnd] : []);
 }

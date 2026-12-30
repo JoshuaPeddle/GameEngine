@@ -1,11 +1,27 @@
 <Project>
-  <!-- These rules can still be wrong about unusual code, so they never fail a build. -->
-  <PropertyGroup>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);GAME002;GAME004;GAME006;GAME007</WarningsNotAsErrors>
-  </PropertyGroup>
   <!-- Shows the analyzer the names a game's data files declare. See docs/20-analyzer.md. -->
   <ItemGroup Condition="'$(GameEngineNameChecks)' != 'false'">
     <AdditionalFiles Include="$(MSBuildProjectDirectory)/assets.json" Condition="Exists('$(MSBuildProjectDirectory)/assets.json')" Visible="false" />
     <AdditionalFiles Include="$(MSBuildProjectDirectory)/levels/**/*.json" Visible="false" />
   </ItemGroup>
+  <!-- Raises the soft rules from suggestions to warnings, except where that would fail the build. -->
+  <PropertyGroup>
+    <GameEngineRules Condition="'$(GameEngineRules)' == ''">$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GameEngine.Analyzers.dll</GameEngineRules>
+  </PropertyGroup>
+  <UsingTask TaskName="GameEngine.Analyzers.SoftRules" AssemblyFile="$(GameEngineRules)" />
+  <Target Name="ShowSoftRules" BeforeTargets="CoreCompile" Condition="Exists('$(GameEngineRules)')">
+    <MSBuild Projects="$(MSBuildThisFileDirectory)StrictBuild.proj" Properties="GameEngineRules=$(GameEngineRules)"
+             RemoveProperties="TreatWarningsAsErrors;WarningsAsErrors;MSBuildTreatWarningsAsErrors;MSBuildWarningsAsErrors">
+      <Output TaskParameter="TargetOutputs" PropertyName="GameEngineStrictBuild" />
+    </MSBuild>
+    <SoftRules Strict="$(GameEngineStrictBuild)" ConfigFiles="@(EditorConfigFiles)" WarningsAsErrors="$(WarningsAsErrors)">
+      <Output TaskParameter="Shown" ItemName="GameEngineSoftRule" />
+    </SoftRules>
+    <ItemGroup>
+      <EditorConfigFiles Include="@(GameEngineSoftRule->'$(MSBuildThisFileDirectory)%(Identity).globalconfig')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <WarningsNotAsErrors>$(WarningsNotAsErrors);@(GameEngineSoftRule)</WarningsNotAsErrors>
+    </PropertyGroup>
+  </Target>
 </Project>

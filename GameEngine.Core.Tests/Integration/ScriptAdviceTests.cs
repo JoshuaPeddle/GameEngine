@@ -234,12 +234,13 @@ public class ScriptAdviceTests
         double spent = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds / frames;
         var report = engine.StopScriptStats()!;
 
-        TestContext.Out.WriteLine($"{spent / calls * 1e9:F0} ns a call, of which {report.AverageSeconds / calls * 1e9:F0} ns is reported");
+        TestContext.Out.WriteLine($"{spent / calls * 1e9:F0} ns a call, of which {report.AverageSeconds / calls * 1e9:F0} ns is reported. {report.Culprits[0].Message}");
         Assert.Multiple(() =>
         {
             Assert.That(report.Scopes.Single(scope => scope.Name.EndsWith("> Hot", StringComparison.Ordinal)).Calls, Is.EqualTo(calls));
             Assert.That(report.AverageSeconds, Is.LessThan(spent * 0.75));
-            Assert.That(string.Join(' ', report.Culprits.Select(culprit => culprit.Message)), Does.Contain("ran 20,000 times a frame"));
+            Assert.That(report.Culprits[0].Message, Does.Contain("is the cost of measuring Play.Update > Hot, which ran 20,000 times a frame"));
+            Assert.That(report.Culprits[0].Fix, Does.StartWith("Take Measure() out of Hot"));
         });
     }
 
@@ -323,5 +324,44 @@ public class ScriptAdviceTests
         string json = Report(Spawn, frames: 1).ToJson();
         string newer = json.Replace("\"version\":1,", "\"version\":99,", StringComparison.Ordinal);
         Assert.That(() => ScriptReport.FromJson(newer), Throws.InstanceOf<InvalidDataException>().With.Message.Contains("99"));
+    }
+
+    [Test]
+    public void ALoopIsNeverSaidToTakeLongerThanItsScope()
+    {
+        var report = Report(play =>
+        {
+            foreach (var entity in play.World.GetEntities())
+            {
+                using (play.Time("Inside")) play.Think(20);
+                if (entity.Id % 50 == 0) play.World.GetEntitiesWithTag($"nobody{entity.Id}");
+            }
+
+            play.Think(8_000);
+        });
+        var outer = report.Culprits.Where(culprit => culprit.Scope == "Play.Update").ToList();
+        foreach (var culprit in outer)
+        {
+            var times = System.Text.RegularExpressions.Regex.Matches(culprit.Message, @"([\d.]+) ms")
+                .Select(match => double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            Assert.That(times.Skip(1), Is.All.LessThanOrEqualTo(times[0]), culprit.Message);
+        }
+
+        Assert.That(outer, Is.Not.Empty, report.ToText());
+    }
+
+    [Test]
+    public void TagsFlippedBackAndForthKeepTheirFix()
+    {
+        var report = Report(play =>
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                string tag = i % 2 == 0 ? "enemy" : "target";
+                var found = play.World.GetEntitiesWithTag(tag);
+                if (found.Count > 0) found[0].Tag = i % 2 == 0 ? "target" : "enemy";
+            }
+        });
+        Assert.That(report.Culprits.Single(culprit => culprit.Operation == ScriptOperation.TagSearch).Fix, Does.Contain("changing their tags"));
     }
 }

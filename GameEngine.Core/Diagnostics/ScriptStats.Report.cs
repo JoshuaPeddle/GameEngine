@@ -9,6 +9,7 @@ public sealed partial class ScriptStats
     private const int MaxCulprits = 5;
     private const double SmallestShare = 0.1;
     private const long ManyCalls = 1_000;
+    private const double ShareWorthAdmitting = 0.25;
     private const long ManyLookups = 10_000;
 
     // Above this a loop does real work for each entity, and the work is what costs, not the walk.
@@ -209,12 +210,15 @@ public sealed partial class ScriptStats
                 if (widest < 0 || recorded.Operation(i)[(int)Cost.Visited] > recorded.Operation(widest)[(int)Cost.Visited]) widest = i;
             }
 
+            if (DescribeMeasuring(index, message, seconds) is var (admitted, advised)) return (admitted, advised, null, false);
+
             Operation? loop = null;
             if (widest >= 0 && Explains(recorded.Operation(widest)[(int)Cost.LoopTicks] * SecondsPerTick))
             {
                 var used = recorded.Operation(widest);
                 loop = operations[widest];
-                message += $" Of that, {Milliseconds(Seconds(used[(int)Cost.LoopTicks], frameCount))} was in a loop over GetEntities() in "
+                double inLoop = Math.Min(used[(int)Cost.LoopTicks] * SecondsPerTick, seconds);
+                message += $" Of that, {Milliseconds(Round(inLoop / frameCount))} was in a loop over GetEntities() in "
                     + $"{WhereIs(loop)}, counting what the loop does for each entity. It walked every entity "
                     + $"{Count(PerFrame(used[(int)Cost.Count]), "time")} a frame, visiting "
                     + $"{Count(PerFrame(used[(int)Cost.Visited]), "entity", "entities")}.";
@@ -235,15 +239,31 @@ public sealed partial class ScriptStats
                 return ($"{message} It created {Count(PerFrame(values[(int)Metric.Created]), "entity", "entities")} a frame. If they are "
                     + "short-lived sprites, ParticleSystem and SpriteBatch draw them without entities.", null, loop, false);
 
-            long calls = PerFrame(values[(int)Metric.Calls]);
             string advice = loop != null ? "Put 'using var _ = Measure();' at the top of the methods the loop calls to see which one it is."
-                : scopes[index].Kind != ScriptScopeKind.Measured || calls < ManyCalls
-                    ? "Nothing it asked of the engine accounts for that. Put 'using var _ = Measure();' at the top of the methods it calls to see which one it is."
-                    : $"It ran {Number(calls)} times a frame, so a little of this is the cost of measuring it. Measure the method that calls it instead.";
+                : "Nothing it asked of the engine accounts for that. Put 'using var _ = Measure();' at the top of the methods it calls to see which one it is.";
             return ($"{message} {advice}", null, loop, false);
 
             bool Explains(double leastSeconds) => leastSeconds >= seconds * ShareThatExplains;
         }
+
+        // Reading the clock is the part of measuring that cannot be left out. It falls half on the
+        // scope that is measured and half on the one around it, at least one reading each.
+        (string, string)? DescribeMeasuring(int index, string message, double seconds)
+        {
+            if (clockReadings == 0) return null;
+            int busiest = scopes[index].Kind == ScriptScopeKind.Measured ? index : -1;
+            for (int i = 0; i < scopes.Count; i++)
+                if (scopes[i].Parent == index && scopes[i].Kind == ScriptScopeKind.Measured && (busiest < 0 || CallsOf(i) > CallsOf(busiest))) busiest = i;
+            if (busiest < 0 || PerFrame(CallsOf(busiest)) < ManyCalls) return null;
+
+            double least = CallsOf(busiest) * ((double)clockTicks / clockReadings) * SecondsPerTick;
+            if (least < seconds * ShareWorthAdmitting) return null;
+            string amount = least * 2 > seconds ? "Most of that" : $"At least {Milliseconds(Round(least / frameCount))} of that";
+            return ($"{message} {amount} is the cost of measuring {PathOf(busiest)}, which ran {Number(PerFrame(CallsOf(busiest)))} times a frame.",
+                $"Take Measure() out of {scopes[busiest].Name} and put it in the method that calls it.");
+        }
+
+        long CallsOf(int index) => recorded.Scope(index)[(int)Metric.Calls];
 
         (string, string?) DescribeCollisions(string path, string cost, ReadOnlySpan<long> values)
         {

@@ -84,15 +84,17 @@ BadScene asked for too much in one frame.
   walks and each visit took under 60 ns, so the number of visits is what cost the time.
 - **Walks are counted for `GetEntities()` only.** Loops over the lists other queries return are the
   game's own; a loop inside a loop over one shows up as component lookups.
-- **`fix` appears in six cases, and is absent in every other:** the same tag searched for again in
+- **`fix` appears in seven cases, and is absent in every other:** the same tag searched for again in
   one frame, or the same component query rebuilt in one, because the answer was thrown away
   between; the same image decoded or the same file read again; so many component lookups that even
-  the least they can cost is a fifth of the time; and one collision box at least twice the size of
+  the least they can cost is a fifth of the time; a time that is largely the cost of measuring; and
+  one collision box at least twice the size of
   any other that spreads the grid.
 - **Measuring has a cost, and nearly all of it is left out.** Each `Measure()` costs about 0.1 us
   while stats are on. The time it takes is taken off what is reported, except for reading the clock.
-  In a method that runs thousands of times a frame that remainder shows, so the report gives the
-  number of `calls` and says to measure the caller instead.
+  In a method that runs thousands of times a frame that remainder shows. The report gives the number
+  of `calls`, says when a quarter or more of a time is the cost of measuring it, and then says where
+  to take `Measure()` out.
 - Compilation by .NET is left out of a frame's time, and garbage collection is reported as its own
   culprit with the scope that allocated the most.
 - Loading a scene is not a frame. Neither are the render snapshot and drawing, which

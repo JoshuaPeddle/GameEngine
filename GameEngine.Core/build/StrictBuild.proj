@@ -1,0 +1,8 @@
+<Project DefaultTargets="Ask">
+  <UsingTask TaskName="GameEngine.Analyzers.SoftRules" AssemblyFile="$(GameEngineRules)" />
+  <Target Name="Ask" Returns="$(Strict)">
+    <SoftRules>
+      <Output TaskParameter="Strict" PropertyName="Strict" />
+    </SoftRules>
+  </Target>
+</Project>

@@ -39,11 +39,13 @@ internal enum Cost
 
 internal readonly record struct OperationStart(int Depth, long Bytes, long Ticks);
 
+internal readonly record struct LoopStart(long Serial, long Ticks);
+
 public sealed partial class ScriptStats
 {
     private static readonly double SecondsPerTick = 1.0 / Stopwatch.Frequency;
 
-    private readonly record struct OpenScope(int Scope, long Serial, long Bytes, long PauseTicks, long CompileTicks, long Ticks);
+    private record struct OpenScope(int Scope, long Serial, long Bytes, long PauseTicks, long CompileTicks, long Ticks, long Excluded = 0);
 
     // The boxes of the frame that tested the most pairs, which is the one worth explaining.
     private readonly record struct Crowd(long Pairs, int Colliders, double Largest, double NextLargest, double Average, string LargestTag);
@@ -73,21 +75,19 @@ public sealed partial class ScriptStats
         public int? Line => line == 0 ? null : line;
 
         /// <summary>The tag, component, asset or file last asked for.</summary>
-        public string? Detail { get; private set; }
+        public string? Detail { get; set; }
 
         private const int MostRemembered = 512;
-        private readonly HashSet<string> loaded = [];
+        private readonly HashSet<string> asked = [];
         private int lastFrame;
 
         // A query is cached, so asking twice in one frame means the answer was thrown away between.
         // A file or an image is not, so asking again at any time repeats the work.
         public bool HasSeen(string detail, int frame)
         {
-            bool again = kind is ScriptOperation.AssetDecode or ScriptOperation.FileRead
-                ? loaded.Contains(detail) || (loaded.Count < MostRemembered && !loaded.Add(detail))
-                : detail == Detail && frame == lastFrame;
+            if (kind is not (ScriptOperation.AssetDecode or ScriptOperation.FileRead) && frame != lastFrame) asked.Clear();
             (Detail, lastFrame) = (detail, frame);
-            return again;
+            return asked.Contains(detail) || (asked.Count < MostRemembered && !asked.Add(detail));
         }
 
         public bool Matches(int otherScope, ScriptOperation otherKind, string otherCaller, int otherLine) =>

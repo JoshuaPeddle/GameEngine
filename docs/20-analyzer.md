@@ -27,9 +27,17 @@ It needs the .NET 10 SDK or later. Nothing is added to the built game.
 | GAME001, GAME003, GAME005 | Fail the build |
 | GAME002, GAME004, GAME006, GAME007 | Stay warnings |
 
-The second group has only met this repository's games and one other. They stay warnings, wherever
-the engine is used, until they have proved themselves on more. `GameEngine.Core.targets` lists them
-in `WarningsNotAsErrors`.
+The second group has only met this repository's games and one other. They never fail a build
+unasked, wherever the engine is used, until they have proved themselves on more. To the compiler
+they are suggestions, which `dotnet build` does not print, and a step in `GameEngine.Core.targets`
+raises each to a warning when that cannot fail the build:
+
+- **`-p:WarningsNotAsErrors=...`** on the command line does not change that.
+- **`-warnaserror`** on the command line turns every warning into an error, so under it they stay
+  suggestions and are not printed. Build once without it to see them.
+- **A severity in `.editorconfig` wins:** `dotnet_diagnostic.GAME002.severity = error` makes that rule
+  fail the build, and `none` turns it off. With `TreatWarningsAsErrors`, `warning` fails it too. The
+  same goes for a rule named in `WarningsAsErrors`.
 
 Turn any rule off with `<NoWarn>$(NoWarn);GAME004</NoWarn>`, with
 `dotnet_diagnostic.GAME004.severity = none` in `.editorconfig`, or for one place with
@@ -90,16 +98,18 @@ Not a fault, but a sign of one: it is the form that turns into GAME003 when the 
 Reported only when the callback leaves its component alone and nothing in the project removes such a
 component, since that would end the binding. The two differ in one more way: `OnPressed` throws when
 no key is mapped to the action yet. The fix is therefore offered only after a `MapKeys` for the same
-action that certainly runs first.
+action that certainly runs first, with no `RemoveAction` in between.
 
 ### GAME005
 
 `Active = false` and `Destroy()` remove an entity for good at the end of the frame. Setting `Active`
 back to true after that does nothing. Create a new entity, or hide this one with `ShouldDraw`.
 
-Within the same frame it does take the removal back, so it is not reported where the same method, or
-one it has called, may have removed an entity first. A removal and its undoing in two methods that do
-not call each other is still reported; suppress it there.
+Within the same frame it does take the removal back, and on an entity just created it is harmless. It
+is not reported where the same class may have done either first: in the method, in one it calls, or
+in one that calls it. Nor is it reported for an entity handed to a method that other classes can
+call. One doubt is left: an entity that a system of the game removes earlier in the frame. Suppress
+the rule at a line that relies on that.
 
 ### GAME006
 

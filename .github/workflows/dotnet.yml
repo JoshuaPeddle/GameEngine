@@ -230,3 +230,8 @@ jobs:
         cd "$RUNNER_TEMP/scratch/SmokeGame"
         dotnet build src/SmokeGame.Desktop -c Release
         dotnet test tests/SmokeGame.Tests -c Release
+
+    - name: Verify which analyzer rules can fail a build
+      run: |
+        version=$(basename "$RUNNER_TEMP"/feed/GameEngine.Core.*.nupkg .nupkg | sed 's/^GameEngine.Core.//')
+        bash .github/scripts/analyzer-severity-test.sh "$RUNNER_TEMP/feed" "$version"
