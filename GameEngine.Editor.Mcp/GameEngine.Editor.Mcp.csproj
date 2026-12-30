@@ -23,6 +23,13 @@
     <IncludeSymbols>false</IncludeSymbols>
     <Description>A 2D game engine that AI agents drive: make, play, test and package games over MCP or from a shell.</Description>
   </PropertyGroup>
+  <!-- A version given on the command line holds for every project, and one from Tool.props only for this
+       one. The engine is packed by a second build that writes to the same folders, so it has to be told
+       the first kind and not the second, or it leaves an engine there with another version than the one
+       this program was compiled against. -->
+  <PropertyGroup>
+    <_EngineVersion Condition="'$(Version)' != ''">-p:Version=$(Version)</_EngineVersion>
+  </PropertyGroup>
   <Import Project="../artifacts/packaging/tool/Tool.props" Condition="Exists('../artifacts/packaging/tool/Tool.props')" />
   <ItemGroup>
     <AssemblyMetadata Include="Command" Value="$(ToolCommandName)" />
@@ -54,9 +61,6 @@
   <PropertyGroup>
     <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(Version)</EnginePackageVersion>
     <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(VersionPrefix)-local.$([System.DateTime]::UtcNow.ToString(yyyyMMddHHmmss))</EnginePackageVersion>
-    <!-- Both builds write to the same folders, so without this the second would leave an engine there
-         with another version than the one this program was compiled against. -->
-    <_EngineVersion Condition="'$(Version)' != ''">-p:Version=$(Version)</_EngineVersion>
     <EnginePackagesFolder>$(MSBuildThisFileDirectory)obj/engine-packages/$(EnginePackageVersion)/</EnginePackagesFolder>
   </PropertyGroup>
   <ItemGroup>
