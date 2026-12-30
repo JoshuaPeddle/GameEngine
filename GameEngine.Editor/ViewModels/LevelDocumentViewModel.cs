@@ -176,47 +176,27 @@ namespace GameEngine.Editor.ViewModels
         public ReactiveCommand<Unit, Unit> AddComponentCommand { get; }
         public ReactiveCommand<Unit, Unit> RemoveComponentCommand { get; }
 
-        // Populate/refresh the list of level files from the project
-        // Preserve current selection before clearing the collection (ComboBox will push null on clear)
+        /// <summary>
+        /// Brings the list of level files up to date. Files that stay are not touched, because a list
+        /// that is emptied and filled again takes the choice of whoever shows it away.
+        /// </summary>
         public void RefreshLevelFileOptions()
         {
-            var previousSelection = _selectedLevelFile;
+            var folder = _projectPath() is { } project ? Path.Combine(Path.GetDirectoryName(project) ?? string.Empty, "levels") : null;
+            var found = folder != null && Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "*.json").OrderBy(Path.GetFileName).ToList()
+                : [];
 
-            _levelFileOptions.Clear();
-
-            var projectPath = _projectPath();
-            if (projectPath == null)
+            foreach (var gone in _levelFileOptions.Except(found).ToList())
+                _levelFileOptions.Remove(gone);
+            for (var index = 0; index < found.Count; index++)
             {
-                SelectedLevelFile = null;
-                return;
+                if (index >= _levelFileOptions.Count || _levelFileOptions[index] != found[index])
+                    _levelFileOptions.Insert(index, found[index]);
             }
 
-            var projectDir = Path.GetDirectoryName(projectPath);
-            if (projectDir == null)
-            {
-                SelectedLevelFile = null;
-                return;
-            }
-
-            var levelsDir = Path.Combine(projectDir, "levels");
-            if (!Directory.Exists(levelsDir))
-            {
-                SelectedLevelFile = null;
-                return;
-            }
-
-            foreach (var file in Directory.GetFiles(levelsDir, "*.json").OrderBy(Path.GetFileName))
-                _levelFileOptions.Add(file);
-
-            // Restore previous selection if it still exists; otherwise, only default if nothing is selected
-            if (!string.IsNullOrWhiteSpace(previousSelection) && _levelFileOptions.Contains(previousSelection))
-            {
-                SelectedLevelFile = previousSelection;
-            }
-            else if (SelectedLevelFile == null && _levelFileOptions.Count > 0)
-            {
-                SelectedLevelFile = _levelFileOptions[0];
-            }
+            if (SelectedLevelFile == null || !found.Contains(SelectedLevelFile))
+                SelectedLevelFile = found.FirstOrDefault();
         }
 
         private async Task LoadLevelFileAsync()
@@ -251,6 +231,31 @@ namespace GameEngine.Editor.ViewModels
                 _status.Message = $"Failed to load level: {ex.Message}";
             }
             await Task.CompletedTask;
+        }
+
+        /// <summary>Writes an empty level under the next free name. Returns its path, or null when that did not work.</summary>
+        public string? Create(string folder)
+        {
+            var number = 1;
+            while (File.Exists(Path.Combine(folder, $"level{number}.json")))
+                number++;
+
+            var path = Path.Combine(folder, $"level{number}.json");
+            try
+            {
+                using var held = LockFiles?.Invoke();
+                Directory.CreateDirectory(folder);
+                new LevelFile { Metadata = new LevelMetadata { Name = $"Level {number}" } }.SaveToFile(path);
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationException)
+            {
+                _status.Message = $"The level was not made: {problem.Message}";
+                return null;
+            }
+
+            RefreshLevelFileOptions();
+            Saved?.Invoke(path);
+            return path;
         }
 
         /// <summary>Forgets the level that is open, with whatever was not saved in it.</summary>
@@ -637,9 +642,11 @@ namespace GameEngine.Editor.ViewModels
         private void AddComponent()
         {
             if (SelectedLevelEntity == null) return;
-            // Default to a CTransform with sensible defaults
+            // What most things need next: a place, a picture, something to bump into.
+            var type = new[] { "CTransform", "CAnimation", "CBoundingBox", "CMovement", "CInput" }
+                .FirstOrDefault(wanted => SelectedLevelEntity.Components.All(component => component.Type != wanted)) ?? "CTransform";
             var comp = new LevelComponentViewModel();
-            comp.ApplyTypeWithDefaults("CTransform");
+            comp.ApplyTypeWithDefaults(type);
             History.Do(new AddComponentEdit(SelectedLevelEntity, comp, SelectedLevelEntity.Components.Count));
             SelectedLevelComponent = comp;
         }

@@ -170,8 +170,9 @@ namespace GameEngine.Editor.ViewModels
             };
         }
 
-        /// <summary>The folder that holds this game and others, as far as can be told.</summary>
+        /// <summary>The folder that holds this game and others, as far as can be told. The samples are the editor's own.</summary>
         public string? GamesFolder => ProjectEditor.ProjectFolderPath is { Length: > 0 } project && File.Exists(project)
+            && !project.StartsWith(SampleGames.FolderFor(EditorSettings.Current.Folder), StringComparison.Ordinal)
             ? Path.GetDirectoryName(Operations.Projects.GameProject.RootOf(project))
             : null;
 

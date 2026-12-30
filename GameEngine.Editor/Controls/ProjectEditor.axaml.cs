@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using GameEngine.Editor.Services;
 using GameEngine.Editor.Theme;
 using GameEngine.Editor.ViewModels;
@@ -110,7 +112,14 @@ public partial class ProjectEditor : UserControl
     private async void OpenSample(object? sender, RoutedEventArgs e)
     {
         if (DataContext is ProjectEditorViewModel project && (sender as Control)?.DataContext is SampleGame sample)
+        {
+            // Said on the card itself: that is where one looks after pressing it.
+            var label = (sender as Control)!.GetVisualDescendants().OfType<TextBlock>().Last();
+            var text = label.Text;
+            label.Text = "Preparing...";
             await project.OpenSampleAsync(sample);
+            label.Text = text;
+        }
     }
 
     private void OpenRecent(object? sender, RoutedEventArgs e)

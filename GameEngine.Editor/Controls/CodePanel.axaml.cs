@@ -140,7 +140,7 @@ namespace GameEngine.Editor.Controls
 
                 Editor.CaretOffset = Editor.Document.GetLineByNumber(line).Offset;
                 Editor.ScrollToLine(line);
-                Editor.Focus();
+                Editor.TextArea.Focus();
             }, DispatcherPriority.Background);
         }
 

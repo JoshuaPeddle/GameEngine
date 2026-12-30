@@ -68,7 +68,8 @@ namespace GameEngine.Editor.ViewModels
                 return;
 
             IsPreparing = true;
-            NewProjectStatus = $"Preparing {sample.Title}. The first time takes a moment.";
+            NewProjectStatus = string.Empty;
+            _parentViewModel.LevelEditor.Status.Message = $"Preparing {sample.Title}. The first time takes a moment.";
             try
             {
                 var made = await SampleGames.PrepareAsync(sample, SampleGames.FolderFor(EditorSettings.Current.Folder), EnginePackages.Find(null));
@@ -77,7 +78,9 @@ namespace GameEngine.Editor.ViewModels
                     return;
 
                 await OpenAsync(projectFile);
-                if (ProjectFolderPath == projectFile)
+                if (WaitingProject != null)
+                    _parentViewModel.LevelEditor.Status.Message = $"{sample.Title} opens once you have decided about your unsaved work.";
+                else
                     await _parentViewModel.Game.PlayAsync();
             }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationException)
@@ -89,6 +92,8 @@ namespace GameEngine.Editor.ViewModels
                 IsPreparing = false;
             }
         }
+
+        public ReactiveCommand<Unit, Unit> SaveAndOpenCommand { get; }
 
         public ReactiveCommand<Unit, Unit> DropAndOpenCommand { get; }
 
@@ -104,6 +109,7 @@ namespace GameEngine.Editor.ViewModels
 
             OpenProjectCommand = ReactiveCommand.CreateFromTask(OpenProject);
             SaveProjectCommand = ReactiveCommand.CreateFromTask(SaveProject);
+            SaveAndOpenCommand = ReactiveCommand.CreateFromTask(SaveAndOpenAsync);
             DropAndOpenCommand = ReactiveCommand.CreateFromTask(DropAndOpenAsync);
             StayCommand = ReactiveCommand.Create(() => { WaitingProject = null; });
 
@@ -240,6 +246,15 @@ namespace GameEngine.Editor.ViewModels
             await LoadProjectInternal(projectFile);
             AddRecent(projectFile);
             _parentViewModel.SelectedTab = (int)EditorTab.Level;
+        }
+
+        private async Task SaveAndOpenAsync()
+        {
+            // What could not be saved keeps this game open, and its place says why.
+            if (await _parentViewModel.SaveAllAsync())
+                await DropAndOpenAsync();
+            else
+                WaitingProject = null;
         }
 
         private async Task DropAndOpenAsync()

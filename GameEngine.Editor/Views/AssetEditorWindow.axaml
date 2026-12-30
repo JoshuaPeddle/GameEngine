@@ -27,6 +27,14 @@
         <Button Classes="Plain" Content="Stay" Click="Stay"/>
       </WrapPanel>
     </Border>
+    <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding ProjectEditor.WaitingProject, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
+        <TextBlock Text="{Binding ProjectEditor.WaitingText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        <Button Classes="Primary" Content="Save all and open it" Command="{Binding ProjectEditor.SaveAndOpenCommand}"/>
+        <Button Content="Open it without saving" Command="{Binding ProjectEditor.DropAndOpenCommand}"/>
+        <Button Classes="Plain" Content="Stay here" Command="{Binding ProjectEditor.StayCommand}"/>
+      </WrapPanel>
+    </Border>
     <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding AssetsChangedOutside}">
       <WrapPanel ItemSpacing="8" LineSpacing="4">
         <TextBlock Text="Textures, animations or sounds were changed outside the editor while you have unsaved ones." VerticalAlignment="Center"/>

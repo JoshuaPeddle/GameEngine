@@ -82,6 +82,26 @@ public class DecisionTests
     }
 
     [Test]
+    public void ANewLevelIsEmptyAndOpenAndLeavesUnsavedWorkAlone()
+    {
+        Run(_editor.LevelEditor.NewLevelCommand.Execute());
+        Assert.Multiple(() =>
+        {
+            Assert.That(Path.GetFileName(Level.LevelFilePath), Is.EqualTo("level3.json"));
+            Assert.That(Level.SelectedLevelFile, Is.EqualTo(Level.LevelFilePath));
+            Assert.That(Level.LevelEntities, Is.Empty);
+            Assert.That(Level.LevelFileOptions.Select(Path.GetFileName), Is.EqualTo(new[] { "level1.json", "level2.json", "level3.json" }));
+        });
+
+        EditLevel();
+        Run(_editor.LevelEditor.NewLevelCommand.Execute());
+        Assert.That((Path.GetFileName(Level.LevelFilePath), Tags.Single()), Is.EqualTo(("level3.json", "entity1")));
+
+        Run(Level.SaveLevelFileCommand.Execute());
+        Assert.That(File.ReadAllText(LevelFile("Hop", "level3")), Does.Contain("entity1"));
+    }
+
+    [Test]
     public void ChoosingALevelNeverDropsUnsavedEdits()
     {
         EditLevel();
@@ -149,6 +169,35 @@ public class DecisionTests
 
         Run(_editor.ProjectEditor.DropAndOpenCommand.Execute());
         Assert.That(() => _editor.ProjectEditor.ProjectName, Is.EqualTo("Skip").After(2000, 20));
+    }
+
+    [Test]
+    public async Task UnsavedWorkCanBeSavedOnTheWayToAnotherGameUnlessItCannot([Values] bool changedByOthers)
+    {
+        EditLevel();
+        if (changedByOthers)
+            Write(LevelFile("Hop", "level1"), """{ "entities": [ { "tag": "theirs", "components": [] } ] }""");
+        await _editor.ProjectEditor.OpenAsync(Project("Skip"));
+
+        Run(_editor.ProjectEditor.SaveAndOpenCommand.Execute());
+
+        Assert.That(() => _editor.ProjectEditor.WaitingProject, Is.Null.After(2000, 20));
+        Assert.Multiple(() =>
+        {
+            Assert.That(_editor.ProjectEditor.ProjectName, Is.EqualTo(changedByOthers ? "Hop" : "Skip"));
+            Assert.That(File.ReadAllText(LevelFile("Hop", "level1")), Does.Contain(changedByOthers ? "theirs" : "entity1"));
+            Assert.That(Level.HasUnsavedChanges, Is.EqualTo(changedByOthers));
+        });
+    }
+
+    [Test]
+    public void AddingComponentsGoesThroughWhatMostThingsNeed()
+    {
+        EditLevel();
+        for (var time = 0; time < 3; time++)
+            Run(Level.AddComponentCommand.Execute());
+
+        Assert.That(Level.SelectedLevelEntity!.Components.Select(component => component.Type), Is.EqualTo(new[] { "CTransform", "CAnimation", "CBoundingBox" }));
     }
 
     [Test]

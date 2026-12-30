@@ -125,12 +125,14 @@
         </Grid>
 
         <ScrollViewer IsVisible="{Binding !Live.HasAssistant}">
-          <StackPanel Margin="14,2,14,12" Spacing="8" MaxWidth="760" HorizontalAlignment="Left">
-            <TextBlock Classes="Title" Text="Let an AI assistant work on this game while you watch"/>
-            <TextBlock Classes="Quiet" TextWrapping="Wrap"
-                       Text="Connect it once, then start a new session and ask for a change. Every step it takes is listed here, shown where it happens, and can be undone."/>
-            <uc:ConnectLine/>
-          </StackPanel>
+          <Grid ColumnDefinitions="2*,3*" ColumnSpacing="28" Margin="14,2,14,12" MaxWidth="1100" HorizontalAlignment="Left">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="Title" Text="Let an AI assistant work on this game while you watch" TextWrapping="Wrap"/>
+              <TextBlock Classes="Quiet" TextWrapping="Wrap"
+                         Text="Connect it once, then start a new session and ask for a change. Every step it takes is listed here, shown where it happens, and can be undone."/>
+            </StackPanel>
+            <uc:ConnectLine Grid.Column="1"/>
+          </Grid>
         </ScrollViewer>
       </Panel>
 

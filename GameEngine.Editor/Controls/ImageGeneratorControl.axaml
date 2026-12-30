@@ -34,7 +34,7 @@
         <StackPanel Spacing="8" Margin="12,4,14,14">
           <TextBlock Classes="Small Quiet" TextWrapping="Wrap" Text="Uses ComfyUI, a free program that runs on this computer. Start it first."/>
           <TextBlock Text="What it shows" FontWeight="SemiBold"/>
-          <TextBox Name="PromptTextBox" PlaceholderText="Describe the picture" MinHeight="96" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Prompt"/>
+          <TextBox Name="PromptTextBox" PlaceholderText="For example: a small blue slime, seen from the side, on a plain background" MinHeight="96" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Prompt"/>
           <TextBlock Text="What to leave out" FontWeight="SemiBold" Margin="0,4,0,0"/>
           <TextBox Name="NegativePromptTextBox" Text="text, watermark" PlaceholderText="Things to avoid" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Negative prompt"/>
           <CheckBox Name="RemoveBackgroundCheckBox" Content="Remove the background" IsChecked="True"/>

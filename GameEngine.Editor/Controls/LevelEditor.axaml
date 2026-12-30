@@ -28,6 +28,12 @@
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
+        <Button Command="{Binding NewLevelCommand}" ToolTip.Tip="Make another level for this game" AutomationProperties.Name="New level">
+          <StackPanel Classes="Labelled">
+            <theme:Icon Kind="Add" Width="14" Height="14"/>
+            <TextBlock Text="New"/>
+          </StackPanel>
+        </Button>
         <Button Classes="IconOnly Plain" Command="{Binding Level.LoadLevelFileCommand}" ToolTip.Tip="Read the level from disk again, without the edits that are not saved" AutomationProperties.Name="Load level">
           <theme:Icon Kind="Refresh" Width="14" Height="14"/>
         </Button>
@@ -110,7 +116,7 @@
               <CheckBox Content="Boxes" IsChecked="{Binding ShowsBoxes, Mode=TwoWay}" IsVisible="{Binding !IsShowingNothing}" ToolTip.Tip="Draw an outline around everything that can be touched"/>
               <CheckBox Content="Simulate" IsChecked="{Binding IsSimulating, Mode=TwoWay}" IsVisible="{Binding IsShowingLevel}" ToolTip.Tip="Let everything in the level move and collide. It goes back to its place afterwards."/>
               <Button Content="Edit code" Classes="Plain" Command="{Binding SceneCatalog.EditSceneCommand}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="Open the code of the scene that is running"/>
-              <Button Content="Back to the level" Command="{Binding PreviewLevelCommand}" IsVisible="{Binding IsShowingGame}"/>
+              <Button Content="{Binding StopText}" Command="{Binding StopGameCommand}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="End the game"/>
             </StackPanel>
             <TextBlock Classes="Head" Text="{Binding CanvasTitle}" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
@@ -230,7 +236,10 @@
                     <StackPanel IsVisible="{Binding IsAnimation}" Spacing="6">
                       <Grid ColumnDefinitions="72,*" ColumnSpacing="6">
                         <TextBlock Classes="Quiet" Text="Name" VerticalAlignment="Center"/>
-                        <TextBox Grid.Column="1" Text="{Binding AnimationName, Mode=TwoWay}" AutomationProperties.Name="Animation name"/>
+                        <!-- Typed freely, with what the game has to choose from: a list would empty the name of an animation that is gone. -->
+                      <AutoCompleteBox Grid.Column="1" Text="{Binding AnimationName, Mode=TwoWay}" FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Which one to draw"
+                                       ItemsSource="{Binding $parent[local:LevelEditor].((vm:LevelEditorViewModel)DataContext).AnimationNames}"
+                                       AutomationProperties.Name="Animation name"/>
                       </Grid>
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsBoundingBox}" Spacing="6">

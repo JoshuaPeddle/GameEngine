@@ -52,6 +52,9 @@ namespace GameEngine.Editor.ViewModels
             SaveAndSwitchCommand = ReactiveCommand.Create(() => Switch(save: true));
             DropAndSwitchCommand = ReactiveCommand.Create(() => Switch(save: false));
             StayCommand = ReactiveCommand.Create(() => { WaitingLevel = null; });
+            StopGameCommand = ReactiveCommand.Create(StopGame);
+            NewLevelCommand = ReactiveCommand.Create(MakeLevel);
+            assetEditorViewModel.SharedAnimations.CollectionChanged += (_, _) => ListAnimations();
             SceneCatalog.PropertyChanged += (_, _) => TellWhatIsShown();
             Level.PropertyChanged += (_, change) =>
             {
@@ -86,7 +89,7 @@ namespace GameEngine.Editor.ViewModels
             SceneCatalog = new SceneCatalogViewModel(() => ProjectPath, Status, () => Inspector.Select(null));
             EntitySelectedCommand = ReactiveCommand.Create<EntitySnapshot>(entity => Inspector.Select(entity));
             PreviewLevelCommand = ReactiveCommand.Create((Action)PreviewLevel);
-            SaveAndSwitchCommand = DropAndSwitchCommand = StayCommand = ReactiveCommand.Create(() => { });
+            SaveAndSwitchCommand = DropAndSwitchCommand = StayCommand = StopGameCommand = NewLevelCommand = ReactiveCommand.Create(() => { });
 
             SceneCatalog.Scenes.Add("No Project Loaded");
 
@@ -182,17 +185,20 @@ namespace GameEngine.Editor.ViewModels
             _ => "Picture"
         };
 
+        public string StopText => Level.LevelFilePath == null ? "Stop" : "Back to the level";
+
         public string EmptyTitle => ProjectPath == null ? "No game open" : "Nothing to show yet";
 
         public string EmptyText => ProjectPath == null ? "Open a game or make a new one under Project."
             : Level.LevelFileOptions.Count > 0 ? "Choose a level above, or press Play to run the game."
-            : "This game has no level files. Press Play to run it.";
+            : "This game makes everything in its code and has no levels. Press Play to run it, or make a level with New.";
 
         private void TellWhatIsShown()
         {
             this.RaisePropertyChanged(nameof(CanvasTitle));
             this.RaisePropertyChanged(nameof(EmptyTitle));
             this.RaisePropertyChanged(nameof(EmptyText));
+            this.RaisePropertyChanged(nameof(StopText));
         }
 
         private string? _waitingLevel;
@@ -324,8 +330,56 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>The canvas left the screen. A game nobody sees does not go on.</summary>
         public void OnCanvasClosed()
         {
-            if (Showing == LevelViewContent.Game)
-                Showing = LevelViewContent.Nothing;
+            if (Showing != LevelViewContent.Game)
+                return;
+
+            Showing = LevelViewContent.Nothing;
+            Status.Message = $"{SceneCatalog.SelectedScene} was stopped when you left it. Play starts it again.";
+        }
+
+        /// <summary>Ends the game and shows the level again, or nothing where there is none.</summary>
+        public void StopGame()
+        {
+            Showing = LevelViewContent.Nothing;
+            ScenesReloading?.Invoke();
+            Status.Message = $"Stopped {SceneCatalog.SelectedScene}.";
+            if (Level.LevelFilePath != null)
+                ShowLevel();
+        }
+
+        public ReactiveCommand<Unit, Unit> StopGameCommand { get; }
+
+        /// <summary>Makes an empty level beside the others and opens it.</summary>
+        public ReactiveCommand<Unit, Unit> NewLevelCommand { get; }
+
+        private void MakeLevel()
+        {
+            if (ProjectPath is not { } project)
+                return;
+
+            if (Level.HasUnsavedChanges)
+            {
+                Status.Message = "Save or undo the edits in this level before you make another.";
+                return;
+            }
+
+            if (Level.Create(Path.Combine(Path.GetDirectoryName(project)!, "levels")) is { } made)
+                OpenLevel(made);
+        }
+
+        public System.Collections.ObjectModel.ObservableCollection<string> AnimationNames { get; } = new();
+
+        // What a level can draw, to choose from instead of remembering it.
+        private void ListAnimations()
+        {
+            var names = AssetEditorViewModel.SharedAnimations.Select(animation => animation.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var gone in AnimationNames.Except(names).ToList())
+                AnimationNames.Remove(gone);
+            for (var index = 0; index < names.Count; index++)
+            {
+                if (index >= AnimationNames.Count || AnimationNames[index] != names[index])
+                    AnimationNames.Insert(index, names[index]);
+            }
         }
 
         private LevelDocumentScene? _previewScene;

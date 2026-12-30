@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using GameEngine.Core;
 using GameEngine.Editor.Operations.Projects;
@@ -30,7 +31,7 @@ namespace GameEngine.Editor.Services
             new("AstralRelay", "Astral Relay", "Light the relays, dodge the hunters, reach the gate.", "SceneAstralRelay"),
             new("VoidSiege", "Void Siege", "Hold the arena against five waves. Space begins.", "SceneVoidSiege"),
             new("FallingBlocks", "Falling Blocks", "Turn them, drop them, fill the rows.", "SceneTetris"),
-            new("Snake", "Snake", "The smallest one, best to read first.", "SceneSnake")
+            new("Snake", "Snake", "The smallest one, best to read first. Steer with W A S D.", "SceneSnake")
         ];
 
         public static string FolderFor(string settingsFolder) => Path.Combine(settingsFolder, "Samples");
@@ -52,6 +53,7 @@ namespace GameEngine.Editor.Services
         /// <summary>Puts the sample's scene, pictures and list of pictures into an empty game.</summary>
         public static void Fill(SampleGame sample, string gameFolder)
         {
+            var code = new List<string>();
             var assets = new HashSet<string>(StringComparer.Ordinal);
             foreach (var name in Names(sample))
             {
@@ -65,6 +67,7 @@ namespace GameEngine.Editor.Services
                         .Replace(sample.Scene, "MainScene")
                         // The demo goes back to its menu, which a single game does not have.
                         .Replace("new SceneMenu()", "new MainScene()");
+                    code.Add(text);
                     File.WriteAllText(target, text);
                 }
                 else
@@ -76,16 +79,19 @@ namespace GameEngine.Editor.Services
                 }
             }
 
-            WriteManifest(gameFolder, assets);
+            WriteManifest(gameFolder, assets, string.Concat(code));
         }
 
-        // Of the demo's list only what this game has files for.
-        private static void WriteManifest(string gameFolder, HashSet<string> assets)
+        // Of the demo's list only what this game has files for and uses.
+        private static void WriteManifest(string gameFolder, HashSet<string> assets, string code)
         {
             var all = JsonNode.Parse(ReadText(Root + "assets.json"))!;
             var textures = all["textures"]!.AsObject().Where(texture => assets.Contains(texture.Value!.GetValue<string>())).ToList();
             var animations = all["animations"]!.AsObject()
                 .Where(animation => textures.Any(texture => texture.Key == animation.Value!["texture"]!.GetValue<string>()));
+            // Asked for by name, or by a name that is put together from the part it begins with.
+            animations = animations.Where(animation => code.Contains($"\"{animation.Key}\"")
+                || Regex.Matches(code, "\"(?<start>\\w+)\" \\+").Any(match => animation.Key.StartsWith(match.Groups["start"].Value, StringComparison.Ordinal)));
             var sounds = all["sounds"]!.AsObject().Where(sound => assets.Contains(sound.Value!.GetValue<string>()));
             var manifest = new JsonObject
             {

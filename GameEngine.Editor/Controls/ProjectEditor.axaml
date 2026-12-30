@@ -39,14 +39,6 @@
 
   <ScrollViewer>
     <StackPanel MaxWidth="940" Margin="32,28" Spacing="24" HorizontalAlignment="Stretch">
-      <Border Classes="Notice" IsVisible="{Binding WaitingProject, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <WrapPanel ItemSpacing="8" LineSpacing="4">
-          <TextBlock Text="{Binding WaitingText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-          <Button Content="Open it without saving" Command="{Binding DropAndOpenCommand}"/>
-          <Button Content="Stay here" Classes="Plain" Command="{Binding StayCommand}"/>
-        </WrapPanel>
-      </Border>
-
       <!-- A game is open: what it is made of, each part one press away. -->
       <StackPanel Spacing="14" IsVisible="{Binding HasProject}">
         <StackPanel Spacing="4">

@@ -166,7 +166,7 @@ namespace GameEngine.Editor.Controls
                     return;
 
                 Dispatcher.UIThread.Post(() =>
-                    viewModel.Level.PlaceEntity(NextEntityTag(viewModel), world));
+                    viewModel.Level.PlaceEntity(NextEntityTag(viewModel), new Vec2(Math.Round(world.X), Math.Round(world.Y))));
             });
         }
 
