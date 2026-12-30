@@ -149,6 +149,29 @@ public class DemoSceneTests
     }
 
     [Test]
+    public void BrickBreaker_NeverDrawsAnEmptyRow()
+    {
+        var rows = Enumerable.Range(0, 20_000).Select(seed => SceneBrickBreaker.PlacesForBricks(new Random(seed), 8)).ToList();
+
+        Assert.That(rows.Min(row => row.Count), Is.EqualTo(1));
+        Assert.That(rows.Max(row => row.Count), Is.EqualTo(8));
+        Assert.That(rows.SelectMany(row => row).Distinct(), Is.EquivalentTo(Enumerable.Range(0, 8)));
+    }
+
+    [Test]
+    public void Snake_FoodNeverLandsUnderTheSnake()
+    {
+        // All but one free place in a field of 6 by 6 cells inside the walls.
+        var snake = Enumerable.Range(0, 35).Select(i => new Vec2((1 + i % 6) * 40, (1 + i / 6) * 40)).ToList();
+
+        var places = Enumerable.Range(0, 2_000).Select(seed => SceneSnake.PlaceForFood(new Random(seed), snake, 8, 8)).Distinct().ToList();
+        Assert.That(places, Is.EqualTo(new Vec2?[] { new Vec2(240, 240) }));
+
+        snake.Add(new Vec2(240, 240));
+        Assert.That(SceneSnake.PlaceForFood(new Random(1), snake, 8, 8), Is.Null, "a full field has no room for food");
+    }
+
+    [Test]
     public void Json_LoadsItsLevelFromDisk()
     {
         var harness = SceneHarness.Load(new SceneJson());
