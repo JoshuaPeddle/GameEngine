@@ -536,6 +536,8 @@ public sealed class LogicPanel : UserControl
             if (cancel.IsCancellationRequested) return;
             if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
             previewFrame.IsVisible = true;
+            // The line at the bottom says it while the game runs.
+            playNote.IsVisible = false;
             await Preview.PlayAsync(traced, cancel.Token, AllowRealSaves);
             status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + PlayNote;
             legend.Text = GraphPainter.CountsLegend + "\n" + GraphPainter.RowsLegend;
@@ -565,6 +567,7 @@ public sealed class LogicPanel : UserControl
         play.Content = "Play and trace";
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
+        playNote.IsVisible = ShowsPlay;
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
         if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
     }

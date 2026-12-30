@@ -539,6 +539,7 @@ public class LogicGraphTests
 
         var id = StartPlaying();
         Assert.That(id, Is.Not.EqualTo(Environment.ProcessId));
+        Wait(() => _window.GetVisualDescendants().OfType<TextBlock>().Count(t => t.IsEffectivelyVisible && t.Text?.Contains("not a sandbox", StringComparison.Ordinal) == true) == 1);
         Wait(() => Counts("Lives +1", runs => runs > 10));
 
         Press(PlayButton);
