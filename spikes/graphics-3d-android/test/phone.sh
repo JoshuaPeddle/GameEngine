@@ -10,7 +10,8 @@ begin() {
   fi
   trap finish EXIT; trap "exit 143" INT TERM
   [ "$(heat)" -lt 420 ] || { echo "too hot: $(heat)"; exit 4; }
-  [ -z "$INSTALL" ] || phone install --user 0 -r "$APK" | tail -1
+  # WHILE_INSTALLING may name a command that answers a question the phone asks during an installation.
+  if [ -n "$INSTALL" ]; then { [ -z "$WHILE_INSTALLING" ] || { sleep 7; $WHILE_INSTALLING; } > /dev/null 2>&1; } & phone install --user 0 -r "$APK" | tail -1; wait $!; fi
   phone shell am force-stop --user 0 $APP; SINCE=$(phone shell date +%s | tr -d '\r'); open; sleep 12
 }
 finish() {
@@ -23,3 +24,12 @@ open() { phone shell input keyevent KEYCODE_WAKEUP; phone shell am start -W --us
 order() { phone shell am broadcast --user 0 -a proof3d.do -p $APP --es do "$1" > /dev/null; }
 memory() { phone shell dumpsys meminfo $APP | awk '/TOTAL PSS/{print int($3/1024)}'; }
 log() { phone logcat -d -v epoch -s 'Proof3D:*' 'AndroidRuntime:E' 'DEBUG:F' 'mono-rt:E' | awk -v s="$SINCE" '$1+0>=s' | cut -d: -f2- | cut -c1-900; }
+charge() { phone shell dumpsys battery | tr -d '\r' | awk '/^  Charge counter/{print $3}'; }
+charger() { phone shell dumpsys battery | grep -c "powered: true"; }
+# late LABEL SECONDS: counts late pictures by the app and by Android's compositor, appended to $L
+late() {
+  front || { echo "the app is not in front" | tee -a "$L"; exit 5; }
+  [ "$(heat)" -lt 420 ] || { echo "too hot: $(heat)" | tee -a "$L"; exit 4; }
+  sleep 4; phone shell dumpsys SurfaceFlinger --timestats -clear > /dev/null; order zero; sleep "$2"; order count; sleep 1
+  { echo "== $1, battery $(heat) tenths C"; log | grep TOTAL | tail -1; log | grep STEPS | tail -1; phone shell dumpsys SurfaceFlinger --timestats -dump | python3 "$HERE/shown.py"; } | tee -a "$L" | grep -E "^==|TOTAL|screen:" | cut -c1-230
+}

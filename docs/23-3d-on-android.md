@@ -155,7 +155,7 @@ What it saves in power is part of the battery test.
 
 ```bash
 export ANDROID_NDK_ROOT=...
-spikes/graphics-3d-android/fetch-dawn.sh
+spikes/graphics-3d-android/build-dawn.sh
 dotnet build -c Release spikes/graphics-3d-android
 INSTALL=1 spikes/graphics-3d-android/test/record.sh mine
 ```
