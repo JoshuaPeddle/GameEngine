@@ -18,7 +18,7 @@ internal static class Arguments
             }
 
             options.Add(arguments[index]);
-            var optionalValue = arguments[index] == "--write" && (index + 1 == arguments.Length || arguments[index + 1].StartsWith("--", StringComparison.Ordinal));
+            var optionalValue = arguments[index] is "--write" or "--remove" && (index + 1 == arguments.Length || arguments[index + 1].StartsWith("--", StringComparison.Ordinal));
             if (!Alone.Contains(arguments[index]) && !optionalValue && index + 1 < arguments.Length)
                 options.Add(arguments[++index]);
         }

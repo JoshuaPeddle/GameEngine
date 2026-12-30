@@ -47,7 +47,9 @@ else:
     opened = client.do("project_open", name="Tried")
     assert opened["engine"] == older and newer[0] in opened["summary"], opened["summary"]
     client.do("tests_run")
+    client.do("play_start", steps=[{"hold": ["Right"], "ticks": 30}])
     assert client.do("project_configure", updateEngine=True)["engine"] == newer[0]
     client.do("tests_run")
+    client.do("play_start", steps=[{"hold": ["Right"], "ticks": 30}])
 client.process.stdin.close()
 assert client.process.wait(30) == 0

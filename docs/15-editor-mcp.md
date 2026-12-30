@@ -28,7 +28,7 @@ gameengine prepare                            # fetches what new games need, to 
 | Command | What it does |
 |---|---|
 | `mcp --projects <folder>` | The server, on stdin and stdout |
-| `setup [claude \| codex \| json]` | Prints an entry. Changes a file only with `--write`, and keeps the old one beside it |
+| `setup [claude \| codex \| json]` | Prints an entry. `--write` adds it and `--remove` takes it out again. In a file (`setup json --write <file>`) nothing else is touched, comments included, and a copy from before the first change stays beside it |
 | `doctor`, `prepare` | As above |
 | `<operation> [JSON]` | One of the server's tools as a command; see [Without MCP](#without-mcp) |
 | `--list-tools`, `--version`, `--help` | |

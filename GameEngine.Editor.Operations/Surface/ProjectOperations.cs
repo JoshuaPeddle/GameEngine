@@ -65,7 +65,7 @@ internal sealed class ProjectOperations(EditorSession session)
         var standing = BuildMemory.Of(project);
         var (engine, ours) = (EngineUpgrade.VersionOf(project), session.Packages?.Version);
         var other = engine != null && ours != null && engine != ours
-            ? $" It is built with engine {engine}, and this server brings {ours}; project_configure with updateEngine moves it, when that is wanted."
+            ? $" It is built with engine {engine}, and this server brings {(EngineUpgrade.IsOlder(ours, engine) ? "the older " : string.Empty)}{ours}; project_configure with updateEngine moves it, when that is wanted."
             : string.Empty;
         return OperationResult.Of($"Opened {project.Game.Name}.{(standing == null ? string.Empty : " " + standing.Says)}{other}", Describe(project, standing));
     }
@@ -106,6 +106,7 @@ internal sealed class ProjectOperations(EditorSession session)
         if (icon != null)
             changes = Combine(changes, AppIcon.Change(project, await File.ReadAllBytesAsync(FileOperations.Existing(project, icon), cancellation), changes));
 
+        var engineBefore = EngineUpgrade.VersionOf(project);
         if (updateEngine == true)
         {
             var packages = session.Packages ?? throw new OperationException("This server has no engine packages to update to. The doctor operation says how to add them.");
@@ -114,9 +115,16 @@ internal sealed class ProjectOperations(EditorSession session)
 
         var changed = await project.Journal.CommitAsync(updateEngine == true ? "update the engine" : "change project settings", changes, cancellation);
         return OperationResult.Of(
-            changed.Count == 0 ? "The settings already had those values." : $"Changed settings in {changed.Count} files.",
+            changed.Count == 0 ? "The settings already had those values."
+                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.",
             new { settings = settings.Read(), engine = EngineUpgrade.VersionOf(project), changed });
     }
+
+    private static string Moved(string? from, string? to) =>
+        from == to || from == null || to == null ? string.Empty
+        : EngineUpgrade.IsOlder(to, from)
+            ? $"Warning: the game went back from engine {from} to the older {to}, which may lack what the game uses. Build and test it, or undo this. "
+            : $"The game moved from engine {from} to {to}. ";
 
     // The icon and the settings both touch some of the same files, and the icon was worked out
     // on top of the settings.

@@ -81,27 +81,28 @@ jobs:
     - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
+    # Two that differ in their numbers, because .NET compares only those between a game and the tool.
     - name: Pack two versions
       run: |
-        for version in 0.0.1-before 0.0.1-trial; do
-          dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=$version -p:PackEveryPlatform=true -o "$RUNNER_TEMP/feed"
-        done
-    - name: Every platform's package has its own native library and a whole engine
-      run: |
-        for platform in osx-arm64 osx-x64 win-x64 win-arm64 linux-x64 linux-arm64; do
-          for version in 0.0.1-before 0.0.1-trial; do
-            files=$(unzip -l "$RUNNER_TEMP"/feed/*."$platform"."$version".nupkg)
-            grep -E "/libSkiaSharp\.(so|dylib|dll)$" <<< "$files"
-            test "$(grep -c "/engine-packages/GameEngine\..*\.$version\.nupkg$" <<< "$files")" = 5
-            grep "licenses/ModelContextProtocol.txt$" <<< "$files"
-          done
+        mkdir "$RUNNER_TEMP/feed"
+        for version in 0.0.1-before 0.0.2-trial; do
+          dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=$version -p:PackEveryPlatform=true -o "$RUNNER_TEMP/$version"
+          tools/check-tool-packages.py "$RUNNER_TEMP/$version" GameEngine.Tool "$version"
+          cp "$RUNNER_TEMP/$version"/*.nupkg "$RUNNER_TEMP/feed"
         done
     # A clean container has nothing but the SDK, as a machine that has never seen this repository.
     - name: Use it as someone would who has only the .NET SDK
       run: |
         docker run --rm -v "$RUNNER_TEMP/feed:/feed:ro" -v "$PWD/tools:/tools:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c '
           apt-get update -qq && apt-get install -y -qq --no-install-recommends libfontconfig1 fonts-dejavu-core python3 > /dev/null
-          /tools/try-tool.sh /feed GameEngine.Tool gameengine 0.0.1-before 0.0.1-trial'
+          /tools/try-tool.sh /feed GameEngine.Tool gameengine 0.0.1-before 0.0.2-trial'
+
+    # In the same checkout as above, as anyone has who packs more than once.
+    - name: Install it word for word as the documents say
+      run: |
+        sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1
+        tools/try-documented.sh README.md "$RUNNER_TEMP/readme"
+        tools/try-documented.sh docs/15-editor-mcp.md "$RUNNER_TEMP/guide"
 
   # The runners of a public repository cost nothing, but Macs are often taken, so a missing one
   # does not hold anything up.

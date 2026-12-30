@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Projects;
 
 namespace GameEngine.Editor.Mcp.Tests;
 
@@ -205,6 +206,113 @@ public class CommandLineTests
             Assert.That((code, File.ReadAllText(broken)), Is.EqualTo((1, "{ not json")), errors);
         });
     }
+
+    // As someone writes it by hand, with what strict JSON does not allow.
+    private const string HandWritten = """
+        // My settings
+        {
+            "theme": "dark",   // easier on the eyes
+            "mcpServers": {
+                /* do not touch */
+                "other": { "command": "x", "args": [1, 2], },
+            },
+        }
+
+        """;
+
+    private static string Bare(string text) => text.Replace("\n", string.Empty).Replace(" ", string.Empty);
+
+    [Test]
+    public void SetupLeavesEverythingElseInAFileAsItWasWritten()
+    {
+        var file = _temporary.Write("hand/client.json", HandWritten);
+
+        var first = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var added = File.ReadAllText(file);
+        var again = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var moved = Program("setup", "json", "--write", file, "--projects", Path.Combine(_temporary.Path, "elsewhere"));
+        var changed = File.ReadAllText(file);
+        var removed = Program("setup", "json", "--remove", file);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.ExitCode, Is.Zero, first.Errors);
+            foreach (var line in HandWritten.Split('\n'))
+                Assert.That(added.Split('\n'), Does.Contain(line));
+            Assert.That(again.Output, Does.Contain("already has"));
+            Assert.That(moved.ExitCode, Is.Zero, moved.Errors);
+            Assert.That(changed, Does.Contain("elsewhere").And.Contain("/* do not touch */"));
+            Assert.That(removed.ExitCode, Is.Zero, removed.Errors);
+            Assert.That(Bare(File.ReadAllText(file)), Is.EqualTo(Bare(HandWritten)));
+            Assert.That(File.ReadAllText(file + ".before"), Is.EqualTo(HandWritten), "the copy is from before the first change, not the last");
+            Assert.That(Directory.EnumerateFiles(Path.GetDirectoryName(file)!).Count(), Is.EqualTo(2), "nothing half written stays");
+            Assert.That(Program("setup", "json", "--remove", file).Output, Does.Contain("has no 'gameengine'"));
+        });
+    }
+
+    [TestCase("{}")]
+    [TestCase("")]
+    [TestCase("{ \"mcpServers\": {} }")]
+    [TestCase("{\"a\":1}")]
+    [TestCase("{\r\n\t\"mcpServers\": {\r\n\t\t\"b\": {}\r\n\t}\r\n}\r\n")]
+    public void SetupGoesInAndOutOfAnyLayout(string text)
+    {
+        var file = _temporary.Write("client.json", text);
+
+        var added = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var written = File.ReadAllText(file);
+        var removed = Program("setup", "json", "--remove", file);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((added.ExitCode, removed.ExitCode), Is.EqualTo((0, 0)), added.Errors + removed.Errors);
+            Assert.That(JsonNode.Parse(written)!["mcpServers"]!["gameengine"]!["command"], Is.Not.Null);
+            Assert.That(written.Replace("\r\n", string.Empty).Contains('\n'), Is.EqualTo(!text.Contains('\r')), "one kind of line ending");
+            Assert.That(JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!["gameengine"], Is.Null);
+        });
+    }
+
+    [TestCase("[]")]
+    [TestCase("{ \"mcpServers\": [] }")]
+    [TestCase("{ \"mcpServers\": {} } trailing")]
+    public void SetupLeavesAFileItDoesNotUnderstand(string text)
+    {
+        var file = _temporary.Write("odd/client.json", text);
+
+        var (code, _, errors) = Program("setup", "json", "--write", file);
+
+        Assert.That((code, File.ReadAllText(file), File.Exists(file + ".before")), Is.EqualTo((1, text, false)));
+        Assert.That(errors, Does.Contain("was left as it is"));
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "Links and modes are different there.")]
+    public void SetupFollowsALinkAndKeepsWhoMayRead()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var real = _temporary.Write("dotfiles/client.json", "{}");
+        File.SetUnixFileMode(real, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var link = Path.Combine(_temporary.Path, "linked.json");
+        File.CreateSymbolicLink(link, real);
+
+        Program("setup", "json", "--write", link, "--projects", _temporary.Path);
+
+        Assert.That(new FileInfo(link).LinkTarget, Is.EqualTo(real));
+        Assert.That(File.ReadAllText(real), Does.Contain("gameengine"));
+        Assert.That(File.GetUnixFileMode(real), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+    }
+
+    [TestCase("1.0.0", "1.0.1", true)]
+    [TestCase("1.9.0", "1.10.0", true)]
+    [TestCase("1.0.0-beta.2", "1.0.0-beta.10", true)]
+    [TestCase("1.0.0-beta", "1.0.0", true)]
+    [TestCase("1.0.0", "1.0.0-beta", false)]
+    [TestCase("2.0.0", "1.9.9", false)]
+    [TestCase("1.0.0", "1.0.0", false)]
+    public void VersionsAreComparedByTheirRules(string version, string than, bool older) =>
+        Assert.That(EngineUpgrade.IsOlder(version, than), Is.EqualTo(older));
 
     // Ctrl+C takes the same way. It has no case here because a shell makes the jobs it runs in the
     // background ignore it, and so would everything this test starts.

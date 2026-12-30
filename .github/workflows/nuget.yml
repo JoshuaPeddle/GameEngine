@@ -55,7 +55,10 @@ jobs:
             dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=$version -p:PackEveryPlatform=true -o try
           done
           mkdir packages && cp try/*."$VERSION".nupkg packages/
-          ls -l packages
+
+      # By name and by what each calls itself. Everything in this folder is published.
+      - name: These are the tool's packages, all of them and nothing else
+        run: tools/check-tool-packages.py packages "$(dotnet msbuild GameEngine.Editor.Mcp -getProperty:PackageId)" "$VERSION"
 
       - name: Install it from these packages alone and make a game
         run: |

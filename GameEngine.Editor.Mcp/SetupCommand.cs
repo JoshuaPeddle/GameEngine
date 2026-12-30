@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,11 +18,16 @@ internal static class SetupCommand
     {
         var projects = Path.GetFullPath(options.ValueOf("--projects") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games"));
         string[] server = [.. ThisProgram(), "mcp", "--projects", projects];
-        var write = options.Contains("--write");
+        var (write, remove) = (options.Contains("--write"), options.Contains("--remove"));
+        if (write && remove)
+        {
+            Console.Error.WriteLine("Give --write or --remove, not both.");
+            return 1;
+        }
 
         switch (words)
         {
-            case [] when !write:
+            case [] when !write && !remove:
                 Console.WriteLine($"""
                     Games are kept in {projects}. Choose another folder with --projects.
 
@@ -38,19 +44,21 @@ internal static class SetupCommand
 
                     {Json(server)}
 
+                    With --remove in place of --write, each of them takes the entry out again.
+
                     A client that allows each tool by name gets the names from '{Product.Command} --list-tools'.
                     Then ask the agent to run doctor, and for a game.
                     """);
                 return 0;
 
             case ["claude"]:
-                return Do(Claude(server), write);
+                return Do(remove ? ["claude", "mcp", "remove", Product.Command, "--scope", "user"] : Claude(server), write || remove);
 
             case ["codex"]:
-                return Do(Codex(server), write);
+                return Do(remove ? ["codex", "mcp", "remove", Product.Command] : Codex(server), write || remove);
 
-            case ["json"] when write:
-                return AddTo(options.ValueOf("--write"), server);
+            case ["json"] when write || remove:
+                return Change(options.ValueOf(write ? "--write" : "--remove"), write ? Entry(server) : null);
 
             case ["json"]:
                 Console.WriteLine(Json(server));
@@ -106,28 +114,38 @@ internal static class SetupCommand
         }
     }
 
-    private static int AddTo(string? file, string[] server)
+    private static int Change(string? file, JsonObject? entry)
     {
         if (file == null)
         {
-            Console.Error.WriteLine("Say which file: setup json --write <file>");
+            Console.Error.WriteLine($"Say which file: setup json {(entry != null ? "--write" : "--remove")} <file>");
             return 1;
         }
 
         try
         {
             var exists = File.Exists(file);
-            if ((exists ? JsonNode.Parse(File.ReadAllText(file)) : new JsonObject()) is not JsonObject settings || (settings["mcpServers"] ??= new JsonObject()) is not JsonObject servers)
-                throw new JsonException("it does not hold an object of servers under \"mcpServers\"");
+            var bytes = exists ? File.ReadAllBytes(file) : [];
+            var hasMark = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+            var text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(hasMark ? bytes.AsSpan(3) : bytes);
+            var changed = entry != null ? SettingsFile.With(text, Product.Command, entry) : SettingsFile.Without(text, Product.Command);
+            if (changed == null)
+            {
+                Console.WriteLine(entry != null ? $"{file} already has '{Product.Command}' as it should be." : $"{file} has no '{Product.Command}' to remove.");
+                return 0;
+            }
 
-            servers[Product.Command] = Entry(server);
-            if (exists)
-                File.Copy(file, file + ".before", overwrite: true);
-            File.WriteAllText(file, settings.ToJsonString(Readable) + "\n");
-            Console.WriteLine($"Added '{Product.Command}' to {file}.{(exists ? $" What it was before is in {file}.before." : string.Empty)}");
+            // The first copy is the one from before this program was here. A later one would replace it.
+            var copy = file + ".before";
+            var isFirst = exists && !File.Exists(copy);
+            if (isFirst)
+                File.Copy(file, copy);
+            SettingsFile.Write(file, changed, hasMark);
+            Console.WriteLine($"{(entry != null ? "Added" : "Removed")} '{Product.Command}' {(entry != null ? "to" : "from")} {file}."
+                + (isFirst ? $" What it was before is in {copy}." : File.Exists(copy) ? $" {copy} is still from before the first change." : string.Empty));
             return 0;
         }
-        catch (Exception problem) when (problem is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception problem) when (problem is JsonException or IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
             Console.Error.WriteLine($"{file} was left as it is: {problem.Message}");
             return 1;

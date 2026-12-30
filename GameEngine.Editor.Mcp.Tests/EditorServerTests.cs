@@ -621,10 +621,20 @@ public class EditorServerTests
         await server.DoAsync("undo", new { });
         var back = await server.DoAsync("project_open", new { name = "Older" });
 
+        // And one that is ahead of this server.
+        foreach (var package in Directory.EnumerateFiles(Path.Combine(folder, "engine-packages")))
+            File.Move(package, package.Replace(old, "99.0.0"));
+        await File.WriteAllTextAsync(versions, (await File.ReadAllTextAsync(versions)).Replace(old, "99.0.0"));
+        var ahead = await server.DoAsync("project_open", new { name = "Older" });
+        var backwards = await server.DoAsync("project_configure", new { updateEngine = true });
+
         Assert.Multiple(() =>
         {
             Assert.That(opened["summary"]!.GetValue<string>(), Does.Contain("built with engine 0.0.9").And.Contain("updateEngine"));
             Assert.That(moved["engine"]!.GetValue<string>(), Is.EqualTo(ours));
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain($"moved from engine 0.0.9 to {ours}").And.Contain("Directory.Packages.props").And.Not.Contain("Warning"));
+            Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));
+            Assert.That(backwards["summary"]!.GetValue<string>(), Does.StartWith("Warning: the game went back from engine 99.0.0"));
             Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
             Assert.That(back["engine"]!.GetValue<string>(), Is.EqualTo(old), "undo takes it back");
         });
