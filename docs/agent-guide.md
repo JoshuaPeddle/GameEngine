@@ -14,6 +14,7 @@ Playhatch is a free, MIT licensed 2D game engine with an MCP server. With its to
 - **git**, to fetch the source.
 - A folder for games, such as `~/Games`. It is made if it does not exist. It cannot be your home folder or a whole disk.
 - A connection to nuget.org for the first build of a game.
+- About 1.5 GB of disk space, and more once you build packages.
 - macOS or Linux. Windows is meant to work and has not been tested.
 
 You do not need a display, a graphics card, an account or an API key.
@@ -32,7 +33,7 @@ dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.playhatch/mcp
 
 The two `git` lines in the middle fetch [pull request 113](https://github.com/JoshuaPeddle/GameEngine/pull/113), because the agent tools are still under review and not in the main branch.
 
-The last line of output names the folder. Check it:
+A note about verifying workloads at the end is harmless. The last line of output names the folder. Check it:
 
 ```bash
 dotnet ~/.playhatch/mcp/GameEngine.Editor.Mcp.dll --help
@@ -61,7 +62,7 @@ Claude Code asks before each new tool. To allow all of this server's tools for o
 codex mcp add playhatch -- dotnet ~/.playhatch/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
 ```
 
-Then give it more time to start, because the default is 10 seconds. In `~/.codex/config.toml`, the finished entry looks like this. Use your own full paths:
+`codex mcp list` shows it as enabled, which does not prove that it starts. Then add one line by hand, `startup_timeout_sec = 30`, because the default of 10 seconds can be too short. The entry in `~/.codex/config.toml` then looks like this, with your own full paths:
 
 ```toml
 [mcp_servers.playhatch]
@@ -91,14 +92,21 @@ Use full paths. Clients start the server without a shell, so `~` is not expanded
 
 ### No MCP client
 
-Every tool is also a command that takes JSON and prints JSON. Run it in the folder you cloned:
+Every tool is also a command that takes JSON and prints JSON. Run these in the folder you cloned. The first one also compiles, so it takes about a minute. This makes a game, reads the engine's overview, checks the game, plays one second of it and runs its tests:
 
 ```bash
-dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games --engine-packages ~/.playhatch/mcp/engine-packages project_create '{ "name": "MyGame" }'
-dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games --project MyGame play_start '{ "steps": [{ "ticks": 60 }] }'
+play() { dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games "$@"; }
+play --engine-packages ~/.playhatch/mcp/engine-packages project_create '{ "name": "MyGame" }'
+play engine_reference '{ "topics": ["overview"] }'
+play --project MyGame game_build
+play --project MyGame --images ~/Games play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }'
+play --project MyGame tests_run
 ```
 
-`operations` lists the commands, and `operations play_start` shows the arguments of one.
+- **A game ends with its command**, so `play_step` finds no running game. Give `play_start` all the steps, or continue where the last one stopped by adding `"recording": "last"`.
+- **Screenshots are files.** The answer names each one under `images`. Without `--images` they go to the temporary folder.
+- **To see the commands**, use `play operations`, and `play operations play_start` for the arguments of one.
+- A command that was refused prints an `error` that says what to do.
 
 ## 3. Make a game
 
@@ -109,7 +117,7 @@ Give the agent an idea in a sentence or a paragraph. This one has worked with tw
 If you are the agent, this order works well:
 
 1. **`doctor`** once. It tries out what this machine can do and says how to fix each gap.
-2. **`project_create`** with a name such as `MothLight`. You get a small working game to change: one scene, one level, a movable player and passing tests.
+2. **`project_create`** with a name such as `MothLight`. You get a small working game to change: the scene in `src/MothLight/MainScene.cs`, the level in `src/MothLight/levels/level1.json`, the pictures in `src/MothLight/assets.json`, and passing tests in `tests`.
 3. **`engine_reference`** with `["overview", "input", "physics", "testing"]`. Ask for all the topics and type names you need in one call. The overview has a complete example scene.
 4. **`files_write`** and **`files_edit`** for scenes, **`level_edit`** for levels, **`asset_add`** for pictures and sounds. You can draw: `pixels` is pixel art as text, `shapes` is vector drawing, `tones` is a sound effect.
 5. **`game_build`**. Errors come back with file, line and column.
@@ -212,5 +220,8 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 ## Remove it
 
-Delete `~/.playhatch` and the folder you cloned.
-Then run `claude mcp remove playhatch --scope user` or `codex mcp remove playhatch`. Your games stay in the games folder and do not need the tools to build: each one carries its own copy of the engine.
+1. Run `claude mcp remove playhatch --scope user` or `codex mcp remove playhatch`.
+2. Delete `~/.playhatch` and the folder you cloned.
+3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux.
+
+Your games stay in the games folder. They do not need the tools to build: each one carries its own copy of the engine.

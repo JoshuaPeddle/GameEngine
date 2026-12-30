@@ -202,7 +202,7 @@
     {
       "name": "files_read",
       "title": "Read a file",
-      "description": "Reads a text file, or shows an image. The 'revision' in the answer can be given when changing the file, to be sure nobody else did in between.",
+      "description": "Reads a text file, or shows an image. 'complete' says whether the end of the file was reached; if not, go on from 'nextLine', and from 'nextCharacter' when a very long line was cut. The 'revision' can be given when changing the file, to be sure nobody else did in between.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -217,6 +217,10 @@
           "lines": {
             "type": "integer",
             "description": "Most lines to return. Defaults to 400."
+          },
+          "fromCharacter": {
+            "type": "integer",
+            "description": "Where in the first line to start, from 1. Only for a line that was cut before."
           }
         },
         "required": [
@@ -325,7 +329,7 @@
     {
       "name": "files_delete",
       "title": "Delete files",
-      "description": "Deletes files from the project: code, levels, images, sounds. Undoable. Fix what referred to them, such as entries in assets.json.",
+      "description": "Deletes files from the project: code, levels, images, sounds. As with replacing, each file has to be as this session last read or wrote it. Undoable. Fix what referred to them, such as entries in assets.json.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -797,6 +801,10 @@
             "type": "boolean",
             "description": "Replace the picture or sound that already has this name."
           },
+          "credit": {
+            "type": "string",
+            "description": "For a file someone else made: who, where it is from and its licence, like 'Kenney, kenney.nl, CC0'. Kept in asset-sources.json."
+          },
           "waitSeconds": {
             "type": "integer",
             "description": "Seconds to wait for a generated image before answering that the job is still running, 0 to 300. Defaults to 45."
@@ -1010,7 +1018,7 @@
     {
       "name": "play_step",
       "title": "Advance the running game",
-      "description": "Plays the running game forward with scripted input and returns the new state and a screenshot. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].",
+      "description": "Plays the running game forward with scripted input and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example steps: [{\"hold\":[\"Right\"],\"ticks\":30},{\"tap\":{\"x\":100,\"y\":80}},{\"ticks\":60,\"screenshot\":true}].",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1307,7 +1315,7 @@
     {
       "name": "release_build",
       "title": "Build a release package",
-      "description": "Builds an optimized package for one platform into the project's artifacts folder: desktop (a program that needs nothing installed), browser (a zip for any web host or itch.io), Android (.apk to install or .aab for Google Play) or iOS (.ipa when signed, otherwise a simulator app). Nothing is uploaded. The first build for a platform downloads its packages and can take several minutes; it continues as a job.",
+      "description": "Builds an optimized package for one platform into the project's artifacts folder: desktop (a program that needs nothing installed), browser (a zip for any web host or itch.io), Android (.apk to install or .aab for Google Play) or iOS (.ipa when signed, otherwise a simulator app). Nothing is uploaded. 'signing' says whose key the finished file carries, read back from the file. The first build for a platform downloads its packages and can take several minutes; it continues as a job.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1333,7 +1341,7 @@
             "properties": {
               "keystoreVariable": {
                 "type": "string",
-                "description": "Name of the environment variable that holds the path of the keystore file."
+                "description": "Name of the environment variable that holds the path of the keystore file. The user declares these names with --signing-variable when starting the server."
               },
               "keystorePasswordVariable": {
                 "type": "string",
@@ -1354,7 +1362,7 @@
               "keyAlias"
             ],
             "additionalProperties": false,
-            "description": "Android only: sign with your own key. Without it, a debug key that stores refuse is used."
+            "description": "Android only: sign with your own key, after the build, which never sees it. Without it, a debug key that stores refuse is used."
           },
           "iosSigning": {
             "type": "object",
@@ -1421,7 +1429,12 @@
       "description": "Takes back the most recent change made to the project's files through these operations, whichever session made it. Refuses, and touches nothing, if one of the files was changed since by something else.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "skipBlocked": {
+            "type": "boolean",
+            "description": "When a change is blocked, because its files were changed since by something else, leave it as it is, forget it and take the next one instead."
+          }
+        },
         "additionalProperties": false
       },
       "annotations": {
@@ -1438,7 +1451,12 @@
       "description": "Makes the change that undo last took back again.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "skipBlocked": {
+            "type": "boolean",
+            "description": "When a change is blocked, because its files were changed since by something else, leave it as it is, forget it and take the next one instead."
+          }
+        },
         "additionalProperties": false
       },
       "annotations": {

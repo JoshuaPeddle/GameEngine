@@ -119,13 +119,14 @@ Arguments:
 
 Read a file. *reads.*
 
-Reads a text file, or shows an image. The 'revision' in the answer can be given when changing the file, to be sure nobody else did in between.
+Reads a text file, or shows an image. 'complete' says whether the end of the file was reached; if not, go on from 'nextLine', and from 'nextCharacter' when a very long line was cut. The 'revision' can be given when changing the file, to be sure nobody else did in between.
 
 Arguments:
 
 - `path` (string, required): Path relative to the project, like src/MyGame/MainScene.cs.
 - `fromLine` (integer): First line to return, from 1.
 - `lines` (integer): Most lines to return. Defaults to 400.
+- `fromCharacter` (integer): Where in the first line to start, from 1. Only for a line that was cut before.
 
 ## files_write
 
@@ -158,7 +159,7 @@ Arguments:
 
 Delete files. *can replace or delete.*
 
-Deletes files from the project: code, levels, images, sounds. Undoable. Fix what referred to them, such as entries in assets.json.
+Deletes files from the project: code, levels, images, sounds. As with replacing, each file has to be as this session last read or wrote it. Undoable. Fix what referred to them, such as entries in assets.json.
 
 Arguments:
 
@@ -260,6 +261,7 @@ Arguments:
 - `frames` (integer): For an imported picture that is a strip: how many frames it holds, left to right.
 - `frameDelayMs` (integer): Milliseconds each frame shows. Defaults to 120.
 - `replace` (boolean): Replace the picture or sound that already has this name.
+- `credit` (string): For a file someone else made: who, where it is from and its licence, like 'Kenney, kenney.nl, CC0'. Kept in asset-sources.json.
 - `waitSeconds` (integer): Seconds to wait for a generated image before answering that the job is still running, 0 to 300. Defaults to 45.
 
 ## game_build
@@ -313,7 +315,7 @@ Arguments:
 
 Advance the running game. *changes.*
 
-Plays the running game forward with scripted input and returns the new state and a screenshot. Example steps: [{"hold":["Right"],"ticks":30},{"tap":{"x":100,"y":80}},{"ticks":60,"screenshot":true}].
+Plays the running game forward with scripted input and returns the new state and a screenshot. The game stays the one play_start built: 'changedSinceBuild' names files that have changed since, which only another play_start picks up. Example steps: [{"hold":["Right"],"ticks":30},{"tap":{"x":100,"y":80}},{"ticks":60,"screenshot":true}].
 
 Arguments:
 
@@ -403,15 +405,15 @@ Arguments:
 
 Build a release package. *changes, uses the network.*
 
-Builds an optimized package for one platform into the project's artifacts folder: desktop (a program that needs nothing installed), browser (a zip for any web host or itch.io), Android (.apk to install or .aab for Google Play) or iOS (.ipa when signed, otherwise a simulator app). Nothing is uploaded. The first build for a platform downloads its packages and can take several minutes; it continues as a job.
+Builds an optimized package for one platform into the project's artifacts folder: desktop (a program that needs nothing installed), browser (a zip for any web host or itch.io), Android (.apk to install or .aab for Google Play) or iOS (.ipa when signed, otherwise a simulator app). Nothing is uploaded. 'signing' says whose key the finished file carries, read back from the file. The first build for a platform downloads its packages and can take several minutes; it continues as a job.
 
 Arguments:
 
 - `platform` (one of `desktop`, `browser`, `android`, `ios`, required)
 - `runtime` (string): Desktop only: osx-arm64, osx-x64, win-x64, win-arm64, linux-x64 or linux-arm64. Defaults to this machine's.
 - `appBundle` (boolean): Android only: make an .aab for Google Play instead of an .apk.
-- `androidSigning` (object): Android only: sign with your own key. Without it, a debug key that stores refuse is used.
-  - `keystoreVariable` (string, required): Name of the environment variable that holds the path of the keystore file.
+- `androidSigning` (object): Android only: sign with your own key, after the build, which never sees it. Without it, a debug key that stores refuse is used.
+  - `keystoreVariable` (string, required): Name of the environment variable that holds the path of the keystore file. The user declares these names with --signing-variable when starting the server.
   - `keystorePasswordVariable` (string, required): Name of the environment variable that holds the keystore password.
   - `keyAlias` (string, required): Alias of the key in the keystore. An alias is not a secret.
   - `keyPasswordVariable` (string): Name of the environment variable that holds the key password. Defaults to the keystore password.
@@ -436,7 +438,9 @@ Undo the last change. *can replace or delete.*
 
 Takes back the most recent change made to the project's files through these operations, whichever session made it. Refuses, and touches nothing, if one of the files was changed since by something else.
 
-No arguments.
+Arguments:
+
+- `skipBlocked` (boolean): When a change is blocked, because its files were changed since by something else, leave it as it is, forget it and take the next one instead.
 
 ## redo
 
@@ -444,4 +448,6 @@ Redo the last undone change. *can replace or delete.*
 
 Makes the change that undo last took back again.
 
-No arguments.
+Arguments:
+
+- `skipBlocked` (boolean): When a change is blocked, because its files were changed since by something else, leave it as it is, forget it and take the next one instead.
