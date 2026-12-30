@@ -29,6 +29,12 @@ public sealed class StepTextList : ListBox
         DoubleTapped += (_, _) => { if (SelectedItem is Line line) Opened?.Invoke(line.Node, line.Row); };
     }
 
+    protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
+    {
+        base.PrepareContainerForItemOverride(container, item, index);
+        if (item is Line line) AutomationProperties.SetName(container, line.Text.Trim());
+    }
+
     public void Show(GraphView? view)
     {
         int at = SelectedIndex;
