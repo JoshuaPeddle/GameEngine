@@ -248,7 +248,7 @@ namespace GameEngine.Editor.Controls
         private void Start(string project)
         {
             _reading?.Cancel();
-            Graph.StopPlaying();
+            Graph.BeginReading();
             _projectFile = project;
             _opened.Clear();
             _texts.Clear();

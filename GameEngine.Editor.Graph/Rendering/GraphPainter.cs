@@ -181,12 +181,16 @@ public static class GraphPainter
         canvas.DrawPath(triangle, head);
     }
 
+    public static SKRect LabelBox(GraphWire wire)
+    {
+        float width = wire.Label.Max(line => GraphMetrics.SmallFont.MeasureText(line)) + 12, height = wire.Label.Count * 15 + 6;
+        return SKRect.Create(wire.LabelAt.X, wire.Bow > 0 ? wire.LabelAt.Y : wire.LabelAt.Y - height / 2, width, height);
+    }
+
     private static void Label(SKCanvas canvas, GraphWire wire)
     {
         var font = GraphMetrics.SmallFont;
-        float width = wire.Label.Max(line => font.MeasureText(line)) + 12, height = wire.Label.Count * 15 + 6;
-        float top = wire.Bow > 0 ? wire.LabelAt.Y : wire.LabelAt.Y - height / 2;
-        var box = SKRect.Create(wire.LabelAt.X, top, width, height);
+        var box = LabelBox(wire);
         using var fill = Fill(Background.WithAlpha(235));
         using var edge = Line(SKColor.Parse("#4A3F66"), 1);
         canvas.DrawRoundRect(box, 5, 5, fill);
@@ -240,8 +244,10 @@ public static class GraphPainter
 
     // All of the graph in a corner, without words: where things are, what is lit or changed, and
     // which part of it is on screen.
-    public static void PaintMap(SKCanvas canvas, GraphView view, SKRect place, SKRect visible, PaintState state)
+    public static void PaintMap(SKCanvas canvas, GraphView view, SKRect place, SKRect visible, PaintState state, bool faint = false)
     {
+        using var layer = new SKPaint { Color = SKColors.White.WithAlpha(faint ? (byte)90 : (byte)255) };
+        canvas.SaveLayer(SKRect.Inflate(place, 2, 2), layer);
         float scale = MapScale(view, place);
         using (var back = Fill(new SKColor(0x1D, 0x20, 0x27, 235))) canvas.DrawRoundRect(place, 6, 6, back);
         using (var edge = Line(CardEdge, 1)) canvas.DrawRoundRect(place, 6, 6, edge);
@@ -261,6 +267,7 @@ public static class GraphPainter
         using var light = Fill(Ink.WithAlpha(24));
         canvas.DrawRect(visible, light);
         canvas.DrawRect(visible, here);
+        canvas.Restore();
         canvas.Restore();
     }
 

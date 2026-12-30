@@ -18,6 +18,7 @@ public sealed class GraphCanvas : Control
     public const float MinimumZoom = 0.05f;
     public const float MaximumZoom = 2.5f;
 
+    private static readonly IBrush Nothing = Brush.Parse(GraphPainter.Background.ToString());
     private static readonly IPen FocusPen = new Pen(Brush.Parse("#7FB2FF"), 2);
 
     private GraphView? graph;
@@ -36,7 +37,8 @@ public sealed class GraphCanvas : Control
             if (fitPending && fillsView) Start();
             else if (fitPending) Fit();
             // What was in the middle stays there when somebody drags the panel's border.
-            else if (change.PreviousSize.Width > 0 && change.WidthChanged) Look(new SKPoint(Pan.X + (float)(change.NewSize.Width - change.PreviousSize.Width) / 2, Pan.Y), Zoom);
+            else if (!change.WidthChanged) SettleMap();
+            else if (change.PreviousSize.Width > 0) Look(new SKPoint(Pan.X + (float)(change.NewSize.Width - change.PreviousSize.Width) / 2, Pan.Y), Zoom);
         };
         GotFocus += (_, _) => InvalidateVisual();
         LostFocus += (_, _) => InvalidateVisual();
@@ -64,9 +66,19 @@ public sealed class GraphCanvas : Control
         graph = view;
         Shown?.Invoke(view);
         (start, fillsView) = (on, littleRoom);
-        if (keepPlace) InvalidateVisual();
+        shownLast = null;
+        if (keepPlace) { SettleMap(); InvalidateVisual(); }
         else if (littleRoom) Start();
         else Fit();
+    }
+
+    // Nothing to show for now, because another game is being read.
+    public void Clear()
+    {
+        gliding++;
+        (graph, start, shownLast, mapAt) = (null, null, null, null);
+        State = new PaintState();
+        InvalidateVisual();
     }
 
     private GraphNode? start;
@@ -104,6 +116,7 @@ public sealed class GraphCanvas : Control
         Zoom = Math.Clamp(zoom, MinimumZoom, MaximumZoom);
         Pan = pan;
         fitPending = false;
+        SettleMap();
         InvalidateVisual();
     }
 
@@ -158,8 +171,53 @@ public sealed class GraphCanvas : Control
             if (all.Left * Zoom + Pan.X >= -1 && all.Top * Zoom + Pan.Y >= -1 && all.Right * Zoom + Pan.X <= width + 1 && all.Bottom * Zoom + Pan.Y <= height + 1) return null;
             float scale = Math.Min(140 / Math.Max(1, all.Width), 170 / Math.Max(1, all.Height)), edge = GraphPainter.MapMargin * 2;
             float wide = Math.Max(36, all.Width * scale + edge), tall = Math.Max(36, all.Height * scale + edge);
-            return SKRect.Create(width - wide - 10, height - tall - 10, wide, tall);
+            var at = mapAt ?? new SKPoint(width, height);
+            return SKRect.Create(Math.Clamp(at.X, 10, width - wide - 10), Math.Clamp(at.Y, 10, height - tall - 10), wide, tall);
         }
+    }
+
+    // The map covers part of a card, because there is no free place for it.
+    public bool MapIsFaint => mapCovers && !overMap;
+
+    private SKPoint? mapAt;
+    private bool mapCovers, overMap, held;
+    // What was brought into view last. The map would rather cover anything else.
+    private SKRect? shownLast;
+
+    // Finds the map a place along the edges where it covers nothing, starting at the bottom right.
+    // Only when the view has come to rest, and it stays where it is while that place is free.
+    private void SettleMap()
+    {
+        if (held || MapPlace is not { } now) return;
+        float width = (float)Bounds.Width, height = (float)Bounds.Height, right = width - now.Width - 10, bottom = height - now.Height - 10;
+        var visible = SKRect.Create(-Pan.X / Zoom, -Pan.Y / Zoom, width / Zoom, height / Zoom);
+        var taken = graph!.Nodes.Select(n => n.Bounds).Concat(graph.Wires.Where(w => w.Label.Count > 0).Select(GraphPainter.LabelBox)).Where(visible.IntersectsWith).Select(OnScreen).ToList();
+        // A card is found by its title, so that is the last part of it to be covered.
+        var titles = graph.Nodes.Where(n => n.HeaderHeight > 0 && visible.IntersectsWith(n.Bounds)).Select(n => OnScreen(SKRect.Create(n.Bounds.Left, n.Bounds.Top, n.Bounds.Width, n.HeaderHeight))).ToList();
+        var shown = shownLast is { } last ? OnScreen(last) : SKRect.Empty;
+
+        var best = new SKPoint(now.Left, now.Top);
+        float least = Covered(best);
+        if (least > 0)
+            foreach (var place in Down(bottom, right).Concat(Across(right, bottom)).Concat(Across(right, 10)).Concat(Down(bottom, 10)))
+            {
+                float covered = Covered(place);
+                if (covered >= least - 0.5f) continue;
+                (best, least) = (place, covered);
+                if (least <= 0) break;
+            }
+        (mapAt, mapCovers) = (best, least > 0);
+        InvalidateVisual();
+
+        static IEnumerable<SKPoint> Down(float bottom, float x) { for (float y = bottom; y >= 10; y -= 12) yield return new SKPoint(x, y); }
+        static IEnumerable<SKPoint> Across(float right, float y) { for (float x = right; x >= 10; x -= 12) yield return new SKPoint(x, y); }
+        SKRect OnScreen(SKRect area) => new(area.Left * Zoom + Pan.X - 4, area.Top * Zoom + Pan.Y - 4, area.Right * Zoom + Pan.X + 4, area.Bottom * Zoom + Pan.Y + 4);
+        float Covered(SKPoint at)
+        {
+            var map = SKRect.Create(at.X, at.Y, now.Width, now.Height);
+            return taken.Sum(area => Shared(area, map)) + titles.Sum(area => Shared(area, map)) * 5 + Shared(shown, map) * 20;
+        }
+        static float Shared(SKRect a, SKRect b) => a.IntersectsWith(b) ? (Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) * (Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top)) : 0;
     }
 
     private bool onMap;
@@ -175,6 +233,7 @@ public sealed class GraphCanvas : Control
     public void Reveal(SKRect area)
     {
         if (Bounds.Width < 1) return;
+        shownLast = area;
         if (Zoom < Readable)
         {
             var (pan, zoom) = Around(area);
@@ -186,13 +245,7 @@ public sealed class GraphCanvas : Control
         float width = (float)Bounds.Width, height = (float)Bounds.Height;
         float x = left < margin || right - left > width - margin * 2 ? margin - left : right > width - margin ? width - margin - right : 0;
         float y = top < margin || bottom - top > height - margin * 2 ? margin - top : bottom > height - margin ? height - margin - bottom : 0;
-        // Nor under the map, which stands in the corner.
-        if (MapPlace is { } map && map.IntersectsWith(new SKRect(left + x, top + y, right + x, bottom + y)))
-        {
-            float aside = right + x + 8 - map.Left;
-            if (left + x - aside >= margin) x -= aside; else y -= bottom + y + 8 - map.Top;
-        }
-        if (Math.Abs(x) + Math.Abs(y) < 1) return;
+        if (Math.Abs(x) + Math.Abs(y) < 1) { SettleMap(); return; }
         Glide(new SKPoint(Pan.X + x, Pan.Y + y), Zoom);
     }
 
@@ -215,7 +268,7 @@ public sealed class GraphCanvas : Control
             Zoom = (float)(size + (zoom - size) * eased);
             Pan = new SKPoint((float)(from.X + (to.X - from.X) * eased), (float)(from.Y + (to.Y - from.Y) * eased));
             InvalidateVisual();
-            if (part < 1) window.RequestAnimationFrame(Next);
+            if (part < 1) window.RequestAnimationFrame(Next); else SettleMap();
         }
     }
 
@@ -229,6 +282,7 @@ public sealed class GraphCanvas : Control
         dragging = false;
         e.Pointer.Capture(this);
         e.Handled = true;
+        held = true;
         onMap = MapPlace is { } map && map.Contains((float)pressed.X, (float)pressed.Y);
         if (onMap) { GoToOnMap(MapPlace!.Value, pressed); return; }
         if (e.ClickCount == 2 && Hit(pressed) is ({ } node, var row)) Opened?.Invoke(node, row);
@@ -247,14 +301,36 @@ public sealed class GraphCanvas : Control
             last = at;
             return;
         }
-        string? hovered = Hit(at).Node?.Id;
+        SetOverMap(MapPlace is { } corner && corner.Contains((float)at.X, (float)at.Y));
+        string? hovered = overMap ? null : Hit(at).Node?.Id;
         if (hovered != state.HoveredNode) State = state with { HoveredNode = hovered };
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        SetOverMap(false);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        held = false;
+    }
+
+    private void SetOverMap(bool over)
+    {
+        if (over == overMap) return;
+        overMap = over;
+        InvalidateVisual();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
         e.Pointer.Capture(null);
+        held = false;
+        SettleMap();
         if (dragging || onMap) return;
         var (node, row) = Hit(e.GetPosition(this));
         Select(node, row);
@@ -340,12 +416,12 @@ public sealed class GraphCanvas : Control
 
     public override void Render(DrawingContext context)
     {
-        if (graph != null) context.Custom(new Draw(new Rect(Bounds.Size), graph, state, Pan, Zoom, MapPlace));
-        else context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        if (graph != null) context.Custom(new Draw(new Rect(Bounds.Size), graph, state, Pan, Zoom, MapPlace, MapIsFaint));
+        else context.FillRectangle(Nothing, new Rect(Bounds.Size));
         if (IsFocused) context.DrawRectangle(FocusPen, new Rect(Bounds.Size).Deflate(1));
     }
 
-    private sealed class Draw(Rect bounds, GraphView graph, PaintState state, SKPoint pan, float zoom, SKRect? map) : ICustomDrawOperation
+    private sealed class Draw(Rect bounds, GraphView graph, PaintState state, SKPoint pan, float zoom, SKRect? map, bool faint) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public bool HitTest(Point p) => bounds.Contains(p);
@@ -365,7 +441,7 @@ public sealed class GraphCanvas : Control
             var visible = SKRect.Create(-pan.X / zoom, -pan.Y / zoom, (float)bounds.Width / zoom, (float)bounds.Height / zoom);
             GraphPainter.Paint(canvas, graph, zoom, visible, state);
             canvas.Restore();
-            if (map is { } place) GraphPainter.PaintMap(canvas, graph, place, visible, state);
+            if (map is { } place) GraphPainter.PaintMap(canvas, graph, place, visible, state, faint);
         }
     }
 }

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -57,6 +58,9 @@ public sealed class LogicPanel : UserControl
     private const string NoPlayNote = "Play is not available on Windows yet: the game would use your real saves instead of a temporary folder.";
     // Said before the button is pressed, since afterwards is too late.
     private readonly TextBlock playNote = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 0, 12, 6), TextWrapping = TextWrapping.Wrap, Text = PlayNote };
+    // Brings that text back once it has been read. Until the first Play it stands there by itself.
+    private readonly ToggleButton aboutPlay = new() { Content = "?", IsVisible = false, Padding = new Thickness(8, 4) };
+    private bool hasPlayed;
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
     private readonly TextBlock nothingHere = new() { Foreground = Ink, FontSize = 13, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock howToGetIt = new() { Foreground = Quiet, FontSize = 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
@@ -105,7 +109,10 @@ public sealed class LogicPanel : UserControl
         Canvas.Opened += OnOpened;
 
         fading.Tick += (_, _) => Fade();
-        tools.Children.AddRange([looks, details, asList, fit, play]);
+        tools.Children.AddRange([looks, details, asList, fit, play, aboutPlay]);
+        AutomationProperties.SetName(aboutPlay, "What Play does");
+        ToolTip.SetTip(aboutPlay, PlayNote);
+        aboutPlay.IsCheckedChanged += (_, _) => TellAboutPlay();
         ToolTip.SetTip(about, "Reading does not run the game's code. Opening a project evaluates its build files, as the editor always has.");
         AutomationProperties.SetName(scenes, "Scene shown in the graph");
         AutomationProperties.SetName(contents, "Parts of the scene");
@@ -190,10 +197,17 @@ public sealed class LogicPanel : UserControl
     {
         play.IsEnabled = !isWindows || allowRealSaves;
         playNote.Text = play.IsEnabled ? PlayNote : NoPlayNote;
+        TellAboutPlay();
+    }
+
+    private void TellAboutPlay()
+    {
+        aboutPlay.IsVisible = ShowsPlay && hasPlayed && play.IsEnabled;
+        playNote.IsVisible = ShowsPlay && !previewFrame.IsVisible && (!aboutPlay.IsVisible || aboutPlay.IsChecked == true);
     }
 
     // A host can show the graph alone, and add Play when it is ready to.
-    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = playNote.IsVisible = value; if (!value) StopPlaying(); } }
+    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = value; TellAboutPlay(); if (!value) StopPlaying(); } }
 
     private bool compact;
 
@@ -318,6 +332,7 @@ public sealed class LogicPanel : UserControl
         status.Text = opened.Compilation.GetTypeByMetadataName("GameEngine.Core.Scene") == null
             ? "The engine could not be found from this project. Build it once, and its scenes appear here."
             : "This project has no scenes.";
+        Say("There is nothing to show yet", status.Text);
         return Task.CompletedTask;
     }
 
@@ -453,7 +468,37 @@ public sealed class LogicPanel : UserControl
     private static string Errors(int count) => count == 1 ? "1 error" : $"{count} errors";
 
     // For a host to say why there is nothing newer to show.
-    public void Tell(string message) => status.Text = message;
+    // With nothing drawn yet it stands in the middle, where somebody looks for the graph.
+    public void Tell(string message)
+    {
+        status.Text = message;
+        if (Canvas.Graph == null) Say("There is nothing to show yet", message);
+    }
+
+    // Another game is being opened. The first reading takes seconds, more on a busy machine, and
+    // the last game's graph must not stand there meanwhile.
+    public void BeginReading()
+    {
+        StopPlaying();
+        reading?.Cancel();
+        (project, shown, scene, previous, unread) = (null, null, null, null, null);
+        history.Clear();
+        toggled.Clear();
+        back.IsEnabled = false;
+        heading.Text = "";
+        ListScenes(null);
+        contents.Items.Clear();
+        Canvas.Clear();
+        list.Show(null);
+        status.Text = "";
+        Say("Reading the game's code\u2026", "The first time takes a few seconds.");
+    }
+
+    private void Say(string what, string how)
+    {
+        (nothingHere.Text, howToGetIt.Text) = (what, how);
+        nothing.IsVisible = true;
+    }
 
     private void Tell(Exception problem) => status.Text = "The graph could not be drawn: " + problem.Message;
 
@@ -573,7 +618,8 @@ public sealed class LogicPanel : UserControl
             if (cancel.IsCancellationRequested) return;
             if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
             previewFrame.IsVisible = true;
-            playNote.IsVisible = false;
+            hasPlayed = true;
+            TellAboutPlay();
             about.IsVisible = !compact;
             await Preview.PlayAsync(traced, cancel.Token, AllowRealSaves);
             // Beside the code the graph needs the room, and the note was there before the press.
@@ -606,7 +652,7 @@ public sealed class LogicPanel : UserControl
         play.Content = "Play and trace";
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
-        playNote.IsVisible = ShowsPlay;
+        TellAboutPlay();
         about.IsVisible = true;
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
         if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
