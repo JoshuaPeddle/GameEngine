@@ -50,6 +50,15 @@ public class PlayTests
         Assert.That(Directory.Exists(game.Folder), Is.False);
     }
 
+    // What the panel tells people on Windows. Should this ever fail, Play can be offered there.
+    [Test, Platform("Win")]
+    public async Task OnWindowsPlayRefusesByItself()
+    {
+        var (compilation, scene) = Sources.Scene(Sources.EmptyInitialize);
+        var refused = await Assert.ThrowsAsync<TraceException>(async () => (await TracedScene.Compile(compilation, scene, "").StartAsync(320, 200)).Dispose());
+        Assert.That(refused!.Message, Does.Contain("your real saves"));
+    }
+
     // The check comes first: by the time a scene exists, its constructor may have written a file.
     [Test]
     public async Task NothingOfTheGameRunsWhereItsFilesCannotBeKeptApart()

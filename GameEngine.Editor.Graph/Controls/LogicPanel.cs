@@ -54,6 +54,7 @@ public sealed class LogicPanel : UserControl
     private readonly HashSet<string> toggled = [];
     private readonly LogicWorkspace workspace;
     private const string PlayNote = "Play runs the game's own code with your permissions, like starting the game. Its saves go to a temporary folder. This is not a sandbox for code you do not trust.";
+    private const string NoPlayNote = "Play is not available on Windows yet: the game would use your real saves instead of a temporary folder.";
     // Said before the button is pressed, since afterwards is too late.
     private readonly TextBlock playNote = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 0, 12, 6), TextWrapping = TextWrapping.Wrap, Text = PlayNote };
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
@@ -86,6 +87,7 @@ public sealed class LogicPanel : UserControl
         sourceScroll = new ScrollViewer { Content = source, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         previewFrame = new Border { Child = Preview, Height = 270, Background = Brushes.Black, IsVisible = false };
 
+        OfferPlay();
         var fit = new Button { Content = "Whole scene" };
         ToolTip.SetTip(fit, "Everything the scene does, seen from further away");
         fit.Click += (_, _) => { if (Page is not LogicPage.Overview) Open(new LogicPage.Overview()); Canvas.Fit(whole: true); };
@@ -163,7 +165,21 @@ public sealed class LogicPanel : UserControl
 
     // On a system where the game would still use the player's own folders, Play stays off unless
     // the host turns this on.
-    public bool AllowRealSaves { get; set; }
+    public bool AllowRealSaves { get => allowRealSaves; set { allowRealSaves = value; OfferPlay(); } }
+
+    private bool allowRealSaves;
+
+    // Windows decides where a program's folders are without asking whoever started it, so a game
+    // would write over the player's own saves. The game's process checks this again by itself.
+    internal bool IsWindows { get => isWindows; set { isWindows = value; OfferPlay(); } }
+
+    private bool isWindows = OperatingSystem.IsWindows();
+
+    private void OfferPlay()
+    {
+        play.IsEnabled = !isWindows || allowRealSaves;
+        playNote.Text = play.IsEnabled ? PlayNote : NoPlayNote;
+    }
 
     // A host can show the graph alone, and add Play when it is ready to.
     public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = playNote.IsVisible = value; if (!value) StopPlaying(); } }
