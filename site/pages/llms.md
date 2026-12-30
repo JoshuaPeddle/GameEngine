@@ -57,7 +57,9 @@ Start a new session, then call `doctor`, then `engine_reference` with `["overvie
 
 ## Optional
 
+{{#live}}
 - [All pages in one file]({{site}}llms-full.txt)
+{{/live}}
 - [Sample games]({{site}}demos.md): written by hand in C#
 - [Scripting guide](https://raw.githubusercontent.com/{{owner}}/{{repoName}}/master/docs/16-scripting.md): patterns, quiet failures and costs
 - [Engine reference](https://raw.githubusercontent.com/{{owner}}/{{repoName}}/master/docs/engine-reference.md): components, input, assets, level files

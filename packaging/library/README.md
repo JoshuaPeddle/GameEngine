@@ -10,6 +10,6 @@ These packages are parts of [GameEngine](https://joshuapeddle.com/GameEngine/), 
 | `GameEngine.UI.Avalonia` | Buttons, panels and themes for games |
 | `GameEngine.Templates` | The `dotnet new` template for a game |
 
-- [Write a game in C#](https://joshuapeddle.com/GameEngine/csharp/)
+- [Write a game in C#](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/write-in-csharp.md)
 - [Engine reference](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/engine-reference.md)
 - [Source](https://github.com/JoshuaPeddle/GameEngine) and [issues](https://github.com/JoshuaPeddle/GameEngine/issues)

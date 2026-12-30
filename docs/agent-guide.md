@@ -4,9 +4,8 @@
 
 GameEngine is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same. **If you are an agent setting this up for someone,** tell them what you are about to install and where, do steps 1 and 2, and ask them to start a new session.
 
-- Plain text of this page: https://joshuapeddle.com/GameEngine/agents.md
-- Every tool with its arguments: https://joshuapeddle.com/GameEngine/tools.md
-- Everything in one file: https://joshuapeddle.com/GameEngine/llms-full.txt
+- Plain text of this page: https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-guide.md
+- Every tool with its arguments: https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-tools.md
 
 ## What you need
 
@@ -106,7 +105,7 @@ play --project MyGame tests_run
 
 ## 3. Make a game
 
-Give the agent an idea in a sentence or a paragraph. [This request](https://joshuapeddle.com/GameEngine/moth-light.md) worked with two different assistants.
+Give the agent an idea in a sentence or a paragraph. [This request](moth-light.md) worked with two different assistants.
 
 If you are the agent, this order works well:
 

@@ -4,14 +4,14 @@ What only the owner can do to make the tool public, in order. Everything else is
 
 **The name.** The product has no final name. Everything uses a working title, and this page says "(name)" and "(id)" where the real ones will go. They live only in [`site/product.json`](../site/product.json), and CI fails when another file holds them.
 
-**How the install promise is kept honest.** Anyone can register a package id that nobody has published yet. So no file in this repository may tell people to install a package that this project has not published. CI searches every file for such commands. The install command appears in the README, the site and `llms.txt` only when `published` in `site/product.json` holds a version. The check `Ready for the public` then asks nuget.org for that version, and whether it belongs to the account in `nugetOwner`. The site is not deployed when that fails. The package's own readme and its registry record are made at release and are never committed.
+**How the install promise is kept honest.** Anyone can register a package id that nobody has published yet. So no file in this repository may tell people to install a package that this project has not published. CI searches every file for such commands. The install command appears in the README, the site and `llms.txt` only when `published` in `site/product.json` holds a version. The check `Ready for the public` then asks nuget.org for that version, and whether it belongs to the account in `nugetOwner`. The new site is not deployed when that fails. While `nameConfirmed` is `false`, the check says so and passes, and joshuapeddle.com/GameEngine goes on showing only the demo. The package's own readme and its registry record are made at release and are never committed.
 
 ## 1. Choose the name, before anything is published
 
 - **Needs:** a name, and a trademark search for software and games in the countries that matter to you, by you or a professional. Start with [Canada](https://ised-isde.canada.ca/cipo/trademark-search/srch), the [USA](https://tmsearch.uspto.gov/), the [EU](https://euipo.europa.eu/eSearch/) and [WIPO](https://branddb.wipo.int/). Nothing in this repository is a legal check.
 - **Also look for earlier use:** search the web for the name with "game", open every web address that starts with it, and look at what was there before. A trademark can outlive a service.
 - **Claim first, write later.** Register the web address and the accounts you want before the name appears in this repository, because it is public.
-- **Then** set `name`, `packageId`, `command` and `nameConfirmed` in `site/product.json`, and run `dotnet run site/build.cs -- write`. The working title's package id belongs to someone else on nuget.org, so nothing can be published under it.
+- **Then** set `name`, `packageId`, `command` and `nameConfirmed` in `site/product.json`, and run `dotnet run site/build.cs -- write`. Merging that deploys the new site. When you have seen it there, set `siteIsLive` to `true` and run `write` again: until then the README links to files in the repository. The working title's package id belongs to someone else on nuget.org, so nothing can be published under it.
 
 ## 2. Get the web address
 

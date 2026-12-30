@@ -288,7 +288,7 @@ When a frame is slow, `engine.StartScriptStats()` measures game logic and
 
 ## Web client
 
-Play [Emberbrook on the web](https://joshuapeddle.com/GameEngine/play/).
+Play [Emberbrook on the web](https://joshuapeddle.com/GameEngine/).
 
 The browser build opens Emberbrook directly; Q returns to the complete demo menu.
 Progress is saved in this browser using local storage. The first visit downloads

@@ -56,7 +56,8 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 
 ## The public pages
 
-`README.md`, `docs/agent-guide.md`, `docs/agent-tools.md` and `packaging/library/README.md` are generated. Change
+`README.md`, `llms.txt`, `packaging/library/README.md` and the pages in `docs/` that say so in their
+first line are generated. Change
 `site/product.json`, `site/pages` or `site/parts`, then:
 
 ```bash

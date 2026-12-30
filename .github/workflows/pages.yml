@@ -22,9 +22,18 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - uses: actions/configure-pages@v6
-      # The site is not published while the name is open, or while it tells people to install a
-      # package that nuget.org does not have.
+      # While the product has only a working title, the demo is published as it always was. The new
+      # site takes its place once site/product.json says that the name is confirmed.
+      - name: Choose between the demo and the new site
+        id: what
+        run: |
+          confirmed=$(jq .nameConfirmed site/product.json)
+          echo "site=$confirmed" >> "$GITHUB_OUTPUT"
+          if [ "$confirmed" != true ]; then
+            echo "::notice::The name is not confirmed, so only the demo is published, as before."
+          fi
       - name: Check the public claims
+        if: steps.what.outputs.site == 'true'
         run: |
           dotnet run site/build.cs -- ready
           dotnet run site/build.cs -- check
@@ -42,8 +51,15 @@ jobs:
           test -f artifacts/browser/wwwroot/index.html
           test -f artifacts/browser/wwwroot/main.js
           test -f artifacts/browser/wwwroot/_framework/dotnet.js
+      - name: Publish the demo alone
+        if: steps.what.outputs.site != 'true'
+        run: |
+          mkdir -p artifacts/site
+          cp -R artifacts/browser/wwwroot/. artifacts/site/
+          touch artifacts/site/.nojekyll
       # The pages are plain files at the root; the game is in play/.
       - name: Build the pages
+        if: steps.what.outputs.site == 'true'
         run: |
           dotnet run site/build.cs -- build artifacts/site
           mkdir -p artifacts/site/play

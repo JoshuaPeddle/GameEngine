@@ -8,6 +8,7 @@ New here? Start with the [README](../README.md).
 |---|---|
 | [Agent guide](agent-guide.md) | Set up an AI agent, make a first game, recover from mistakes |
 | [Agent tools](agent-tools.md) | Every MCP tool with its arguments, generated from the server |
+| [Write a game in C#](write-in-csharp.md) | Start by hand, without an agent |
 | [Engine reference](engine-reference.md) | Components, input, assets, level files, embedding, testing |
 | [Scripting](16-scripting.md) | Writing games in C#: patterns, quiet failures, costs |
 | [Compiler warnings](20-analyzer.md) | `GAME001` to `GAME007`, and how to turn one off |
@@ -16,6 +17,9 @@ New here? Start with the [README](../README.md).
 | [Frame pacing](14-frame-pacing.md) | Saving battery when nothing moves |
 | [UI kit](13-ui-kit.md) | Buttons, panels and themes |
 | [Phones](09-mobile-platforms.md) and [sound](11-platform-audio.md) | What each platform needs |
+| [Sample games](sample-games.md) | How to play and run them |
+| [Moth Light](moth-light.md) | One request, two assistants, and what they made. The [record](moth-light-record.md) has the numbers. |
+| [Compared with other engines](compared-with-other-engines.md) | When to choose another one |
 
 ## For the maintainers
 

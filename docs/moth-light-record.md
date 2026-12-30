@@ -1,6 +1,6 @@
 # Record of the Moth Light runs
 
-The numbers on the [Moth Light page](https://joshuapeddle.com/GameEngine/moth-light/) come from the logs of three runs on 2026-12-29. The logs are not published, because they hold paths and names from a private computer. This page lists what they say.
+The numbers on the [Moth Light page](moth-light.md) come from the logs of three runs on 2026-12-29. The logs are not published, because they hold paths and names from a private computer. This page lists what they say.
 
 Two assistants took part. They are not named here. The first ran twice, the second once. Each run was started once and nobody typed anything until it ended.
 

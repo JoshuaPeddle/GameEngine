@@ -5,15 +5,15 @@
 
 // Everything the public reads comes from site/product.json, site/pages and site/parts.
 //
-//   dotnet run site/build.cs -- write                 write README.md, docs/agent-*.md and packaging/library
+//   dotnet run site/build.cs -- write                 write README.md, llms.txt, packaging/library and pages in docs/
 //   dotnet run site/build.cs -- build [folder]        write the web site (artifacts/site)
 //   dotnet run site/build.cs -- check                 are the written files current, links alive, claims allowed?
-//   dotnet run site/build.cs -- ready                 is the name chosen, and is a published version really there?
+//   dotnet run site/build.cs -- ready                 is what the pages say about a release true?
 //   dotnet run site/build.cs -- tools <server ...>    ask the MCP server for its tools and save them
 //   dotnet run site/build.cs -- records <version>     at release: the tool package's records, in artifacts/packaging/tool
 //   dotnet run site/build.cs -- start <program ...>   start the server as server.json says, and compare its tools
 //   dotnet run site/build.cs -- root                  print an llms.txt for the top of the domain this site is in
-//   dotnet run site/build.cs -- links                 try every outside link
+//   dotnet run site/build.cs -- links [file ...]      try every outside link of these files, or of every page
 
 using System.Diagnostics;
 using System.Net;
@@ -40,6 +40,8 @@ var repository = Setting("repository");
 var repositoryName = repository[(repository.LastIndexOf('/') + 1)..];
 var command = Setting("command");
 var registryName = $"io.github.{Setting("owner")}/{command}";
+var live = product["siteIsLive"]!.GetValue<bool>();
+var nameConfirmed = product["nameConfirmed"]!.GetValue<bool>();
 var merged = Directory.Exists(Path.Combine(root, Setting("serverProject")));
 
 const string MothRequest = """
@@ -51,7 +53,18 @@ const string MothRequest = """
     """;
 const string MothAlt = "Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.";
 
-string[] pageNames = ["index", "agents", "tools", "csharp", "demos", "moth-light", "compare"];
+// Every page of the site, and the copy of it in the repository.
+var pages = new Dictionary<string, string>
+{
+    ["index"] = "README.md",
+    ["agents"] = "docs/agent-guide.md",
+    ["tools"] = "docs/agent-tools.md",
+    ["csharp"] = "docs/write-in-csharp.md",
+    ["demos"] = "docs/sample-games.md",
+    ["moth-light"] = "docs/moth-light.md",
+    ["compare"] = "docs/compared-with-other-engines.md"
+};
+string[] pageNames = [.. pages.Keys];
 
 return args.FirstOrDefault() switch
 {
@@ -63,7 +76,7 @@ return args.FirstOrDefault() switch
     "records" => Records(args.ElementAtOrDefault(1)),
     "start" => Start(args[1..]),
     "root" => DomainRoot(),
-    "links" => await Links(),
+    "links" => await Links(args[1..]),
     _ => Fail("Say one of: write, build, check, ready, tools, records, start, root, links.")
 };
 
@@ -75,7 +88,7 @@ string Fill(string text, bool html = false, bool forPackage = false)
     while (text.Contains("{{> "))
         text = Regex.Replace(text, @"\{\{> ([\w-]+)\}\}\n?", match => File.ReadAllText(Path.Combine(siteFolder, "parts", match.Groups[1].Value + ".md")));
 
-    foreach (var (name, on) in new[] { ("published", isPublished), ("merged", merged), ("html", html) })
+    foreach (var (name, on) in new[] { ("published", isPublished), ("merged", merged), ("html", html), ("live", live || html) })
     {
         text = Regex.Replace(text, $@"\{{\{{#{name}\}}\}}\n?(.*?)\{{\{{/{name}\}}\}}\n?", on ? "$1" : "", RegexOptions.Singleline);
         text = Regex.Replace(text, $@"\{{\{{\^{name}\}}\}}\n?(.*?)\{{\{{/{name}\}}\}}\n?", on ? "" : "$1", RegexOptions.Singleline);
@@ -241,13 +254,42 @@ Dictionary<string, string> Written()
     string Generated(string from) => $"<!-- Generated from site/{from}. Change that file, then run: dotnet run site/build.cs -- write -->\n\n";
     string Body(string page, bool forPackage = false) => Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", page + ".md")), forPackage: forPackage);
 
-    return new Dictionary<string, string>
+    var written = new Dictionary<string, string>
     {
-        ["README.md"] = Generated("pages/readme.md") + Body("readme"),
-        ["docs/agent-guide.md"] = Generated("pages/agents.md") + Page("agents", false).Body,
-        ["docs/agent-tools.md"] = Generated("tools.json") + Page("tools", false).Body,
-        ["packaging/library/README.md"] = Body("package-library")
+        ["README.md"] = Generated("pages/readme.md") + Located(Body("readme"), ""),
+        ["llms.txt"] = Located(Body("llms"), null),
+        ["packaging/library/README.md"] = Located(Body("package-library"), null, "blob")
     };
+    foreach (var (page, copy) in pages.Where(page => page.Key != "index"))
+        written[copy] = Generated(page == "tools" ? "tools.json" : $"pages/{page}.md") + Located(Page(page, false).Body, "docs");
+    return written;
+}
+
+// Until the new site is there, its addresses in the repository's own files become files beside them.
+// A link is relative to the folder of the file that holds it. An address that is there to be copied,
+// or that is in a file read from elsewhere, is complete.
+string Located(string text, string? folder, string whole = "raw")
+{
+    if (live)
+        return text;
+
+    return Regex.Replace(text, $@"(\]\()?{Regex.Escape(site)}([^\s)""<>`#]*)(#[^\s)""<>`]*)?", match =>
+    {
+        var rest = match.Groups[2].Value;
+        // The demo is at the top of the old site, and in play/ of the new one.
+        if (rest is "" or "play/")
+            return match.Groups[1].Value + site;
+
+        var page = Regex.Match(rest, @"^([\w-]+)(?:\.md|/)$").Groups[1].Value;
+        var file = pages.TryGetValue(page, out var copy) ? copy : rest.StartsWith("assets/") ? "site/" + rest : rest;
+        var link = match.Groups[1].Success;
+        var target = link && folder != null
+            ? Path.GetRelativePath(Path.Combine(root, folder), Path.Combine(root, file)).Replace('\\', '/')
+            : whole == "raw" || !link
+                ? $"https://raw.githubusercontent.com/{Setting("owner")}/{repositoryName}/master/{file}"
+                : $"{repository}/blob/master/{file}";
+        return match.Groups[1].Value + target + match.Groups[3].Value;
+    });
 }
 
 // The tool package's own records promise a command and a version, so they are made for one release
@@ -256,12 +298,12 @@ int Records(string? version)
 {
     if (version == null || !Regex.IsMatch(version, @"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$"))
         return Fail("Give the version, for example 0.1.0, or 0.1.0-trial for a package that stays on this machine.");
-    if (!version.EndsWith("-trial") && !product["nameConfirmed"]!.GetValue<bool>())
+    if (!version.EndsWith("-trial") && !nameConfirmed)
         return Fail("The name is not confirmed: step 1 of docs/release-checklist.md.");
 
     var folder = Path.Combine(root, "artifacts", "packaging", "tool");
     Directory.CreateDirectory(folder);
-    File.WriteAllText(Path.Combine(folder, "README.md"), Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "package-tool.md")), forPackage: true));
+    File.WriteAllText(Path.Combine(folder, "README.md"), Located(Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "package-tool.md")), forPackage: true), null, "blob"));
     File.WriteAllText(Path.Combine(folder, "server.json"), ServerRecord(version).ToJsonString(pretty) + "\n");
     File.WriteAllText(Path.Combine(folder, "Tool.props"), ToolProperties(version));
     Console.WriteLine(folder);
@@ -405,7 +447,7 @@ int Build(string output)
     void SavePage(string path, string title, string description, string body, string toRoot, string? plain, string structured)
     {
         var content = Markdown.ToHtml(body, markdown)
-            .Replace("<table>", "<div class=\"table\" tabindex=\"0\" role=\"region\" aria-label=\"Table, scrolls sideways\"><table>").Replace("</table>", "</table></div>")
+            .Replace("<table>", "<div class=\"table\"><table>").Replace("</table>", "</table></div>")
             .Replace("<th>", "<th scope=\"col\">");
         var address = site + path.Replace("index.html", "");
         var values = new Dictionary<string, string>
@@ -551,18 +593,22 @@ int Check()
         Directory.Delete(output, true);
     }
 
-    foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "docs"), "*.md").Append(Path.Combine(root, "README.md")).Append(Path.Combine(root, "AGENTS.md")))
+    foreach (var name in Tracked().Where(name => name is "README.md" or "AGENTS.md" or "llms.txt" or "packaging/library/README.md" || (name.StartsWith("docs/") && name.EndsWith(".md"))))
     {
-        var name = Path.GetRelativePath(root, file);
-        var text = File.ReadAllText(file);
-        foreach (Match link in Regex.Matches(Regex.Replace(text, "```.*?```", "", RegexOptions.Singleline), @"\]\(([^)\s]+)\)"))
+        var folder = Path.GetDirectoryName(Path.Combine(root, name))!;
+        var text = Regex.Replace(File.ReadAllText(Path.Combine(root, name)), "```.*?```", "", RegexOptions.Singleline);
+        foreach (Match link in Regex.Matches(text, @"\]\(([^)\s]+)\)|src=""([^""]+)"""))
         {
-            var target = link.Groups[1].Value;
-            if (target.Contains("://") || target.StartsWith('#') || target.StartsWith("mailto:"))
-                continue;
-            if (!Path.Exists(Path.Combine(Path.GetDirectoryName(file)!, target.Split('#')[0])))
+            var target = link.Groups[1].Success ? link.Groups[1].Value : link.Groups[2].Value;
+            if (!target.Contains("://") && !target.StartsWith('#') && !target.StartsWith("mailto:") && !Path.Exists(Path.Combine(folder, target.Split('#')[0])))
                 problems.Add($"{name} links to {target}, which is not there.");
         }
+
+        foreach (Match address in Regex.Matches(text, @"https?://[^\s)""<>`]+"))
+            if (OwnFile(address.Value) is { } own && !Path.Exists(Path.Combine(root, own)))
+                problems.Add($"{name} links to {own} in this repository, which is not there.");
+            else if (!live && address.Value.StartsWith(site) && address.Value.TrimEnd('.', ',') != site)
+                problems.Add($"{name} links to {address.Value}, and the new site is not live yet.");
     }
 
     foreach (var name in Tracked())
@@ -662,8 +708,14 @@ IEnumerable<string> MissingNotices()
 
 async Task<int> Ready()
 {
-    if (!product["nameConfirmed"]!.GetValue<bool>())
-        return Fail($"{Setting("name")} is not a confirmed name. Do step 1 of docs/release-checklist.md, then set nameConfirmed in site/product.json.");
+    if (!nameConfirmed && (published != null || live))
+        return Fail("The pages count on a release or on the new site, and the name is not confirmed. Do step 1 of docs/release-checklist.md first.");
+    if (!nameConfirmed)
+    {
+        Note($"{Setting("name")} is a working title, so the new site is not deployed and nothing can be released. That is as it should be until step 1 of docs/release-checklist.md is done.");
+        return 0;
+    }
+
     if (published == null)
     {
         Console.WriteLine("The name is set. The pages do not tell anyone to install a package.");
@@ -689,32 +741,43 @@ async Task<int> Ready()
     return 0;
 }
 
-async Task<int> Links()
+// A file of this repository that an address leads to on master, or null. It may be new in this change.
+string? OwnFile(string address)
+{
+    var own = Regex.Match(address, $"^(?:{Regex.Escape(repository)}/(?:blob|tree)|https://raw.githubusercontent.com/{Setting("owner")}/{repositoryName})/master/([^#]+)");
+    return own.Success ? own.Groups[1].Value.TrimEnd('.', ',') : null;
+}
+
+async Task<int> Links(string[] files)
 {
     using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (link check)");
-    var text = string.Join('\n', pageNames.Select(name => Page(name, false).Body)) + string.Join('\n', Written().Where(file => file.Key.EndsWith(".md")).Select(file => file.Value))
-        + Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "llms.md")));
-    var addresses = Regex.Matches(text, @"https?://[^\s)""<>`]+").Select(match => match.Value.TrimEnd('.', ',', ':')).Where(address => !address.StartsWith(site)).Distinct().Order();
+    var text = string.Join('\n', files.Length > 0
+        ? files.Select(file => File.ReadAllText(Path.Combine(root, file)))
+        : Written().Values);
+    var addresses = Regex.Matches(text, @"https?://[^\s)""<>`]+").Select(match => match.Value.TrimEnd('.', ',', ':').Split('#')[0]).Distinct().Order();
     var failed = 0;
     foreach (var address in addresses)
     {
-        // Files of this repository may be new in this change, so look for them here.
-        var own = Regex.Match(address, $"^(?:{Regex.Escape(repository)}/(?:blob|tree)|https://raw.githubusercontent.com/{Setting("owner")}/{repositoryName})/master/([^#]+)");
-        if (own.Success)
+        if (OwnFile(address) is { } own)
         {
-            if (!Path.Exists(Path.Combine(root, own.Groups[1].Value)))
-            {
-                failed++;
-                Console.WriteLine($"missing {address}");
-            }
-
+            if (Path.Exists(Path.Combine(root, own)))
+                continue;
+            failed++;
+            Console.WriteLine($"missing {address}");
             continue;
         }
 
-        string result;
-        try { result = ((int)(await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead)).StatusCode).ToString(); }
-        catch (Exception problem) { result = problem.Message; }
+        // A site that stumbles once is not a dead link.
+        var result = "";
+        for (var attempt = 0; attempt < 3 && result != "200"; attempt++)
+        {
+            if (attempt > 0)
+                await Task.Delay(TimeSpan.FromSeconds(3));
+            try { result = ((int)(await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead)).StatusCode).ToString(); }
+            catch (Exception problem) { result = problem.Message; }
+        }
+
         if (result != "200")
             failed++;
         Console.WriteLine($"{result} {address}");
@@ -722,6 +785,9 @@ async Task<int> Links()
 
     return failed == 0 ? 0 : 1;
 }
+
+// GitHub shows a line like this on the page of the run.
+static void Note(string text) => Console.WriteLine((Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? "::notice::" : "") + text);
 
 static int Fail(string problem)
 {

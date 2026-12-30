@@ -4,7 +4,7 @@
 
 This page is generated from the list the MCP server gives its clients, so names, arguments and descriptions are the server's own words. There are 29 tools. If your client shows something different, your client is right about the version you have.
 
-New here? Start with the [agent guide](https://joshuapeddle.com/GameEngine/agents.md).
+New here? Start with the [agent guide](agent-guide.md).
 
 | Tool | What it does | Effect |
 |---|---|---|

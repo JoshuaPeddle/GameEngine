@@ -23,11 +23,14 @@
   "_toolArguments": "What the installed command needs before its options to act as an MCP server. Nothing public shows it until the package is published, and the release starts the server with it first.",
   "toolArguments": ["mcp"],
 
-  "_nameConfirmed": "Set to true after the trademark search in step 1 of docs/release-checklist.md. Until then the release gate fails and the site is not deployed.",
+  "_nameConfirmed": "Set to true after step 1 of docs/release-checklist.md. Until then the new site is not deployed and no release can be made.",
   "nameConfirmed": false,
 
   "_comparisonChecked": "When the facts in site/pages/compare.md were last checked against their sources.",
   "comparisonChecked": "2026-12-29",
+
+  "_siteIsLive": "Set to true once the new site is deployed. Until then the README, llms.txt and docs link to files in this repository, because a link to a page that is not there yet helps nobody.",
+  "siteIsLive": false,
 
   "tagline": "Describe a 2D game. Your AI agent builds it, plays it and packages it.",
   "shortDescription": "Free, open source 2D game engine that AI agents drive over MCP: build, play, test, package.",

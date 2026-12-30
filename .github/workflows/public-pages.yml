@@ -43,6 +43,9 @@ jobs:
       - name: Check files, links and claims
         run: dotnet run site/build.cs -- check
 
+      - name: Try every link in the README and llms.txt
+        run: dotnet run site/build.cs -- links README.md llms.txt
+
       # The registry tells clients how to start the packed tool. So pack it, install it from its
       # folder alone, and start it with those arguments and no others.
       - name: Start the packed tool as its registry record says
@@ -63,8 +66,8 @@ jobs:
           dotnet run site/build.cs -- records 0.0.0-trial
           pipx run check-jsonschema --schemafile "$(jq -r '."$schema"' artifacts/packaging/tool/server.json)" artifacts/packaging/tool/server.json
 
-  # Fails until the name is confirmed, and whenever the pages tell people to install a version that
-  # nuget.org does not have from the project's own account. Make this a required check to keep such a change out of master.
+  # Fails when the pages tell people to install a version that nuget.org does not have from the
+  # project's own account. Says so, and passes, while there is only a working title.
   ready:
     name: Ready for the public
     runs-on: ubuntu-latest

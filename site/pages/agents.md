@@ -8,7 +8,9 @@ description: Set up {{name}} in Claude Code, Codex or any stdio MCP client, make
 
 - Plain text of this page: {{site}}agents.md
 - Every tool with its arguments: {{site}}tools.md
+{{#live}}
 - Everything in one file: {{site}}llms-full.txt
+{{/live}}
 
 ## What you need
 
