@@ -334,6 +334,8 @@ public class LogicGraphTests
         var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(list);
         Assert.That(Spoken(peer).ToList(), Has.Some.Contains("if score > 3: Win"));
 
+        Assert.That(list.GetRealizedContainers().Select(c => Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(c).GetName()), Has.Some.EqualTo("Win").And.None.Empty, "an item says its own name");
+
         list.SelectedItem = list.Items.OfType<StepTextList.Line>().First(l => l.Text.Trim() == "Score = 100");
         list.ScrollIntoView(list.SelectedIndex);
         Dispatcher.UIThread.RunJobs();
@@ -392,6 +394,10 @@ public class LogicGraphTests
         Dispatcher.UIThread.RunJobs();
         Assert.That((Code.IsEffectivelyVisible, Graph.IsEffectivelyVisible), Is.EqualTo((false, true)));
         Assert.That(Graph.Bounds.Width, Is.GreaterThan(600));
+
+        var win = Graph.Canvas.Graph!.Nodes.First(n => n.Title == "Win");
+        Graph.Canvas.Select(win, win.Rows.First(r => r.Text == "Score = 100"));
+        Wait(() => _panel.PointedLine == 15 && Code.IsEffectivelyVisible);
 
         _window.Width = 1500;
         Dispatcher.UIThread.RunJobs();
@@ -705,6 +711,7 @@ public class LogicGraphTests
         var start = Code.Text;
 
         var typed = 0;
+        var (keysWith, keysWithout, keyPress) = (new List<double>(), new List<double>(), 0.0);
         Type(10);
         // In turns, so that other work on the machine meets both alike. It can only add to a wait,
         // so the calmest round of each says what the graph itself costs.
@@ -713,8 +720,12 @@ public class LogicGraphTests
         {
             Shown(true);
             with.Add(Type(20));
+            keysWith.Add(keyPress);
+            // Or the last graph would land in a round that is meant to be without one.
+            Wait(() => _panel.IsSettled, 60);
             Shown(false);
             without.Add(Type(20));
+            keysWithout.Add(keyPress);
         }
 
         Shown(true);
@@ -726,7 +737,12 @@ public class LogicGraphTests
 
         foreach (var (name, rounds) in new[] { ("with the graph", with), ("without", without) })
             TestContext.Out.WriteLine($"key presses wait {name}, in ms, middle / 99th of 100 / longest, by round: {string.Join(", ", rounds.Select(Told))}");
+        TestContext.Out.WriteLine($"a key press itself, middle, by round: {string.Join(", ", keysWith.Select(k => $"{k:0.0}"))} with the graph, {string.Join(", ", keysWithout.Select(k => $"{k:0.0}"))} without");
+        // A little on most of the time, a little on every key, and a freeze each time a new graph
+        // lands, which the first two would not notice.
         Assert.That(with.Min(Slow), Is.LessThan(Math.Max(50, without.Min(Slow) * 3)));
+        Assert.That(keysWith.Min(), Is.LessThan(keysWithout.Min() + 15));
+        Assert.That(with.Min(took => took[^1]), Is.LessThan(Math.Max(150, without.Min(took => took[^1]) * 3)));
 
         void Shown(bool shown)
         {
@@ -740,10 +756,11 @@ public class LogicGraphTests
         // a key pressed at that moment has to wait for, so all of it is measured.
         List<double> Type(int keys)
         {
-            var took = new List<double>();
+            var (took, pressed) = (new List<double>(), new List<double>());
             for (var i = 0; i < keys; i++)
             {
                 Busy(() => Code.Document.Insert(at + typed++, "a"));
+                pressed.Add(took[^1]);
                 for (var pause = Stopwatch.StartNew(); pause.ElapsedMilliseconds < (typed % 10 == 0 ? 2500 : 60);)
                 {
                     Thread.Sleep(5);
@@ -763,6 +780,8 @@ public class LogicGraphTests
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             }
 
+            pressed.Sort();
+            keyPress = pressed[pressed.Count / 2];
             took.Sort();
             return took;
         }

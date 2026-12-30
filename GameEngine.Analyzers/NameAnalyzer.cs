@@ -38,7 +38,7 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             if (EngineTypes.Find(start.Compilation) is not { } types) return;
-            var origins = new Origins(start.Compilation);
+            var origins = new Origins(start.Compilation, types.Assets);
             origins.Register(start);
             var project = new Project(types, origins);
             start.RegisterOperationAction(operation => project.Call((IInvocationOperation)operation.Operation), OperationKind.Invocation);
@@ -55,8 +55,8 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
     private sealed class Project(EngineTypes types, Origins origins)
     {
         private readonly ConcurrentBag<(IOperation Assets, string Section, string Kind, string Name, Location Location)> assetLookups = [];
-        private readonly ConcurrentBag<(string Tag, Location Location)> tagLookups = [];
-        private readonly ConcurrentBag<(string Value, Location Location)> literals = [];
+        private readonly ConcurrentBag<(string Tag, SyntaxNode Written)> tagLookups = [];
+        private readonly ConcurrentBag<LiteralExpressionSyntax> literals = [];
         private readonly ConcurrentBag<IOperation?> tagsGiven = [];
         private readonly ConcurrentBag<IOperation?> levelsLoaded = [];
 
@@ -117,7 +117,7 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
                 tagsGiven.Add(operation is ICompoundAssignmentOperation ? null : assignment.Value);
         }
 
-        public void Mention(LiteralExpressionSyntax literal) => literals.Add((literal.Token.ValueText, literal.GetLocation()));
+        public void Mention(LiteralExpressionSyntax literal) => literals.Add(literal);
 
         public void Report(CompilationAnalysisContext context)
         {
@@ -160,14 +160,14 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
             if (!levelsLoaded.IsEmpty && levels.Tags.Count == 0) return;
             foreach (string tag in declared.LevelTags) sources.Tags.Add(tag);
 
-            var lookupLocations = new HashSet<Location>(tagLookups.Select(lookup => lookup.Location));
-            var mentioned = new HashSet<string>(literals.Where(literal => !lookupLocations.Contains(literal.Location))
-                .Select(literal => literal.Value), StringComparer.Ordinal);
+            var lookups = new HashSet<SyntaxNode>(tagLookups.Select(lookup => lookup.Written));
+            var mentioned = new HashSet<string>(literals.Where(literal => !lookups.Contains(literal))
+                .Select(literal => literal.Token.ValueText), StringComparer.Ordinal);
 
-            foreach (var (tag, location) in tagLookups)
+            foreach (var (tag, written) in tagLookups)
             {
                 if (mentioned.Contains(tag) || sources.CouldMake(tag) || Spelling.Closest(tag, sources.Tags) is not { } suggestion) continue;
-                context.ReportDiagnostic(Diagnostic.Create(Rules.MisspelledTag, location, Suggest(suggestion), tag, suggestion));
+                context.ReportDiagnostic(Diagnostic.Create(Rules.MisspelledTag, written.GetLocation(), Suggest(suggestion), tag, suggestion));
             }
         }
 
@@ -177,7 +177,7 @@ public sealed class NameAnalyzer : DiagnosticAnalyzer
 
         private void LookUpTag(IOperation value)
         {
-            if (EngineTypes.ConstantString(value) is { } tag) tagLookups.Add((tag, EngineTypes.Unwrap(value).Syntax.GetLocation()));
+            if (EngineTypes.ConstantString(value) is { } tag) tagLookups.Add((tag, EngineTypes.Unwrap(value).Syntax));
         }
 
         private static ImmutableDictionary<string, string?> Suggest(string? suggestion) => suggestion == null

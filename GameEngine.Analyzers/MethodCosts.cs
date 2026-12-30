@@ -12,6 +12,8 @@ internal sealed class MethodCosts
 
     private readonly EngineTypes types;
     private readonly INamedTypeSymbol owner;
+    private readonly HashSet<ISymbol> worldLists = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ISymbol> reassigned = new(SymbolEqualityComparer.Default);
 
     private MethodCosts(EngineTypes types, INamedTypeSymbol owner) => (this.types, this.owner) = (types, owner);
 
@@ -27,6 +29,7 @@ internal sealed class MethodCosts
     public static MethodCosts Of(IOperation body, EngineTypes types, INamedTypeSymbol owner)
     {
         var costs = new MethodCosts(types, owner);
+        costs.ReadLocals(body);
         costs.Visit(body, certain: true);
         costs.MayLeaveScene = body.Descendants().OfType<IArgumentOperation>().Any(argument => costs.IsScene(argument.Parameter?.Type));
         return costs;
@@ -70,9 +73,13 @@ internal sealed class MethodCosts
                 Visit(access.WhenNotNull, certain: false);
                 return;
             case IForEachLoopOperation loop:
-                if (types.IsWorldList(loop.Collection)) Walk(loop.Collection, QueryFor(loop), certain);
+                if (IsWorldList(loop.Collection)) Walk(loop.Collection, QueryFor(loop), certain);
                 else Visit(loop.Collection, certain);
                 Visit(loop.Body, certain: false);
+                return;
+            case IForLoopOperation loop:
+                if (ListWalkedBy(loop, out var counter) is { } list) Walk(list, QueryFor(loop, counter), certain);
+                VisitChildren(loop, certain: false);
                 return;
             case ILoopOperation or ISwitchOperation or ISwitchExpressionOperation or ICatchClauseOperation:
                 VisitChildren(operation, certain: false);
@@ -103,11 +110,25 @@ internal sealed class MethodCosts
         if (IsLoad(method, name) && LoadsTheSameEachTime(call.Arguments)) Load(name, call, certain);
 
         if (method.IsExtensionMethod && method.ContainingType.Name == "Enumerable" && call.Arguments.Length > 0
-            && types.IsWorldList(call.Arguments[0].Value))
+            && IsWorldList(call.Arguments[0].Value))
             Walk(call.Arguments[0].Value, QueryFor(call), certain);
 
         bool isOwn = EngineTypes.Is(method.ContainingType, owner) && !method.IsVirtual && !method.IsAbstract;
         if (isOwn && certain) Calls.Add(method.OriginalDefinition);
+    }
+
+    // GetEntities(), or a variable that never holds anything else.
+    private bool IsWorldList(IOperation list) => types.IsWorldList(list)
+        || (EngineTypes.Unwrap(list) is ILocalReferenceOperation local && !reassigned.Contains(local.Local) && worldLists.Contains(local.Local));
+
+    private void ReadLocals(IOperation body)
+    {
+        foreach (var operation in body.Descendants())
+        {
+            if (operation is IVariableDeclaratorOperation { Initializer.Value: { } value } declarator && types.IsWorldList(value)) worldLists.Add(declarator.Symbol);
+            else if (operation is IAssignmentOperation { Target: ILocalReferenceOperation target }) reassigned.Add(target.Local);
+            else if (operation is IArgumentOperation { Parameter.RefKind: not RefKind.None, Value: ILocalReferenceOperation passed }) reassigned.Add(passed.Local);
+        }
     }
 
     private bool IsScene(ITypeSymbol? type) => type is INamedTypeSymbol named
@@ -140,7 +161,7 @@ internal sealed class MethodCosts
 
     private static bool MayLeave(IOperation statement) => statement.DescendantsAndSelf().Any(operation =>
         !IsInsideNestedFunction(operation, statement)
-        && (operation is IReturnOperation || (operation is IBranchOperation branch && !statement.DescendantsAndSelf().Contains(TargetOf(branch)))));
+        && (operation is IReturnOperation or IThrowOperation || (operation is IBranchOperation branch && !statement.DescendantsAndSelf().Contains(TargetOf(branch)))));
 
     private static IOperation? TargetOf(IBranchOperation branch)
     {
@@ -166,18 +187,57 @@ internal sealed class MethodCosts
         return limit is IAnonymousFunctionOperation or ILocalFunctionOperation;
     }
 
-    // foreach (var e in GetEntities()) { if (e.Tag == "x") ... } or { if (e.Tag != "x") continue; ... }
-    private string? QueryFor(IForEachLoopOperation loop)
+    // for (int i = 0; i < all.Count; i++), going through every entity in turn.
+    private IOperation? ListWalkedBy(IForLoopOperation loop, out ILocalSymbol counter)
     {
-        var first = loop.Body is IBlockOperation block ? block.Operations.FirstOrDefault() : loop.Body;
-        if (first is not IConditionalOperation filter || loop.Locals.FirstOrDefault() is not { } variable) return null;
+        counter = null!;
+        if (loop.Condition is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan, LeftOperand: ILocalReferenceOperation { Local: var local } } test
+            || EngineTypes.Unwrap(test.RightOperand) is not IPropertyReferenceOperation { Property.Name: "Count", Instance: { } list }
+            || !IsWorldList(list)) return null;
 
-        bool skips = loop.Body is IBlockOperation && Statement(filter.WhenTrue) is IBranchOperation { BranchKind: BranchKind.Continue };
-        bool wholeBody = loop.Body is not IBlockOperation { Operations.Length: > 1 } && filter.WhenFalse == null;
-        return skips || wholeBody ? QueryFor(filter.Condition, variable, wanted: !skips) : null;
+        counter = local;
+        bool startsAtZero = loop.Before.SelectMany(statement => statement.DescendantsAndSelf()).OfType<IVariableDeclaratorOperation>()
+            .Any(declarator => IsLocal(declarator.Symbol) && declarator.Initializer?.Value.ConstantValue is { HasValue: true, Value: 0 });
+        bool stepsByOne = loop.AtLoopBottom.Length == 1 && loop.AtLoopBottom[0].DescendantsAndSelf().OfType<IIncrementOrDecrementOperation>()
+            .Any(step => step.Kind == OperationKind.Increment && step.Target is ILocalReferenceOperation target && IsLocal(target.Local));
+        bool skips = loop.Body.DescendantsAndSelf().Any(operation => operation switch
+        {
+            IIncrementOrDecrementOperation { Target: ILocalReferenceOperation target } => IsLocal(target.Local),
+            IAssignmentOperation { Target: ILocalReferenceOperation target } => IsLocal(target.Local),
+            IArgumentOperation { Parameter.RefKind: not RefKind.None, Value: ILocalReferenceOperation target } => IsLocal(target.Local),
+            _ => false
+        });
+        return startsAtZero && stepsByOne && !skips ? list : null;
 
-        static IOperation? Statement(IOperation operation) =>
-            operation is IBlockOperation { Operations.Length: 1 } single ? single.Operations[0] : operation;
+        bool IsLocal(ILocalSymbol other) => SymbolEqualityComparer.Default.Equals(other, local);
+    }
+
+    // if (all[i].Tag == "x"), or the same with var e = all[i]; first.
+    private string? QueryFor(IForLoopOperation loop, ILocalSymbol counter)
+    {
+        var statements = StatementsOf(loop.Body);
+        if (statements.FirstOrDefault() is IVariableDeclarationGroupOperation { Declarations.Length: 1 } group && group.Declarations[0].Declarators.Length == 1
+            && group.Declarations[0].Declarators[0] is { Initializer.Value: { } value } declarator && IsElement(value))
+            return QueryFor(statements.Skip(1).ToList(), operation => Refers(operation, declarator.Symbol));
+        return QueryFor(statements, IsElement);
+
+        bool IsElement(IOperation operation) => EngineTypes.Unwrap(operation) is IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } list } element
+            && IsWorldList(list) && Refers(element.Arguments[0].Value, counter);
+    }
+
+    private string? QueryFor(IForEachLoopOperation loop) => loop.Locals.FirstOrDefault() is { } variable
+        ? QueryFor(StatementsOf(loop.Body), operation => Refers(operation, variable)) : null;
+
+    private static IReadOnlyList<IOperation> StatementsOf(IOperation body) => body is IBlockOperation block ? block.Operations : [body];
+
+    // { if (e.Tag == "x") ... } or { if (e.Tag != "x") continue; ... }
+    private string? QueryFor(IReadOnlyList<IOperation> statements, Func<IOperation, bool> isEntity)
+    {
+        if (statements.FirstOrDefault() is not IConditionalOperation filter) return null;
+        var then = StatementsOf(filter.WhenTrue);
+        bool skips = then.Count == 1 && then[0] is IBranchOperation { BranchKind: BranchKind.Continue };
+        bool wholeBody = statements.Count == 1 && filter.WhenFalse == null;
+        return skips || wholeBody ? QueryFor(filter.Condition, isEntity, wanted: !skips) : null;
     }
 
     // GetEntities().Where(e => e.Tag == "x"), and First, Any, Count and the rest.
@@ -188,26 +248,29 @@ internal sealed class MethodCosts
             || filter.Body.Operations.FirstOrDefault() is not IReturnOperation { ReturnedValue: { } test }
             || test.Type?.SpecialType != SpecialType.System_Boolean)
             return null;
-        return QueryFor(test, filter.Symbol.Parameters[0], wanted: true);
+        return QueryFor(test, operation => Refers(operation, filter.Symbol.Parameters[0]), wanted: true);
     }
 
-    private string? QueryFor(IOperation condition, ISymbol entity, bool wanted)
+    private string? QueryFor(IOperation condition, Func<IOperation, bool> isEntity, bool wanted)
     {
         switch (EngineTypes.Unwrap(condition))
         {
             case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                return QueryFor(not.Operand, entity, !wanted);
+                return QueryFor(not.Operand, isEntity, !wanted);
             case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both when wanted:
-                return QueryFor(both.LeftOperand, entity, wanted) ?? QueryFor(both.RightOperand, entity, wanted);
+                return QueryFor(both.LeftOperand, isEntity, wanted) ?? QueryFor(both.RightOperand, isEntity, wanted);
             case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either when !wanted:
-                return QueryFor(either.LeftOperand, entity, wanted) ?? QueryFor(either.RightOperand, entity, wanted);
+                return QueryFor(either.LeftOperand, isEntity, wanted) ?? QueryFor(either.RightOperand, isEntity, wanted);
             case IBinaryOperation comparison when comparison.OperatorKind == (wanted ? BinaryOperatorKind.Equals : BinaryOperatorKind.NotEquals):
                 var (tag, value) = types.IsTagOf(comparison.LeftOperand, out var owned)
                     ? (owned, comparison.RightOperand)
                     : types.IsTagOf(comparison.RightOperand, out owned) ? (owned, comparison.LeftOperand) : (null, null);
-                return tag != null && Refers(tag, entity) && value != null ? $"GetEntitiesWithTag({value.Syntax})" : null;
+                return tag != null && isEntity(tag) && value != null ? $"GetEntitiesWithTag({value.Syntax})" : null;
+            case IIsPatternOperation match when types.IsTagOf(match.Value, out var tagged) && tagged != null && isEntity(tagged):
+                var pattern = match.Pattern is INegatedPatternOperation negated && !wanted ? negated.Pattern : wanted ? match.Pattern : null;
+                return pattern is IConstantPatternOperation constant ? $"GetEntitiesWithTag({constant.Value.Syntax})" : null;
             case IInvocationOperation { TargetMethod: { Name: "HasComponent" or "TryGetComponent", TypeArguments.Length: 1 } method } call
-                when wanted && EngineTypes.Is(method.ContainingType, types.Entity) && call.Instance != null && Refers(call.Instance, entity)
+                when wanted && EngineTypes.Is(method.ContainingType, types.Entity) && call.Instance != null && isEntity(call.Instance)
                     && method.ReturnType.SpecialType == SpecialType.System_Boolean:
                 return $"GetEntitiesWithComponents<{method.TypeArguments[0].Name}>()";
             default:

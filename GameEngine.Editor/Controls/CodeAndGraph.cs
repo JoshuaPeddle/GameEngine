@@ -330,6 +330,10 @@ namespace GameEngine.Editor.Controls
                 return;
             }
 
+            // In a small window the code is behind the graph, and going to a line means seeing it.
+            if (!_code.IsVisible)
+                _toggle.IsChecked = false;
+
             // The code panel shows a file's text a moment after it was read.
             Dispatcher.UIThread.Post(() =>
             {

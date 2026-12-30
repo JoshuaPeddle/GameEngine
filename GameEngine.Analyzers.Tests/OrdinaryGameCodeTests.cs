@@ -74,6 +74,7 @@ public class OrdinaryGameCodeTests
     [TestCase("switch (next) { case 0: art = new Assets(\"a.json\", AssetSource); next++; break; }", TestName = "a loader run by a state")]
     [TestCase("if (!shielded) { Load(); shielded = true; }", TestName = "loading once through a helper")]
     [TestCase("art ??= LoadAssets();", TestName = "loading on first use")]
+    [TestCase("if (shielded) throw new InvalidOperationException(); art = new Assets(\"a.json\", AssetSource);", TestName = "loading after a guard that throws")]
     public void Loading(string update) =>
         Assert.That(Scene(update, "private void Load() => art = new Assets(\"a.json\", AssetSource);"), Is.Empty);
 
@@ -135,12 +136,20 @@ public class OrdinaryGameCodeTests
             .WithProject("public static class Library { public static Assets Open(IAssetSource source) => new Assets(\"library.json\", source); }")
             .WithFile("/game/assets.json", Manifest).Diagnose(), Is.Empty);
 
-    [TestCase("player.Active = false; if (shielded) player.Active = true;", TestName = "a removal taken back at once")]
-    [TestCase("Hurt(player); if (shielded) player.Active = true;", TestName = "a removal in a helper taken back")]
-    [TestCase("foreach (var e in world.GetEntities()) { if (e.Id == 3) e.Active = true; if (e.Id < 9) e.Destroy(); }", TestName = "a loop that removes and restores")]
-    [TestCase("player.Active = seconds < 10; if (shielded) player.Active = true;", TestName = "a removal that depends")]
-    public void Lifetimes(string update) =>
-        Assert.That(Scene(update, "private void Hurt(Entity e) { if (next++ > 3) e.Destroy(); }"), Is.Empty);
+    [TestCase("player.Active = false; if (shielded) player.Active = true;", "", TestName = "a removal taken back at once")]
+    [TestCase("Hurt(player); if (shielded) player.Active = true;", "private void Hurt(Entity e) { if (next++ > 3) e.Destroy(); }", TestName = "a removal in a helper taken back")]
+    [TestCase("foreach (var e in world.GetEntities()) { if (e.Id == 3) e.Active = true; if (e.Id < 9) e.Destroy(); }", "", TestName = "a loop that removes and restores")]
+    [TestCase("player.Active = seconds < 10; if (shielded) player.Active = true;", "", TestName = "a removal that depends")]
+    [TestCase("var spark = world.CreateEntity(\"spark\").With<CEnemy>(); spark.Active = true;", "", TestName = "an entity just created")]
+    [TestCase("player = world.CreateEntity(\"spark\"); player.Active = true;", "", TestName = "a field just given a new entity")]
+    [TestCase("Spark().Active = true;", "private Entity Spark() => entities.CreateEntity(\"spark\");", TestName = "an entity straight from a helper that creates it")]
+    [TestCase("var spark = Spark(); spark.Active = true;", "private Entity Spark() => entities.CreateEntity(\"spark\");", TestName = "an entity a helper created")]
+    [TestCase("Show(world.CreateEntity(\"spark\"));", "private void Show(Entity e) => e.Active = true;", TestName = "a new entity handed to a helper")]
+    [TestCase("player.Destroy(); if (shielded) Restore();", "private void Restore() => player.Active = true;", TestName = "a removal a helper takes back")]
+    [TestCase("player.Destroy(); if (shielded) Show(player);", "private void Show(Entity e) => e.Active = true;", TestName = "a removal a helper takes back for the entity it is given")]
+    [TestCase("Hurt(player); if (shielded) Rescue();", "private void Hurt(Entity e) { if (next++ > 3) e.Destroy(); } private void Restore() => player.Active = true; private void Rescue() => Restore();", TestName = "a removal taken back two helpers down")]
+    [TestCase("next++;", "public void Show(Entity e) => e.Active = true;", TestName = "a helper that other classes can call")]
+    public void Lifetimes(string update, string members) => Assert.That(Scene(update, members), Is.Empty);
 
     [Test]
     public void ABindingThatEndsWithItsComponent() =>
