@@ -1,0 +1,3 @@
+{ "name": "plane", "parts": [
+  { "shape": "mesh", "size": [1, 1, 1], "sheet": true, "mirror": "x", "color": "#fdfdf8", "points": [[0, 0.1, -2], [0.12, 0.12, 1.4], [1.5, 0.35, 1.4]], "faces": [[0, 1, 2]] },
+  { "shape": "mesh", "size": [1, 1, 1], "sheet": true, "mirror": "x", "color": "#d9574a", "points": [[0, 0.1, -2], [0, -0.45, 1.2], [0.12, 0.12, 1.4]], "faces": [[0, 1, 2]] } ] }

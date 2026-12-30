@@ -190,6 +190,7 @@ public class SoundMixerTests
 
     [TestCase("a440.ogg")]
     [TestCase("a440.mp3")]
+    [TestCase("a440-22khz-vbr.mp3")]
     public void CompressedSoundIsReadToo(string file)
     {
         var clip = SoundClip.Decode(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)));
@@ -197,11 +198,11 @@ public class SoundMixerTests
         mixer.Play(0, Task.FromResult<SoundClip?>(clip), 1, loops: false);
         var left = Render(mixer, (int)(clip.Seconds * SoundClip.Rate)).Where((_, index) => index % 2 == 0).ToArray();
 
-        // Encoders add a little before and after, so the pitch is taken from the middle.
+        // Encoders blur the edges, so the pitch is taken from the middle.
         var middle = left.AsSpan(SoundClip.Rate / 10, SoundClip.Rate * 3 / 10).ToArray();
         Assert.Multiple(() =>
         {
-            Assert.That(clip.Seconds, Is.EqualTo(0.5).Within(0.1));
+            Assert.That(clip.Seconds, Is.EqualTo(0.5).Within(0.001), "what the encoder added is gone");
             Assert.That(middle.Zip(middle.Skip(1)).Count(pair => pair.First < 0 && pair.Second >= 0), Is.EqualTo(132).Within(1), "0.3 s of 440 Hz");
         });
     }

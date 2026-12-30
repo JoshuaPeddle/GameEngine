@@ -1,0 +1,4 @@
+M:System.Numerics.Vector2.op_Division(System.Numerics.Vector2,System.Numerics.Vector2);Wrong results follow on Android: multiply by a stored inverse
+M:System.Numerics.Vector3.op_Division(System.Numerics.Vector3,System.Numerics.Vector3);Wrong results follow on Android: multiply by a stored inverse
+M:System.Numerics.Vector2.Divide(System.Numerics.Vector2,System.Numerics.Vector2);Wrong results follow on Android: multiply by a stored inverse
+M:System.Numerics.Vector3.Divide(System.Numerics.Vector3,System.Numerics.Vector3);Wrong results follow on Android: multiply by a stored inverse
