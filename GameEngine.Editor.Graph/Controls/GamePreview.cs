@@ -31,8 +31,10 @@ public sealed class GamePreview : Control, IDisposable
     public PlayedScene? Game => game;
     public bool IsStepping { get; private set; }
 
-    private int PixelWidth => Math.Max(1, (int)Bounds.Width);
-    private int PixelHeight => Math.Max(1, (int)Bounds.Height);
+    // As sharp as the screen, up to twice: more than that costs time and cannot be seen.
+    private double Density => Math.Clamp(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, 1, 2);
+    private int PixelWidth => Math.Max(1, (int)(Bounds.Width * Density));
+    private int PixelHeight => Math.Max(1, (int)(Bounds.Height * Density));
 
     public async Task PlayAsync(TracedScene traced, CancellationToken cancel = default, bool allowRealSaves = false)
     {
@@ -122,12 +124,16 @@ public sealed class GamePreview : Control, IDisposable
         if (game == null) return;
         var at = e.GetPosition(this);
         if (type == "move" && pointer is [.., { Type: "move" }]) pointer.RemoveAt(pointer.Count - 1);
-        pointer.Add(new PlayPointer(type, at.X, at.Y));
+        pointer.Add(new PlayPointer(type, at.X * Density, at.Y * Density));
     }
+
+    // Done when the last game's process is gone and its folder is deleted.
+    public Task Ended { get; private set; } = Task.CompletedTask;
 
     public void Dispose()
     {
         game?.Dispose();
+        if (game != null) Ended = game.Cleanup;
         game = null;
         Heat = null;
         down.Clear();

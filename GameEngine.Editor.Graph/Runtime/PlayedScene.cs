@@ -121,27 +121,43 @@ public sealed class PlayedScene : IDisposable
 
     private void Listen()
     {
-        process.ErrorDataReceived += (_, line) => Remember(line.Data);
-        process.BeginErrorReadLine();
+        _ = Task.Run(async () =>
+        {
+            try { await PlayOutput.ReadAsync(process.StandardError, null, Remember, null); }
+            catch (Exception over) when (over is IOException or InvalidOperationException) { }
+        });
         _ = Task.Run(async () =>
         {
             try
             {
-                while (await process.StandardOutput.ReadLineAsync() is { } line)
-                    if (!line.StartsWith(PlayJson.LinePrefix, StringComparison.Ordinal)) Remember(line);
-                    else if (JsonSerializer.Deserialize(line[PlayJson.LinePrefix.Length..], PlayJson.Default.PlayResponse) is { } answer && waiting.TryRemove(answer.Id, out var asked)) asked.TrySetResult(answer);
+                await PlayOutput.ReadAsync(process.StandardOutput, PlayJson.LinePrefix, Remember, text =>
+                {
+                    try { if (JsonSerializer.Deserialize(text, PlayJson.Default.PlayResponse) is { } answer && waiting.TryRemove(answer.Id, out var asked)) asked.TrySetResult(answer); }
+                    // Written by the game, and not an answer.
+                    catch (JsonException) { Remember(text); }
+                });
             }
-            catch (Exception ended) when (ended is IOException or InvalidOperationException or JsonException) { Remember(ended.Message); }
+            catch (Exception ended) when (ended is IOException or InvalidOperationException) { Remember(ended.Message); }
             finally { ended = true; foreach (var (_, asked) in waiting) asked.TrySetResult(null); }
         });
     }
 
     private volatile bool ended;
+    // The method that overflowed the stack, once .NET has said so.
+    private volatile string? overflow;
 
     private void Remember(string? line)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
-        printed.Enqueue(line.Length <= 300 ? line : line[..300]);
+        // .NET's last words when a method calls itself without end: thousands of lines, of which
+        // one says it all.
+        if (line.StartsWith("Stack overflow", StringComparison.Ordinal)) { overflow = ""; return; }
+        if (overflow != null)
+        {
+            if (overflow.Length == 0 && line.StartsWith("   at ", StringComparison.Ordinal)) overflow = line[6..].Split('(')[0];
+            return;
+        }
+        printed.Enqueue(line.Length <= PlayOutput.KeptOfALine ? line : line[..PlayOutput.KeptOfALine]);
         while (printed.Count > 20) printed.TryDequeue(out _);
     }
 
@@ -190,8 +206,12 @@ public sealed class PlayedScene : IDisposable
         if (answer == null)
         {
             Kill();
+            // Its last words can still be on their way.
+            for (int i = 0; i < 20 && overflow is null or ""; i++) await Task.Delay(10, CancellationToken.None);
             string said = string.Join('\n', printed.TakeLast(4));
-            Problem = "The game closed by itself. That happens when it calls Environment.Exit, overflows the stack or runs out of memory." + (said.Length > 0 ? "\n" + said : "");
+            Problem = overflow != null
+                ? (overflow.Length > 0 ? $"The game overflowed its stack, because {string.Join('.', overflow.Split('.').TakeLast(2))} calls itself" : "The game overflowed its stack, because a method calls itself") + " without ever stopping."
+                : "The game closed by itself. That happens when it calls Environment.Exit, overflows the stack or runs out of memory." + (said.Length > 0 ? "\n" + said : "");
             return null;
         }
         foreach (var line in answer.Log) Remember(line);
