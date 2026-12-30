@@ -32,13 +32,20 @@ public static class SourcePlace
 
         string said = Words(before.Substring(wanted.Start, wanted.Length));
         var kinds = old.DescendantNodes(wanted).Where(n => n.Span == wanted).Select(n => n.Kind()).ToHashSet();
-        var places = there.DescendantNodesAndSelf().Where(n => kinds.Contains(n.Kind()) && Words(n.ToString()) == said).Select(n => n.SpanStart).Distinct().ToList();
-        return places.Count switch
-        {
-            1 => At(places[0]),
-            0 => new Answer(null, $"That step has changed in {name} since the graph was read."),
-            _ => new Answer(null, $"{name} has that line {places.Count} times now, so it is not clear which was meant.")
-        };
+        var (then, places) = (Same(home), Same(there));
+        if (places.Count == 0) return new Answer(null, $"That step has changed in {name} since the graph was read.");
+        if (then.Count == 1 && places.Count == 1) return At(places[0].SpanStart);
+
+        // The same words more than once: a survivor may not be the one that was meant, unless it
+        // still stands between the same two neighbours and no other does.
+        var between = then.Where(n => n.SpanStart == wanted.Start).Select(Neighbours).FirstOrDefault();
+        var still = places.Where(n => Neighbours(n) == between).ToList();
+        if (then.Count(n => Neighbours(n) == between) == 1 && still.Count == 1) return At(still[0].SpanStart);
+        return new Answer(null, places.Count > 1
+            ? $"{name} has that line {places.Count} times now, so it is not clear which was meant."
+            : $"{name} had that line {then.Count} times when the graph was read and has it once now, so it is not clear which was meant.");
+
+        List<SyntaxNode> Same(SyntaxNode member) => member.DescendantNodesAndSelf().Where(n => kinds.Contains(n.Kind()) && Words(n.ToString()) == said).DistinctBy(n => n.SpanStart).ToList();
 
         Answer At(int offset) => new(now.AsSpan(0, offset).Count('\n') + 1, null);
     }
@@ -69,6 +76,15 @@ public static class SourcePlace
         BaseTypeDeclarationSyntax t => t.Identifier.Text,
         _ => "that code"
     };
+
+    // What comes before and after, in the same block.
+    private static (string? Before, string? After) Neighbours(SyntaxNode node)
+    {
+        while (node.Parent is { } parent && parent.Span == node.Span) node = parent;
+        var around = node.Parent?.ChildNodes().ToList() ?? [];
+        int at = around.IndexOf(node);
+        return (at > 0 ? Words(around[at - 1].ToString()) : null, at >= 0 && at + 1 < around.Count ? Words(around[at + 1].ToString()) : null);
+    }
 
     private static string Words(string code) => string.Join(' ', code.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }
