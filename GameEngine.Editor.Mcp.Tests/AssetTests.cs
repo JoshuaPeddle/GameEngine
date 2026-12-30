@@ -216,6 +216,20 @@ public class AssetTests
     }
 
     [Test]
+    public async Task ATextureThatOnlySoundsLikeTheNewNameKeepsItsPicture()
+    {
+        _temporary.Write("games/Art/assets.json", """{ "textures": { "TexFoo": "images/bar.png" }, "animations": { "Bar": { "texture": "TexFoo", "frames": 1 } }, "sounds": {} }""");
+        Directory.CreateDirectory(Path.GetDirectoryName(Asset("images/bar.png"))!);
+        await File.WriteAllBytesAsync(Asset("images/bar.png"), Png(8, 8));
+
+        await Call("asset_add", new { name = "Foo", replace = true, base64 = Convert.ToBase64String(Png(9, 9)) });
+
+        var listed = (await Call("assets_list", new { })).Data["animations"]!.AsArray();
+        Assert.That(listed.Select(animation => (animation!["name"]!.GetValue<string>(), animation["frameSize"]!.GetValue<string>())),
+            Is.EqualTo(new[] { ("Bar", "8x8"), ("Foo", "9x9") }));
+    }
+
+    [Test]
     public async Task ManyAtOnceAreAllKept()
     {
         await Task.WhenAll(Enumerable.Range(0, 8).Select(index =>

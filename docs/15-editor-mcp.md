@@ -28,8 +28,50 @@ args = ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/
 startup_timeout_sec = 20
 ```
 
-Any other client that starts a stdio server works the same way. `--help` lists the options. Ask
-the agent to run `doctor` first: it tries out what this machine can do and says how to fix gaps.
+**Any other client.** Most read a JSON file with an `mcpServers` object. Paths have to be complete: such
+a client starts the server without a shell, so `~` and variables are not filled in for the command.
+
+```json
+{
+  "mcpServers": {
+    "gameengine": {
+      "command": "dotnet",
+      "args": [
+        "/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll",
+        "--projects", "/Users/you/Games"
+      ],
+      "timeoutSeconds": 330
+    }
+  }
+}
+```
+
+From a source checkout, without publishing first, use these two instead. The first start builds, which
+takes a minute, and new games need the engine packages, which `doctor` reports on:
+
+```json
+      "command": "dotnet",
+      "args": ["run", "--project", "/Users/you/GameEngine/GameEngine.Editor.Mcp", "-c", "Release", "--",
+               "--projects", "/Users/you/Games"],
+```
+
+What a client has to be able to do, and what helps:
+
+- **Call tools and read text.** That is all. The server offers no resources or prompts, asks the client for
+  nothing, and puts everything it says into the text of an answer. Pictures come beside it, for those who
+  can see them, and the text says what is in them.
+- **Allow each tool by name.** `--list-tools` prints the names, one per line, and stops. They are stable.
+- **Everything is an argument.** No environment variable is needed; `--help` lists the options.
+- **Its own time limit.** A call answers within 45 seconds unless it is told to wait longer. Longer work goes
+  on as a job, and `job_wait` collects it, also in a later session once it has finished. A client that is cut
+  off in the middle leaves a project that says, the next time it is opened, whether it still compiles and
+  which change stopped it.
+- **A limit on the number of tools.** There are 29. One session with every feature uses about 20 of them.
+
+Ask the agent to run `doctor` first: it tries out what this machine can do and says how to fix gaps.
+
+How well a client gets on with the tools can be measured: `tools/client-trial` gives any of them the same
+five games to make, records what is said, and counts what was refused.
 
 ### Without MCP
 

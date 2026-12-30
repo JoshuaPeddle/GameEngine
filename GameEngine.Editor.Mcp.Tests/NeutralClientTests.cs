@@ -118,6 +118,16 @@ public class NeutralClientTests
     }
 
     [Test]
+    public async Task APictureIsAlsoDescribedForWhoeverIsNotShownIt()
+    {
+        var added = await Call("asset_add", """{ "name": "Half", "shapes": { "size": 64, "shapes": [{ "kind": "rect", "x": 0, "y": 32, "width": 64, "height": 32, "fill": "#ff0000" }] } }""");
+        var blank = await Call("asset_add", """{ "name": "Blank", "shapes": { "size": 64, "shapes": [{ "kind": "rect", "x": 90, "y": 90, "width": 5, "height": 5, "fill": "#ff0000" }] } }""");
+
+        Assert.That(added.Data["looks"]!.ToJsonString(), Is.EqualTo("""{"size":"64x64","paintedPercent":50,"paintedArea":"x 0 to 64, y 32 to 64","mainColours":["#ff0000 100%"]}"""));
+        Assert.That(blank.Data["looks"]!["paintedPercent"]!.GetValue<int>(), Is.Zero, "a picture drawn outside its frame is noticed without seeing it");
+    }
+
+    [Test]
     public async Task LinesAndSvgPointsAreDrawn()
     {
         using var image = await Drawn("""

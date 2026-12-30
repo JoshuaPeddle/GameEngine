@@ -1,0 +1,1 @@
+"Star Catcher" (project StarCatcher). Upright phone screen. A basket at the bottom moves left and right with the arrow keys or by dragging. Stars fall one at a time, a little faster after every five caught. A caught star scores a point and makes a sound. A missed star ends the game, which shows the score, and a tap or Space starts again.

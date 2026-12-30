@@ -10,12 +10,13 @@ namespace GameEngine.Editor.Operations.Surface;
 internal sealed class ProjectOperations(EditorSession session)
 {
     [Operation("project_create", "Create a game project", OpenWorld = false)]
-    [Description("Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want.")]
+    [Description("Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want, or start empty.")]
     public async Task<OperationResult> Create(
         [Description("Project and C# namespace name: letters, digits, underscores and dots, starting with a letter. Example: SpaceJelly.")] string name,
         [Description("Name players see. Defaults to the project name.")] string? displayName = null,
         [Description("Store identifier like com.mystudio.spacejelly, the same on Android and iOS. Without one the project keeps a placeholder that stores reject.")] string? applicationId = null,
         [Description("Which way a phone is held. Defaults to any.")] GameOrientation? orientation = null,
+        [Description("Start with an empty scene, without the sample's level, pictures, sound and tests. Better for a game that is nothing like the sample. Defaults to false.")] bool? empty = null,
         CancellationToken cancellation = default)
     {
         // Everything that can be refused is refused before there is a project to clean up.
@@ -29,7 +30,7 @@ internal sealed class ProjectOperations(EditorSession session)
         var packages = session.Packages ?? throw new OperationException(
             "New projects need the engine's NuGet packages, which were not found beside this server. The doctor operation says how to add them.");
 
-        var created = await ProjectCreator.CreateAsync(session.Projects.Root, name, packages, session.Options.StateFolder, cancellation);
+        var created = await ProjectCreator.CreateAsync(session.Projects.Root, name, packages, session.Options.StateFolder, cancellation, empty == true);
         if (!created.Success)
             throw new OperationException(created.Message.Replace(session.Projects.Root + Path.DirectorySeparatorChar, string.Empty));
 

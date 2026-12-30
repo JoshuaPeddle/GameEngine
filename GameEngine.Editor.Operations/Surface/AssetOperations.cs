@@ -154,9 +154,12 @@ internal sealed partial class AssetOperations(EditorSession session)
             var manifest = ReadManifest(project);
             var existing = manifest.Animations.FirstOrDefault(entry => Same(entry.Name, name));
             animation = existing?.Name ?? name;
-            var texture = existing?.Texture ?? "Tex" + name;
-            if (existing != null && manifest.Animations.Any(entry => entry != existing && Same(entry.Texture, texture)))
-                texture = "Tex" + animation + "Own";
+
+            // A texture that another animation shows as well is not this one's to change.
+            bool Shared(string texture) => manifest.Animations.Any(entry => entry != existing && Same(entry.Texture, texture));
+            var texture = existing?.Texture ?? "Tex" + animation;
+            for (var number = 2; Shared(texture); number++)
+                texture = $"Tex{animation}{number}";
 
             var picture = manifest.Textures.FirstOrDefault(entry => Same(entry.Name, texture));
             CheckFree(existing?.Name ?? picture?.Name, name, replace);
@@ -169,7 +172,7 @@ internal sealed partial class AssetOperations(EditorSession session)
 
         return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}", new
         {
-            animation, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, changed
+            animation, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, looks = PictureInWords.Of(content), changed
         }, content.Length <= 1024 * 1024 ? [new OperationImage(animation, content, type == ".png" ? "image/png" : "image/jpeg")] : []);
     }
 

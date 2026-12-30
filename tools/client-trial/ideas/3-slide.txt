@@ -1,0 +1,1 @@
+"Ice Boxes" (project IceBoxes). A puzzle seen from above. A swipe or arrow key slides the fox until something stops it, and a box it runs into slides too. Put every box on a mark. Five levels as level files, each solvable, with a test that solves every one by playing it. Undo and restart, a move counter, and a menu to choose a level.

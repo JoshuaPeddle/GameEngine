@@ -45,7 +45,7 @@ public static class ProjectCreator
     /// </summary>
     public static async Task<NewProjectResult> CreateAsync(
         string parentFolder, string name, EnginePackages? packages = null, string? stateFolder = null,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, bool empty = false)
     {
         if (Validate(name) is { } invalid)
             return new NewProjectResult(false, invalid);
@@ -63,6 +63,8 @@ public static class ProjectCreator
         try
         {
             string[] arguments = ["new", TemplateShortName, "-n", name, "-o", building];
+            if (empty)
+                arguments = [.. arguments, "--empty"];
             if (packages != null)
                 arguments = [.. arguments, "--engine-version", packages.Version, "--no-restore", "--no-update-check",
                     "--debug:custom-hive", await InstallTemplateAsync(packages, stateFolder ?? ProjectState.DefaultFolder(), cancellation)];

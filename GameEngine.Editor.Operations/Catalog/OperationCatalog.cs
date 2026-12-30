@@ -156,6 +156,20 @@ public sealed class Operation
 // or behind buttons. Adding one here adds it to all of them.
 public static class OperationCatalog
 {
+    /// <summary>Uses the catalogue to say what there is, where no project is needed or named.</summary>
+    public static T Describe<T>(Func<IReadOnlyList<Operation>, T> say)
+    {
+        var nowhere = Directory.CreateTempSubdirectory("gameengine-");
+        try
+        {
+            return say(For(new EditorSession(new EditorSessionOptions { ProjectsFolder = nowhere.FullName, StateFolder = nowhere.FullName })));
+        }
+        finally
+        {
+            nowhere.Delete(recursive: true);
+        }
+    }
+
     public static IReadOnlyList<Operation> For(EditorSession session)
     {
         object[] surfaces =

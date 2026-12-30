@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Art;
 using GameEngine.Editor.Operations.Building;
 using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Projects;
@@ -216,7 +217,11 @@ internal sealed class RunOperations(EditorSession session)
             data["changedSinceBuild"] = new JsonArray([.. changed.Select(file => JsonValue.Create(file))]);
 
         if (response.Images.Length > 0)
+        {
             ChangeJournal.Replace(project.State.LastPicture, response.Images[^1].Png);
+            data["screenshots"] = JsonSerializer.SerializeToNode(
+                response.Images.Select(image => new { image.Tick, looks = PictureInWords.Of(image.Png) }), OperationJson.Options);
+        }
 
         return OperationResult.Of(summary, data,
             [.. response.Images.Select(image => new OperationImage($"Tick {image.Tick}", image.Png, "image/png"))]);

@@ -567,6 +567,37 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task AnEmptyStartHasNothingToThrowAwayAndStillBuildsTestsAndPlays()
+    {
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games-empty")).FullName;
+        await using var other = await EditorServer.StartAsync(projects, Path.Combine(_temporary.Path, "state-empty"));
+        var made = await other.DoAsync("project_create", new { name = "Blank", empty = true });
+        var tested = await other.DoAsync("tests_run", new { });
+        var played = await other.DoAsync("play_start", new { steps = new[] { new { ticks = 5 } } });
+        var folder = Path.Combine(projects, "Blank");
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/')).ToArray();
+        await other.DoAsync("play_stop", new { });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(made["levels"]!.AsArray(), Is.Empty);
+            Assert.That((tested["succeeded"]!.GetValue<bool>(), tested["passed"]!.GetValue<int>()), Is.EqualTo((true, 1)), tested.ToJsonString());
+            Assert.That(played["succeeded"]!.GetValue<bool>(), Is.True, played.ToJsonString());
+            Assert.That(files.Where(file => file.Contains("empty-start") || file.EndsWith("player.png") || file.EndsWith("level1.json")), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task TheToolNamesCanBeListedWithoutAClient()
+    {
+        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll"), "--list-tools"]) { RedirectStandardOutput = true };
+        using var process = Process.Start(start)!;
+        var listed = (await process.StandardOutput.ReadToEndAsync()).Trim().Split('\n').Select(name => name.Trim());
+
+        Assert.That(listed, Is.EquivalentTo((await _server.Client.ListToolsAsync()).Select(tool => tool.Name)));
+    }
+
+    [Test]
     public async Task ALongLineIsReadInPartsAndNeverPassedOffAsWhole()
     {
         var line = string.Concat(Enumerable.Range(0, 9000).Select(number => $"{number:00000},"));

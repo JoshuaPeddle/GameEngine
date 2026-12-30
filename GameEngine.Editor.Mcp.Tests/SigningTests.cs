@@ -163,15 +163,15 @@ public class SigningTests
         var games = Path.Combine(_temporary.Path, "jobs-games");
         _temporary.Write("jobs-games/Hop/Hop.slnx", "<Solution />");
         _temporary.Write("jobs-games/Hop/Hop.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
-        await using var session = new EditorSession(new EditorSessionOptions
-        {
-            ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "jobs-state"), SigningVariables = ["GE_TEST_PASSWORD"]
-        });
         var state = new ProjectState(Path.Combine(_temporary.Path, "jobs-state"), ConfinedFolder.RealPath(Path.Combine(games, "Hop")));
         var old = Path.Combine(state.Folder, "jobs", "0123abcd.json");
         Directory.CreateDirectory(Path.GetDirectoryName(old)!);
         await File.WriteAllTextAsync(old, Password);
 
+        await using var session = new EditorSession(new EditorSessionOptions
+        {
+            ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "jobs-state"), SigningVariables = ["GE_TEST_PASSWORD"]
+        });
         var project = await session.OpenAsync("Hop");
         await session.Jobs.RunAsync("Leaking", project.State.Jobs, 10, (_, _) => Task.FromResult(OperationResult.Of($"It is {Password}.")), default);
 

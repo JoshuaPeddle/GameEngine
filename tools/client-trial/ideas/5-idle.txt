@@ -1,0 +1,1 @@
+"Tide Works" (project TideWorks). An idle game for an upright phone. Six machines earn shells over time, each with a rising price, a count and a progress bar. Tapping the big shell earns some too. Two upgrades for each machine. Numbers stay readable up to millions of millions. Progress is saved and comes back after a restart, with what was earned while away, up to eight hours.
