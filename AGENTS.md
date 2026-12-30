@@ -39,6 +39,8 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Audio.Apple` / `GameEngine.Audio.Android` | Native mobile audio through .NET platform bindings. |
 | `GameEngine.Runner.Winforms` | A second host, which exists to keep Core honest about UI independence |
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
+| `GameEngine.Editor.Graph` | Reads a scene's C# into a graph of triggers, rules and stages, and highlights it as the scene runs. `docs/17-visual-logic.md` |
+| `GameEngine.Editor.Graph.Worker` | Plays a scene for the graph in a process of its own, with its own home folder. `docs/17-visual-logic.md` |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
 | `site/` | The public web site, the README's text, and the product's name in `product.json`. |
 | `packaging/` | Generated records for nuget.org and the MCP registry. |
