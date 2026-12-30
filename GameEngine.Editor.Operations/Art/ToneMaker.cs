@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text;
 
 namespace GameEngine.Editor.Operations.Art;
 
@@ -102,10 +101,4 @@ public static class ToneMaker
 
         return samples;
     }
-
-    public static string? KindOf(byte[] content) =>
-        content.AsSpan().StartsWith("RIFF"u8) && content.Length > 12 && Encoding.ASCII.GetString(content, 8, 4) == "WAVE" ? ".wav"
-        : content.AsSpan().StartsWith("OggS"u8) ? ".ogg"
-        : content.AsSpan().StartsWith("ID3"u8) || (content.Length > 2 && content[0] == 0xFF && (content[1] & 0xE0) == 0xE0) ? ".mp3"
-        : null;
 }

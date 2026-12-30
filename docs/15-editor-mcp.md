@@ -176,6 +176,17 @@ Names, arguments and descriptions come from the code; this is the map.
   already uses. If nothing answers there, it says so at once and names the alternatives. This was
   tested against a stand-in server, not a real ComfyUI.
 
+### Pictures and sounds
+
+- Names that differ only in case are the same name, on every platform, so a project behaves the
+  same on a Mac, on Windows and on Linux. Replacing keeps the file and the name the game already
+  uses, and one `undo` brings the old file back.
+- A file is opened in full before it is taken. One that is cut off, damaged, compressed in a way
+  not every platform plays, or larger than a phone can hold is refused with the reason.
+- `asset-sources.json`, beside `assets.json`, records where each one came from: drawn here, made
+  from tones, generated with its prompt, checkpoint and seed, or imported from a file, with the
+  `credit` that names its author and licence. `release_check` lists imported files without one.
+
 ### Release packages
 
 `release_build` writes to the project's `artifacts` folder, which git ignores, and uploads nothing.

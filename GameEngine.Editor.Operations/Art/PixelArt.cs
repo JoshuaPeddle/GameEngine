@@ -15,6 +15,7 @@ public sealed record PixelArt
     public int? Scale { get; init; }
 
     private const int MaxSide = 128;
+    private const int MaxStrip = 8192;
 
     public (SKBitmap Image, int Frames) Draw()
     {
@@ -28,8 +29,12 @@ public sealed record PixelArt
         if (width is 0 or > MaxSide || height > MaxSide)
             throw new OperationException($"A frame can be at most {MaxSide} by {MaxSide} characters, but the first is {width} by {height}.");
 
+        if ((long)width * scale * Frames.Length > MaxStrip || height * scale > MaxStrip)
+            throw new OperationException(
+                $"The frames side by side would be {(long)width * scale * Frames.Length}x{height * scale} pixels, and at most {MaxStrip} fit on a side. Use a smaller scale or fewer frames.");
+
         var colors = Palette.ToDictionary(entry => Key(entry.Key), entry => Colors.Parse(entry.Value, $"pixels.palette[\"{entry.Key}\"]"));
-        var image = new SKBitmap(new SKImageInfo(width * scale * Frames.Length, height * scale, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        using var image = new SKBitmap(new SKImageInfo(width * Frames.Length, height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
         image.Erase(SKColors.Transparent);
 
         for (var frame = 0; frame < Frames.Length; frame++)
@@ -50,16 +55,12 @@ public sealed record PixelArt
                     if (!colors.TryGetValue(row[x], out var color))
                         throw new OperationException($"pixels.frames[{frame}][{y}] uses '{row[x]}', which is not in the palette. It has: {string.Join(" ", colors.Keys)}.");
 
-                    for (var dy = 0; dy < scale; dy++)
-                    {
-                        for (var dx = 0; dx < scale; dx++)
-                            image.SetPixel((frame * width + x) * scale + dx, y * scale + dy, color);
-                    }
+                    image.SetPixel(frame * width + x, y, color);
                 }
             }
         }
 
-        return (image, Frames.Length);
+        return (image.Resize(image.Info.WithSize(image.Width * scale, image.Height * scale), SKSamplingOptions.Default), Frames.Length);
     }
 
     private static char Key(string key) => key.Length == 1 && key is not "." and not " "

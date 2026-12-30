@@ -37,6 +37,7 @@ internal sealed partial class AssetOperations(EditorSession session)
     private const int MaxFileBytes = 20 * 1024 * 1024;
     private const int MaxInlineBytes = 5 * 1024 * 1024;
     private const int MaxImageSide = 8192;
+    private const int MaxImagePixels = 4096 * 4096;
 
     [Operation("assets_list", "List the game's pictures and sounds", ReadOnly = true, Idempotent = true)]
     [Description("Lists every animation with its size and frames, every sound, which levels use them, files that nothing names, and problems such as a missing file.")]
@@ -52,7 +53,7 @@ internal sealed partial class AssetOperations(EditorSession session)
         var animations = manifest.Animations.Select(animation =>
         {
             var file = manifest.Textures.FirstOrDefault(texture => texture.Name == animation.Texture)?.Path;
-            using var codec = file == null ? null : SKCodec.Create(Path.Combine(project.Game.AssetsFolder, file));
+            using var codec = file == null ? null : Open(project, file);
             return new
             {
                 name = animation.Name,
@@ -75,6 +76,7 @@ internal sealed partial class AssetOperations(EditorSession session)
             animations,
             sounds = manifest.Sounds.Select(sound => new { sound.Name, file = $"assets/{sound.Path}" }),
             filesNothingNames = unnamed.Length > 0 ? unnamed : null,
+            withoutCredit = AssetSources.WithoutCredit(project, Names(manifest)) is { Count: > 0 } unsourced ? unsourced : null,
             problems = ContentCheck.Run(project)
         });
     }
@@ -92,6 +94,7 @@ internal sealed partial class AssetOperations(EditorSession session)
         [Description("For an imported picture that is a strip: how many frames it holds, left to right.")] int? frames = null,
         [Description("Milliseconds each frame shows. Defaults to 120.")] int? frameDelayMs = null,
         [Description("Replace the picture or sound that already has this name.")] bool? replace = null,
+        [Description("For a file someone else made: who, where it is from and its licence, like 'Kenney, kenney.nl, CC0'. Kept in asset-sources.json.")] string? credit = null,
         [Description("Seconds to wait for a generated image before answering that the job is still running, 0 to 300. Defaults to 45.")] int? waitSeconds = null,
         CancellationToken cancellation = default)
     {
@@ -111,28 +114,88 @@ internal sealed partial class AssetOperations(EditorSession session)
             return session.Jobs.RunAsync("Generating the image", project.State.Jobs, waitSeconds, async (progress, stop) =>
             {
                 progress.Latest = "Waiting for ComfyUI.";
-                return await AddImageAsync(project, name, await GenerateAsync(generate, stop), 1, frameDelayMs, replace == true, stop);
+                // Chosen here and not by the generator, so that it can be written down.
+                var wanted = generate with { Seed = generate.Seed ?? Random.Shared.NextInt64(1, uint.MaxValue) };
+                return await AddImageAsync(project, name, await GenerateAsync(wanted, stop), 1, frameDelayMs, replace == true,
+                    new AssetSource("generated", "ComfyUI", credit, wanted.Prompt, wanted.Avoid, wanted.Checkpoint ?? new ImageGenerationRequest().CheckpointName, wanted.Seed), stop);
             }, cancellation);
         }
 
         if (tones != null)
-            return AddSoundAsync(project, name, ToneMaker.ToWav(tones), replace == true, cancellation);
+            return AddSoundAsync(project, name, ToneMaker.ToWav(tones), replace == true, new AssetSource("made from tones", Credit: credit), cancellation);
 
         if ((pixels?.Draw() ?? shapes?.Draw()) is { } drawn)
         {
             using var image = drawn.Image;
             using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-            return AddImageAsync(project, name, data.ToArray(), drawn.Frames, frameDelayMs, replace == true, cancellation);
+            return AddImageAsync(project, name, data.ToArray(), drawn.Frames, frameDelayMs, replace == true,
+                new AssetSource(pixels != null ? "drawn from pixels" : "drawn from shapes", Credit: credit), cancellation);
         }
 
         var content = file != null ? ReadImport(project, file) : Decode(base64!);
-        return ToneMaker.KindOf(content) != null
-            ? AddSoundAsync(project, name, content, replace == true, cancellation)
-            : AddImageAsync(project, name, content, frames ?? 1, frameDelayMs, replace == true, cancellation);
+        var source = new AssetSource(AssetSources.Imported, file == null ? null : Path.GetFileName(file), credit);
+        return SoundFile.KindOf(content) != null
+            ? AddSoundAsync(project, name, content, replace == true, source, cancellation)
+            : AddImageAsync(project, name, content, frames ?? 1, frameDelayMs, replace == true, source, cancellation);
     }
 
     private static async Task<OperationResult> AddImageAsync(
-        OpenProject project, string name, byte[] content, int frames, int? frameDelayMs, bool replace, CancellationToken cancellation)
+        OpenProject project, string name, byte[] content, int frames, int? frameDelayMs, bool replace, AssetSource source, CancellationToken cancellation)
+    {
+        var (type, size) = CheckImage(content);
+        if (frames < 1 || size.Width % frames != 0)
+            throw new OperationException($"The image is {size.Width} pixels wide, which does not divide into {frames} equal frames.");
+
+        var (animation, path) = (name, string.Empty);
+        var changed = await project.Journal.CommitAsync($"add picture {name}", () =>
+        {
+            var manifest = ReadManifest(project);
+            var existing = manifest.Animations.FirstOrDefault(entry => Same(entry.Name, name));
+            animation = existing?.Name ?? name;
+            var texture = existing?.Texture ?? "Tex" + name;
+            if (existing != null && manifest.Animations.Any(entry => entry != existing && Same(entry.Texture, texture)))
+                texture = "Tex" + animation + "Own";
+
+            var picture = manifest.Textures.FirstOrDefault(entry => Same(entry.Name, texture));
+            CheckFree(existing?.Name ?? picture?.Name, name, replace);
+
+            path = Place(project, manifest, picture?.Path, $"images/{animation}", type, replace);
+            Put(manifest.Textures, new TextureEntry(picture?.Name ?? texture, path), entry => entry == picture);
+            Put(manifest.Animations, new AnimationEntry(animation, picture?.Name ?? texture, frames, frames > 1 ? frameDelayMs ?? 120 : 0), entry => entry == existing);
+            return Changes(project, manifest, path, content, picture?.Path, animation, source);
+        }, cancellation);
+
+        return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}", new
+        {
+            animation, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, changed
+        }, content.Length <= 1024 * 1024 ? [new OperationImage(animation, content, type == ".png" ? "image/png" : "image/jpeg")] : []);
+    }
+
+    private static async Task<OperationResult> AddSoundAsync(
+        OpenProject project, string name, byte[] content, bool replace, AssetSource source, CancellationToken cancellation)
+    {
+        var type = SoundFile.Check(content);
+        var (sound, path) = (name, string.Empty);
+        var changed = await project.Journal.CommitAsync($"add sound {name}", () =>
+        {
+            var manifest = ReadManifest(project);
+            var existing = manifest.Sounds.FirstOrDefault(entry => Same(entry.Name, name));
+            CheckFree(existing?.Name, name, replace);
+            sound = existing?.Name ?? name;
+            path = Place(project, manifest, existing?.Path, $"sounds/{sound}", type, replace);
+            Put(manifest.Sounds, new SoundEntry(sound, path), entry => entry == existing);
+            return Changes(project, manifest, path, content, existing?.Path, sound, source);
+        }, cancellation);
+
+        return OperationResult.Of($"Added sound {sound}, {content.Length / 1024.0:0} KB.{Unsourced(source)}", new { sound, file = $"assets/{path}", changed });
+    }
+
+    private static string Unsourced(AssetSource source) => source.Origin == AssetSources.Imported && source.Credit == null
+        ? " If someone else made it, add it again with replace and a credit that names them and the licence."
+        : string.Empty;
+
+    // Opened in full: a picture that was cut off has a perfectly good beginning.
+    private static (string Type, SKImageInfo Size) CheckImage(byte[] content)
     {
         using var codec = SKCodec.Create(new SKMemoryStream(content));
         var type = codec?.EncodedFormat switch
@@ -143,64 +206,74 @@ internal sealed partial class AssetOperations(EditorSession session)
         };
 
         var size = codec!.Info;
-        if (size.Width > MaxImageSide || size.Height > MaxImageSide)
-            throw new OperationException($"The image is {size.Width}x{size.Height}; the most a phone's graphics can hold is {MaxImageSide} on a side.");
-        if (frames < 1 || size.Width % frames != 0)
-            throw new OperationException($"The image is {size.Width} pixels wide, which does not divide into {frames} equal frames.");
+        if (size.Width > MaxImageSide || size.Height > MaxImageSide || (long)size.Width * size.Height > MaxImagePixels)
+            throw new OperationException(
+                $"The image is {size.Width}x{size.Height}. The most is {MaxImageSide} on a side and {MaxImagePixels / 1_000_000} million pixels in all, which a phone still holds in memory.");
 
-        var texture = "Tex" + name;
-        var manifest = ReadManifest(project);
-        var existing = manifest.Textures.FirstOrDefault(entry => entry.Name == texture);
-        CheckFree(manifest.Animations.Any(entry => entry.Name == name) || existing != null, name, replace);
-
-        var path = $"images/{name}{type}";
-        var delay = frames > 1 ? frameDelayMs ?? 120 : 0;
-        Put(manifest.Textures, new TextureEntry(texture, path), entry => entry.Name == texture);
-        Put(manifest.Animations, new AnimationEntry(name, texture, frames, delay), entry => entry.Name == name);
-
-        var changed = await CommitAsync(project, manifest, path, content, existing?.Path, $"add picture {name}", cancellation);
-        return OperationResult.Of($"Added {name}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.", new
-        {
-            animation = name, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, changed
-        }, content.Length <= 1024 * 1024 ? [new OperationImage(name, content, type == ".png" ? "image/png" : "image/jpeg")] : []);
+        using var picture = new SKBitmap(new SKImageInfo(size.Width, size.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        var decoded = codec.GetPixels(picture.Info, picture.GetPixels());
+        return decoded == SKCodecResult.Success ? (type, size)
+            : throw new OperationException(decoded == SKCodecResult.IncompleteInput ? "The image is cut off." : $"The image is damaged ({decoded}).");
     }
 
-    private static async Task<OperationResult> AddSoundAsync(
-        OpenProject project, string name, byte[] content, bool replace, CancellationToken cancellation)
+    // Names and paths that differ only in case are the same name everywhere, whatever this
+    // machine thinks, so that a project behaves the same on every other one.
+    private static bool Same(string one, string other) => one.Equals(other, StringComparison.OrdinalIgnoreCase);
+
+    // Where a file goes: over the one it replaces when it can, and never over someone else's.
+    private static string Place(OpenProject project, AssetManifest manifest, string? replaced, string wanted, string type, bool replace)
     {
-        var manifest = ReadManifest(project);
-        var existing = manifest.Sounds.FirstOrDefault(entry => entry.Name == name);
-        CheckFree(existing != null, name, replace);
+        var named = manifest.Textures.Select(texture => texture.Path).Concat(manifest.Sounds.Select(sound => sound.Path)).ToList();
+        if (replaced != null && Same(Path.GetExtension(replaced), type) && named.Count(path => Same(path, replaced)) == 1)
+            return replaced;
 
-        var path = $"sounds/{name}{ToneMaker.KindOf(content)}";
-        Put(manifest.Sounds, new SoundEntry(name, path), entry => entry.Name == name);
-        var changed = await CommitAsync(project, manifest, path, content, existing?.Path, $"add sound {name}", cancellation);
-        return OperationResult.Of($"Added sound {name}, {content.Length / 1024.0:0} KB.", new { sound = name, file = $"assets/{path}", changed });
+        var path = wanted + type;
+        var relative = project.Game.RelativeFolder + "assets/" + path;
+        if (named.FirstOrDefault(other => Same(other, path)) is { } taken)
+            throw new OperationException($"assets/{taken} belongs to another picture or sound. Choose another name.");
+
+        var there = project.Files.SpelledOtherwise(relative) ?? (File.Exists(project.Files.ResolveForReading(relative)) ? relative : null);
+        if (there != null && !replace)
+            throw new OperationException($"{there} already exists, though nothing names it. Set replace to true to overwrite it, or choose another name.");
+
+        return there == null ? path : there[(project.Game.RelativeFolder.Length + "assets/".Length)..];
     }
 
-    private static Task<IReadOnlyList<string>> CommitAsync(
-        OpenProject project, AssetManifest manifest, string path, byte[] content, string? replaced, string description, CancellationToken cancellation)
+    private static List<FileChange> Changes(
+        OpenProject project, AssetManifest manifest, string path, byte[] content, string? replaced, string name, AssetSource source)
     {
         var assets = project.Game.RelativeFolder + "assets/";
         List<FileChange> changes =
         [
             new(assets + path, content),
-            new(project.Files.Relative(project.Game.Manifest), Encoding.UTF8.GetBytes(manifest.ToJson()))
+            new(project.Files.Relative(project.Game.Manifest), Encoding.UTF8.GetBytes(manifest.ToJson())),
+            new(AssetSources.PathIn(project), AssetSources.With(AssetSources.Read(project), name, source))
         ];
-        if (replaced != null && replaced != path)
-            changes.Add(new FileChange(assets + replaced, null));
 
-        return project.Journal.CommitAsync(description, changes, cancellation);
+        var stillNamed = manifest.Textures.Select(texture => texture.Path).Concat(manifest.Sounds.Select(sound => sound.Path));
+        if (replaced != null && !stillNamed.Any(other => Same(other, replaced)) && File.Exists(project.Files.ResolveForReading(assets + replaced)))
+            changes.Add(new FileChange(assets + replaced, null));
+        return changes;
     }
+
+    private static SKCodec? Open(OpenProject project, string file)
+    {
+        var full = project.Files.ResolveForReading($"{project.Game.RelativeFolder}assets/{file}");
+        return File.Exists(full) ? SKCodec.Create(full) : null;
+    }
+
+    private static IEnumerable<string> Names(AssetManifest manifest) =>
+        manifest.Animations.Select(animation => animation.Name).Concat(manifest.Sounds.Select(sound => sound.Name));
 
     private static AssetManifest ReadManifest(OpenProject project) =>
         ContentCheck.ReadManifest(project) ?? throw new OperationException(
             $"This project has no {AssetManifest.DefaultFileName}. Its older assets.txt is still read by the engine but not edited here.");
 
-    private static void CheckFree(bool taken, string name, bool replace)
+    private static void CheckFree(string? taken, string name, bool replace)
     {
-        if (taken && !replace)
-            throw new OperationException($"'{name}' already exists. Set replace to true to replace it, or choose another name.");
+        if (taken != null && !replace)
+            throw new OperationException(
+                $"'{taken}' already exists{(taken == name ? string.Empty : ", and names that differ only in case count as the same")}. Set replace to true to replace it, or choose another name.");
     }
 
     private static void Put<T>(List<T> entries, T entry, Predicate<T> same)

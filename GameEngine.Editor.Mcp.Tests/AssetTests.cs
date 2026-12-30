@@ -117,7 +117,7 @@ public class AssetTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(ToneMaker.KindOf(made), Is.EqualTo(".wav"));
+            Assert.That(SoundFile.KindOf(made), Is.EqualTo(".wav"));
             Assert.That(made, Has.Length.EqualTo(44 + (int)(0.2 * 44100) * 2));
             Assert.That(BitConverter.ToInt16(made, 44), Is.Zero, "it starts from silence, so it does not click");
             Assert.That(File.Exists(Asset("sounds/Jump.wav")), Is.False);
@@ -146,6 +146,152 @@ public class AssetTests
         Assert.That(async () => await Call("asset_add", new { name = "Block", base64 = Convert.ToBase64String(Png(9, 9)) }),
             Throws.TypeOf<OperationException>().With.Message.Contains("already exists"));
         Assert.That(async () => await Call("asset_add", new { name = "Block", replace = true, base64 = Convert.ToBase64String(Png(9, 9)) }), Throws.Nothing);
+    }
+
+    private string[] Files(string folder) =>
+        [.. Directory.EnumerateFiles(Path.Combine(_temporary.Path, "games", "Art", "assets", folder)).Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal)];
+
+    // On a Mac the two spellings are one file, so replacing it and then deleting "the old one"
+    // deleted the new one.
+    [TestCase("Hero", "hero")]
+    [TestCase("hero", "HERO")]
+    public async Task ReplacingUnderAnotherSpellingKeepsTheFileAndUndoBringsTheOldOneBack(string first, string second)
+    {
+        await Call("asset_add", new { name = first, base64 = Convert.ToBase64String(Png(8, 8)) });
+        var original = await File.ReadAllBytesAsync(Asset($"images/{first}.png"));
+
+        Assert.That(async () => await Call("asset_add", new { name = second, base64 = Convert.ToBase64String(Png(9, 9)) }),
+            Throws.TypeOf<OperationException>().With.Message.Contains($"'{first}' already exists").And.Message.Contains("differ only in case"));
+        var replaced = await Call("asset_add", new { name = second, base64 = Convert.ToBase64String(Png(9, 9)), replace = true });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Files("images"), Is.EqualTo(new[] { $"{first}.png" }));
+            Assert.That(replaced.Data["animation"]!.GetValue<string>(), Is.EqualTo(first), "the game goes on finding it under the name it uses");
+            using var image = SKBitmap.Decode(Asset($"images/{first}.png"));
+            Assert.That(image.Width, Is.EqualTo(9));
+        });
+
+        await Call("undo", new { });
+        Assert.That(await File.ReadAllBytesAsync(Asset($"images/{first}.png")), Is.EqualTo(original));
+    }
+
+    [Test]
+    public async Task ATemplatePictureWithItsOwnSpellingIsReplacedInPlace()
+    {
+        _temporary.Write("games/Art/assets.json", """{ "textures": { "TexPlayer": "images/player.png" }, "animations": { "Player": { "texture": "TexPlayer", "frames": 1 } }, "sounds": {} }""");
+        Directory.CreateDirectory(Path.GetDirectoryName(Asset("images/player.png"))!);
+        await File.WriteAllBytesAsync(Asset("images/player.png"), Png(8, 8));
+
+        await Call("asset_add", new { name = "Player", replace = true, base64 = Convert.ToBase64String(Png(9, 9)) });
+
+        Assert.That(Files("images"), Is.EqualTo(new[] { "player.png" }));
+        Assert.That((await Call("assets_list", new { })).Data["problems"]!.AsArray(), Is.Empty);
+    }
+
+    [Test]
+    public async Task AFileThatNothingNamesIsNotOverwrittenByAccident()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Asset("images/hero.png"))!);
+        await File.WriteAllBytesAsync(Asset("images/hero.png"), Png(8, 8));
+
+        Assert.That(async () => await Call("asset_add", new { name = "Hero", base64 = Convert.ToBase64String(Png(9, 9)) }),
+            Throws.TypeOf<OperationException>().With.Message.Contains("images/hero.png already exists"));
+        Assert.That(await File.ReadAllBytesAsync(Asset("images/hero.png")), Is.EqualTo(Png(8, 8)));
+    }
+
+    [Test]
+    public async Task APictureThatTwoAnimationsShareStaysForTheOther()
+    {
+        _temporary.Write("games/Art/assets.json", """
+            { "textures": { "TexAll": "images/all.png" }, "animations": { "One": { "texture": "TexAll", "frames": 1 }, "Two": { "texture": "TexAll", "frames": 1 } }, "sounds": {} }
+            """);
+        Directory.CreateDirectory(Path.GetDirectoryName(Asset("images/all.png"))!);
+        await File.WriteAllBytesAsync(Asset("images/all.png"), Png(8, 8));
+
+        await Call("asset_add", new { name = "One", replace = true, base64 = Convert.ToBase64String(Png(9, 9)) });
+
+        var listed = (await Call("assets_list", new { })).Data["animations"]!.AsArray();
+        Assert.That(listed.Select(animation => animation!["frameSize"]!.GetValue<string>()), Is.EqualTo(new[] { "9x9", "8x8" }));
+    }
+
+    [Test]
+    public async Task ManyAtOnceAreAllKept()
+    {
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(index =>
+            Task.Run(() => Call("asset_add", new { name = $"Coin{index}", base64 = Convert.ToBase64String(Png(8, 8)) }))));
+
+        Assert.That((await Call("assets_list", new { })).Data["animations"]!.AsArray(), Has.Count.EqualTo(8));
+    }
+
+    private static byte[] Noisy(int side)
+    {
+        using var bitmap = new SKBitmap(side, side);
+        var random = new Random(1);
+        for (var pixel = 0; pixel < side * side; pixel++)
+            bitmap.SetPixel(pixel % side, pixel / side, new SKColor((uint)random.Next() | 0xFF000000));
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    private static byte[] Mp3(int frames) =>
+        [.. Enumerable.Repeat((byte[])[0xFF, 0xFB, 0x90, 0x00, .. new byte[413]], frames).SelectMany(frame => frame)];
+
+    private static IEnumerable<TestCaseData> Broken()
+    {
+        var wav = ToneMaker.ToWav([new Tone { Wave = Wave.Sine, Frequency = 440, Seconds = 0.1 }]);
+        yield return new TestCaseData(Noisy(64)[..3000], "cut off").SetArgDisplayNames("half a PNG");
+        yield return new TestCaseData(Png(8192, 8192), "million pixels").SetArgDisplayNames("a PNG that fills a phone's memory");
+        yield return new TestCaseData("ID3 is how this sentence starts, and it goes on for a while."u8.ToArray(), "cannot be used").SetArgDisplayNames("text that starts like an MP3");
+        yield return new TestCaseData(wav[..2000], "cut off").SetArgDisplayNames("half a WAV");
+        yield return new TestCaseData(wav[..44], "cut off").SetArgDisplayNames("a WAV with only its header");
+        yield return new TestCaseData((byte[])[.. "OggS"u8, .. new byte[40]], "cannot be used").SetArgDisplayNames("an empty OGG page");
+        yield return new TestCaseData(Mp3(1), "no MP3 frames").SetArgDisplayNames("one MP3 frame");
+    }
+
+    [TestCaseSource(nameof(Broken))]
+    public void AFileThatIsNotWholeIsRefused(byte[] content, string expected)
+    {
+        Assert.That(async () => await Call("asset_add", new { name = "Broken", base64 = Convert.ToBase64String(content) }),
+            Throws.TypeOf<OperationException>().With.Message.Contains(expected));
+    }
+
+    [Test]
+    public async Task AWholeMp3IsTaken()
+    {
+        await Call("asset_add", new { name = "Song", base64 = Convert.ToBase64String(Mp3(5)) });
+
+        Assert.That(Files("sounds"), Is.EqualTo(new[] { "Song.mp3" }));
+    }
+
+    [Test, CancelAfter(5000)]
+    public void PixelArtThatWouldBeHugeIsRefusedBeforeItIsDrawn()
+    {
+        var frame = Enumerable.Repeat(new string('x', 128), 128).ToArray();
+
+        Assert.That(async () => await Call("asset_add", new
+        {
+            name = "Huge", pixels = new { palette = new { x = "#ffffff" }, frames = Enumerable.Repeat(frame, 64).ToArray(), scale = 8 }
+        }), Throws.TypeOf<OperationException>().With.Message.Contains("65536x1024"));
+    }
+
+    [Test]
+    public async Task WhereEachFileCameFromIsWrittenDown()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(_temporary.Path, "downloads", "tree.png"), Png(8, 8));
+        await Call("asset_add", new { name = "Tree", file = Path.Combine(_temporary.Path, "downloads", "tree.png") });
+        var missing = await Call("assets_list", new { });
+        await Call("asset_add", new { name = "Tree", file = Path.Combine(_temporary.Path, "downloads", "tree.png"), replace = true, credit = "Kenney, kenney.nl, CC0" });
+        await Call("asset_add", new { name = "Beep", tones = new[] { new { wave = "sine", frequency = 440, seconds = 0.1 } } });
+        var known = await Call("assets_list", new { });
+
+        var kept = File.ReadAllText(Path.Combine(_temporary.Path, "games", "Art", "asset-sources.json"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(missing.Data["withoutCredit"]!.ToJsonString(), Does.Contain("Tree"));
+            Assert.That(known.Data["withoutCredit"], Is.Null);
+            Assert.That(kept, Does.Contain("Kenney, kenney.nl, CC0").And.Contain("tree.png").And.Contain("made from tones"));
+        });
     }
 
     private static IEnumerable<TestCaseData> Mistakes()
@@ -217,6 +363,8 @@ public class AssetTests
         {
             Assert.That(asked, Does.Contain("a small dragon"));
             Assert.That(File.Exists(Asset("images/Dragon.png")), Is.True);
+            Assert.That(File.ReadAllText(Path.Combine(_temporary.Path, "games", "Art", "asset-sources.json")),
+                Does.Contain("a small dragon").And.Contain("\"seed\""), "enough to make it again");
         });
     }
 }
