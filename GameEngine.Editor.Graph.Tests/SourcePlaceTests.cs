@@ -65,6 +65,27 @@ public class SourcePlaceTests
     public void TheMethodCanHaveChangedAroundTheLine() =>
         Assert.That(Go(Step("score = 100;", 2), Before.Replace("score = 0;", "score = 1;\n        score   = 3;")), Is.EqualTo(("void Lose()", (string?)null)));
 
+    // Twice in one method, and one of them deleted: the other is not what was clicked.
+    [TestCase(1, false)]
+    [TestCase(2, true)]
+    public void AnIdenticalLineThatSurvivesIsNotTheOneThatWasDeleted(int nth, bool found)
+    {
+        const string before = "class Scene\n{\n    int score;\n    void Lose()\n    {\n        First();\n        score = 100;\n        Second();\n        score = 100;\n        Third();\n    }\n}\n";
+        string now = before.Replace("First();\n        score = 100;\n", "First();\n");
+        var (line, problem) = SourcePlace.Find(Step("score = 100;", nth, before), before, now);
+
+        Assert.That((line, problem != null), Is.EqualTo((found ? 8 : (int?)null, !found)));
+        Assert.That(SourcePlace.Find(Step("score = 100;", nth, before), before, "// moved\n" + before.Replace("int score;", "int score, best;")).Line, Is.EqualTo(nth == 1 ? 8 : 10));
+    }
+
+    [Test]
+    public void TwoBranchesThatSayTheSameAreNotMixedUp()
+    {
+        const string before = "class Scene\n{\n    void Lose()\n    {\n        if (a)\n        {\n            score = 100;\n        }\n        if (b)\n        {\n            score = 100;\n        }\n    }\n}\n";
+        string now = before.Replace("        if (a)\n        {\n            score = 100;\n        }\n", "");
+        Assert.That(SourcePlace.Find(Step("score = 100;", 1, before), before, now).Line, Is.Null);
+    }
+
     [Test]
     public void ItRefusesWhatIsNotClear()
     {
