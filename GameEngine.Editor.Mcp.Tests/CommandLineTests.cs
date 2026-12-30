@@ -38,7 +38,7 @@ public class CommandLineTests
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in new[]
                  {
-                     Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Cli.dll"),
+                     Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll"),
                      "--projects", Path.Combine(_temporary.Path, "games"), "--state", Path.Combine(_temporary.Path, "state"),
                      "--engine-packages", _packages, "--images", images
                  })
@@ -139,13 +139,71 @@ public class CommandLineTests
         });
     }
 
-    [Test]
-    public void NoOperationAtAllIsJsonToo()
+    private static (int ExitCode, string Output, string Errors) Program(params string[] arguments)
     {
-        using var process = Begin(Path.Combine(_temporary.Path, "images"), null, null);
-        var (code, answer) = Finish(process);
+        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll"), .. arguments])
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        var errors = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output, errors.Result);
+    }
 
-        Assert.That((code, answer["error"]!.GetValue<string>()), Is.EqualTo((1, "Name an operation. 'operations' lists them.")));
+    [Test]
+    public void AnUnknownWordIsAnErrorInJsonAndNotAServer()
+    {
+        var (code, output, _) = Program("paly_start", "--projects", Path.Combine(_temporary.Path, "games"));
+
+        Assert.That((code, JsonNode.Parse(output)!["error"]!.GetValue<string>()), Is.EqualTo((1, JsonNode.Parse(output)!["error"]!.GetValue<string>())));
+        Assert.That(output, Does.Contain("There is no operation 'paly_start'"));
+    }
+
+    [Test]
+    public void AskingAboutTheEngineNeedsNoFolderOfGames()
+    {
+        var (code, output, _) = Program("engine_reference", """{ "topics": ["overview"] }""");
+
+        Assert.That((code, output.Contains("Complete example")), Is.EqualTo((0, true)));
+    }
+
+    [Test]
+    public void SetupShowsACompleteEntryAndChangesNothing()
+    {
+        var (code, output, _) = Program("setup", "json", "--projects", _temporary.Path);
+        var entry = JsonNode.Parse(output)!["mcpServers"]!["gameengine"]!;
+        var arguments = entry["args"]!.AsArray().Select(argument => argument!.GetValue<string>()).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Is.Zero);
+            Assert.That(Path.IsPathFullyQualified(entry["command"]!.GetValue<string>()), Is.True, "a client has no PATH to look in");
+            Assert.That(arguments[^3..], Is.EqualTo(new[] { "mcp", "--projects", _temporary.Path }));
+            Assert.That(Program("setup").Output, Does.Contain("claude mcp add gameengine").And.Contain("codex mcp add gameengine").And.Contain("\"mcpServers\""));
+            Assert.That(Program("setup", "emacs").ExitCode, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void SetupAddsToAFileOnlyWhenAskedAndKeepsWhatWasThere()
+    {
+        var file = _temporary.Write("client.json", """{ "theme": "dark", "mcpServers": { "other": { "command": "x" } } }""");
+        var broken = _temporary.Write("broken.json", "{ not json");
+
+        Assert.That(Program("setup", "json", "--write", file, "--projects", _temporary.Path).ExitCode, Is.Zero);
+        var (code, _, errors) = Program("setup", "json", "--write", broken);
+
+        var written = JsonNode.Parse(File.ReadAllText(file))!;
+        Assert.Multiple(() =>
+        {
+            Assert.That((written["theme"]!.GetValue<string>(), written["mcpServers"]!["other"]!["command"]!.GetValue<string>()), Is.EqualTo(("dark", "x")));
+            Assert.That(written["mcpServers"]!["gameengine"]!["command"], Is.Not.Null);
+            Assert.That(File.Exists(file + ".before"), Is.True);
+            Assert.That((code, File.ReadAllText(broken)), Is.EqualTo((1, "{ not json")), errors);
+        });
     }
 
     // Ctrl+C takes the same way. It has no case here because a shell makes the jobs it runs in the

@@ -1,19 +1,17 @@
-name: NuGet
+name: Release the tool
 
-# Pushes GameEngine.Core, GameEngine.Audio.Sdl, GameEngine.UI.Avalonia,
-# GameEngine.Runner.Avalonia and the dotnet new template pack.
-# Tag with the version you want published: `git tag v0.1.0 && git push --tags`.
+# Makes the .NET tool, installs it from the packages just made and makes a game with it. It is
+# published only when somebody starts this by hand and ticks the box; no tag or push does it.
+# The engine's libraries are not published on their own: they travel inside the tool, and each
+# game keeps a copy of them.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Package version to build (no leading v).'
+        description: 'Version, without a leading v. One that ends in -trial is never published.'
         required: true
-      push:
-        description: 'Push to nuget.org as well as uploading the packages here.'
+      publish:
+        description: 'Publish to nuget.org. A published version can be hidden later, but never taken back.'
         type: boolean
         default: false
 
@@ -21,73 +19,83 @@ permissions:
   contents: read
 
 concurrency:
-  group: nuget-${{ github.ref }}
+  group: nuget
   cancel-in-progress: false
 
 jobs:
   pack:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-
-      - name: Pick version
-        id: version
+      - name: Check the version
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "'$VERSION' is not a version like 1.2.3 or 1.2.3-beta.1" >&2; exit 1; }
       - name: Install native dependencies for SkiaSharp
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1
-
       - name: Test
-        run: dotnet test GameEngine.Core.Tests/GameEngine.Core.Tests.csproj -c Release
-
-      # The template writes the engine version into the project it generates, so its default
-      # must match the packages published in the same run.
-      - name: Point the template at this version
         run: |
-          manifest=templates/game/.template.config/template.json
-          tmp=$(mktemp)
-          jq --arg v "${{ steps.version.outputs.version }}" \
-            '.symbols.EngineVersion.defaultValue = $v' "$manifest" > "$tmp"
-          mv "$tmp" "$manifest"
+          dotnet test GameEngine.Core.Tests -c Release
+          dotnet test GameEngine.Editor.Mcp.Tests -c Release
 
+      # The names, the readme and the record for MCP registries come from the public pages.
+      - name: Write the release records
+        if: hashFiles('site/build.cs') != ''
+        run: dotnet run site/build.cs -- records "$VERSION"
+
+      # The version before is only there to be updated from, and is not kept.
       - name: Pack
         run: |
-          for project in \
-            GameEngine.Core/GameEngine.Core.csproj \
-            GameEngine.Audio.Sdl/GameEngine.Audio.Sdl.csproj \
-            GameEngine.UI.Avalonia/GameEngine.UI.Avalonia.csproj \
-            GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.csproj \
-            templates/GameEngine.Templates.csproj
-          do
-            dotnet pack "$project" -c Release -p:Version=${{ steps.version.outputs.version }} -o packages
+          for version in 0.0.1-before "$VERSION"; do
+            dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=$version -p:PackEveryPlatform=true -o try
           done
+          mkdir packages && cp try/*."$VERSION".nupkg packages/
+          ls -l packages
+
+      - name: Install it from these packages alone and make a game
+        run: |
+          read -r id command < <(dotnet msbuild GameEngine.Editor.Mcp -getProperty:PackageId -getProperty:ToolCommandName | jq -r '.Properties | "\(.PackageId) \(.ToolCommandName)"')
+          tools/try-tool.sh try "$id" "$command" 0.0.1-before "$VERSION"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: nuget-packages
+          name: packages
           path: packages/*
+          if-no-files-found: error
 
-      # The template pins the engine version it references, so it is only worth pushing
-      # alongside the packages it points at.
-      - name: Push to nuget.org
-        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.push == 'true'
+  publish:
+    needs: pack
+    if: inputs.publish && !endsWith(inputs.version, '-trial') && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Settings > Environments can ask for a person's approval here.
+    environment: nuget
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages
+          path: packages
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # Trusted publishing: nuget.org knows this repository and workflow, so no key is stored.
+      - name: Get a key for this one run
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      # The package that names all the others goes last, or an install in between would fail.
+      - name: Push
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "NUGET_API_KEY is not set; skipping the push." >&2
-            exit 1
-          fi
-          dotnet nuget push "packages/*.nupkg" \
-            --source https://api.nuget.org/v3/index.json \
-            --api-key "$NUGET_API_KEY" \
-            --skip-duplicate
+          push() { dotnet nuget push "$1" --source https://api.nuget.org/v3/index.json --api-key "$KEY" --skip-duplicate; }
+          platforms='\.(osx|win|linux)-(x64|arm64)\.'
+          for package in packages/*.nupkg; do [[ "$package" =~ $platforms ]] && push "$package"; done
+          for package in packages/*.nupkg; do [[ "$package" =~ $platforms ]] || push "$package"; done

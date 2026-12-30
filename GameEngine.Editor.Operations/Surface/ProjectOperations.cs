@@ -63,7 +63,11 @@ internal sealed class ProjectOperations(EditorSession session)
 
         var project = await session.OpenAsync(name);
         var standing = BuildMemory.Of(project);
-        return OperationResult.Of($"Opened {project.Game.Name}.{(standing == null ? string.Empty : " " + standing.Says)}", Describe(project, standing));
+        var (engine, ours) = (EngineUpgrade.VersionOf(project), session.Packages?.Version);
+        var other = engine != null && ours != null && engine != ours
+            ? $" It is built with engine {engine}, and this server brings {ours}; project_configure with updateEngine moves it, when that is wanted."
+            : string.Empty;
+        return OperationResult.Of($"Opened {project.Game.Name}.{(standing == null ? string.Empty : " " + standing.Says)}{other}", Describe(project, standing));
     }
 
     [Operation("project_inspect", "Look over the open project", ReadOnly = true, Idempotent = true)]
@@ -79,8 +83,8 @@ internal sealed class ProjectOperations(EditorSession session)
             new { project = description, contentProblems = problems });
     }
 
-    [Operation("project_configure", "Change name, identifiers, version, orientation or icon", Idempotent = true)]
-    [Description("Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Undoable.")]
+    [Operation("project_configure", "Change name, identifiers, version, orientation, icon or engine", Idempotent = true)]
+    [Description("Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Can also move the game to the engine this server brings. Undoable.")]
     public async Task<OperationResult> Configure(
         [Description("Name players see, 1 to 60 characters.")] string? displayName = null,
         [Description("Store identifier like com.mystudio.spacejelly. It cannot change after the first store release.")] string? applicationId = null,
@@ -88,23 +92,30 @@ internal sealed class ProjectOperations(EditorSession session)
         [Description("Whole number that has to go up with every store upload.")] int? buildNumber = null,
         GameOrientation? orientation = null,
         [Description("Path in the project of a square picture for the app icon, at least 512 pixels, better 1024. Every platform's icon is made from it.")] string? icon = null,
+        [Description("Use the engine that comes with this server, in place of the one the game was made with. Run the tests afterwards.")] bool? updateEngine = null,
         CancellationToken cancellation = default)
     {
         var project = session.Require();
         project.Refresh();
         var wanted = new ProjectSettings.Values(displayName, applicationId, version, buildNumber, orientation);
-        if (wanted == new ProjectSettings.Values(null, null, null, null, null) && icon == null)
-            throw new OperationException("Give at least one of displayName, applicationId, version, buildNumber, orientation or icon.");
+        if (wanted == new ProjectSettings.Values(null, null, null, null, null) && icon == null && updateEngine != true)
+            throw new OperationException("Give at least one of displayName, applicationId, version, buildNumber, orientation, icon or updateEngine.");
 
         var settings = new ProjectSettings(project);
         IReadOnlyList<Workspace.FileChange> changes = settings.Change(wanted);
         if (icon != null)
             changes = Combine(changes, AppIcon.Change(project, await File.ReadAllBytesAsync(FileOperations.Existing(project, icon), cancellation), changes));
 
-        var changed = await project.Journal.CommitAsync("change project settings", changes, cancellation);
+        if (updateEngine == true)
+        {
+            var packages = session.Packages ?? throw new OperationException("This server has no engine packages to update to. The doctor operation says how to add them.");
+            changes = [.. changes, .. EngineUpgrade.Change(project, packages)];
+        }
+
+        var changed = await project.Journal.CommitAsync(updateEngine == true ? "update the engine" : "change project settings", changes, cancellation);
         return OperationResult.Of(
             changed.Count == 0 ? "The settings already had those values." : $"Changed settings in {changed.Count} files.",
-            new { settings = settings.Read(), changed });
+            new { settings = settings.Read(), engine = EngineUpgrade.VersionOf(project), changed });
     }
 
     // The icon and the settings both touch some of the same files, and the icon was worked out
@@ -202,6 +213,7 @@ internal sealed class ProjectOperations(EditorSession session)
         {
             build = standing == null ? null : new { changes = standing.ChangesSinceItLastDid, standing.Errors },
             name = game.Name,
+            engine = EngineUpgrade.VersionOf(project),
             gameFolder = game.RelativeFolder.TrimEnd('/'),
             startScene = game.StartScene(),
             scenes = game.Scenes(),

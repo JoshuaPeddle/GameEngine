@@ -597,6 +597,39 @@ public class EditorServerTests
         Assert.That(listed, Is.EquivalentTo((await _server.Client.ListToolsAsync()).Select(tool => tool.Name)));
     }
 
+    // The tool is updated on its own; a game moves when someone says so, and can move back.
+    [Test]
+    public async Task AGameMovesToTheEngineOfTheServerWhenAsked()
+    {
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games-older")).FullName;
+        await using var server = await EditorServer.StartAsync(projects, Path.Combine(_temporary.Path, "state-older"));
+        await server.DoAsync("project_create", new { name = "Older", empty = true });
+        var folder = Path.Combine(projects, "Older");
+        var ours = (await server.DoAsync("project_open", new { name = "Older" }))["engine"]!.GetValue<string>();
+
+        // An older game: another version, and one package fewer than engines have now.
+        const string old = "0.0.9";
+        foreach (var package in Directory.EnumerateFiles(Path.Combine(folder, "engine-packages")))
+            File.Move(package, package.Replace(ours, old));
+        File.Delete(Path.Combine(folder, "engine-packages", $"GameEngine.Audio.Sdl.{old}.nupkg"));
+        var versions = Path.Combine(folder, "Directory.Packages.props");
+        await File.WriteAllLinesAsync(versions, (await File.ReadAllLinesAsync(versions)).Where(line => !line.Contains("Audio.Sdl")).Select(line => line.Replace(ours, old)));
+
+        var opened = await server.DoAsync("project_open", new { name = "Older" });
+        var moved = await server.DoAsync("project_configure", new { updateEngine = true });
+        var tested = await server.DoAsync("tests_run", new { });
+        await server.DoAsync("undo", new { });
+        var back = await server.DoAsync("project_open", new { name = "Older" });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(opened["summary"]!.GetValue<string>(), Does.Contain("built with engine 0.0.9").And.Contain("updateEngine"));
+            Assert.That(moved["engine"]!.GetValue<string>(), Is.EqualTo(ours));
+            Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
+            Assert.That(back["engine"]!.GetValue<string>(), Is.EqualTo(old), "undo takes it back");
+        });
+    }
+
     [Test]
     public async Task ALongLineIsReadInPartsAndNeverPassedOffAsWhole()
     {

@@ -6,26 +6,58 @@ in the normal editor while it happens, or read afterwards what was done.
 
 ## Set it up
 
+One program holds everything: the server, the same operations as commands, the engine as NuGet
+packages for the games it makes, and the play worker. It needs the .NET 10 SDK and nothing else.
+
+It is not on nuget.org yet, so it is installed from a checkout:
+
 ```bash
-dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.2.0-trial -o ~/.gameengine/feed
+dotnet tool install --global GameEngine.Tool --version 0.2.0-trial --source ~/.gameengine/feed
 ```
 
-That folder is the whole installation: the server, and the engine as NuGet packages for the
-games it makes. It needs the .NET 10 SDK and nothing else. Choose a folder for your games.
+Then let it say what your client needs, or do it:
+
+```bash
+gameengine setup --projects ~/Games           # prints an entry for Claude Code, Codex and any other client
+gameengine setup claude --write               # has the client's own command add it
+gameengine doctor                             # what this machine can build, and how to fix what is missing
+gameengine prepare                            # fetches what new games need, to make them without a network later
+```
+
+| Command | What it does |
+|---|---|
+| `mcp --projects <folder>` | The server, on stdin and stdout |
+| `setup [claude \| codex \| json]` | Prints an entry. Changes a file only with `--write`, and keeps the old one beside it |
+| `doctor`, `prepare` | As above |
+| `<operation> [JSON]` | One of the server's tools as a command; see [Without MCP](#without-mcp) |
+| `--list-tools`, `--version`, `--help` | |
+
+Without installing anything, once:
+
+```bash
+dotnet tool exec GameEngine.Tool@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
+```
+
+**Updates.** `dotnet tool update` changes the program and no game. A game keeps the engine it was made
+with, in its `engine-packages` folder. `project_open` says when the two differ, and
+`project_configure` with `updateEngine` moves the game, in one step that `undo` takes back. New games get
+the engine of the installed version.
+
+**A folder in place of a tool** works as before: `dotnet publish GameEngine.Editor.Mcp -c Release -o
+~/.gameengine/mcp`, and `dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll` where the examples say
+`gameengine`.
 
 **Claude Code**
 
 ```bash
-claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
 ```
 
-**Codex**, in `~/.codex/config.toml`:
+**Codex**
 
-```toml
-[mcp_servers.gameengine]
-command = "dotnet"
-args = ["/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll", "--projects", "/Users/you/Games"]
-startup_timeout_sec = 20
+```bash
+codex mcp add gameengine -- gameengine mcp --projects ~/Games
 ```
 
 **Any other client.** Most read a JSON file with an `mcpServers` object. Paths have to be complete: such
@@ -35,11 +67,8 @@ a client starts the server without a shell, so `~` and variables are not filled 
 {
   "mcpServers": {
     "gameengine": {
-      "command": "dotnet",
-      "args": [
-        "/Users/you/.gameengine/mcp/GameEngine.Editor.Mcp.dll",
-        "--projects", "/Users/you/Games"
-      ],
+      "command": "/Users/you/.dotnet/tools/gameengine",
+      "args": ["mcp", "--projects", "/Users/you/Games"],
       "timeoutSeconds": 330
     }
   }
@@ -52,7 +81,7 @@ takes a minute, and new games need the engine packages, which `doctor` reports o
 ```json
       "command": "dotnet",
       "args": ["run", "--project", "/Users/you/GameEngine/GameEngine.Editor.Mcp", "-c", "Release", "--",
-               "--projects", "/Users/you/Games"],
+               "mcp", "--projects", "/Users/you/Games"],
 ```
 
 What a client has to be able to do, and what helps:
@@ -76,7 +105,7 @@ five games to make, records what is said, and counts what was refused.
 ### Without MCP
 
 ```bash
-dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games --project MyGame play_start '{ "steps": [{ "ticks": 60 }] }'
+gameengine play_start '{ "steps": [{ "ticks": 60 }] }' --projects ~/Games --project MyGame
 ```
 
 Every operation is also a command: JSON in, one JSON object out, images saved as files.
@@ -88,9 +117,11 @@ of its own and waits until its work is done; a game continues with `"recording":
 ```
  an MCP client          a script, CI          the editor window
       |                      |                       |
- GameEngine.Editor.Mcp  GameEngine.Editor.Cli  GameEngine.Editor
-      |                      |                       |
-      +----------------------+-----------------------+
+      +----------------------+                       |
+                 |                                   |
+       GameEngine.Editor.Mcp                 GameEngine.Editor
+                 |                                   |
+                 +-----------+-----------------------+
                              |
               GameEngine.Editor.Operations        every operation, no UI
                              |
@@ -102,8 +133,10 @@ of its own and waits until its work is done; a game continues with `"recording":
 - **`GameEngine.Editor.Operations`** holds every operation, its description, its argument schema
   and its effects. `OperationCatalog` lists them. A client adds nothing but its own way of
   offering them, so an operation added there reaches all of them.
-- **`GameEngine.Editor.Mcp`** translates that catalogue to MCP over stdin and stdout.
-- **`GameEngine.Editor.Cli`** offers the same catalogue to shells and scripts.
+- **`GameEngine.Editor.Mcp`** is the one program people install. It offers that catalogue over MCP and as
+  commands, and is packed as a .NET tool, one package of 7 to 10 MB for each platform. The editor window
+  is not in it: Avalonia and its native parts would more than double that, for something a machine
+  without a screen cannot use.
 - **`GameEngine.Editor.PlayWorker`** runs game code. It is a separate process because scene code
   can loop forever, exhaust memory or call `Environment.Exit`, and .NET has no safe way to stop
   a thread. It also ends the question of leaked load contexts: a game's assemblies go when its
@@ -349,6 +382,22 @@ the preview hid it. It no longer does, and `release_check` warns about it.
 
 What a client still cannot do, and says so: hear the sounds, run the finished package, or change
 the title and icon of the desktop window.
+
+## Next: a second server for 3D
+
+3D will have tools of its own, and they should not crowd the 2D ones: many clients load a server's tools
+only when they are wanted, and some take only so many. So the same installed program will offer a second
+server, `mcp-3d`, beside `mcp`. Nothing of it exists yet.
+
+- **What both share** is everything below the catalogue: the operations library, the projects folder, undo,
+  jobs and the state folder. Two servers on one project already work, because everything that matters is
+  locked and kept in files, not in memory; two sessions at once are tested today.
+- **What each has** is its own list. `OperationCatalog` gets one method for each family. Opening a project,
+  files, builds, tests and undo belong to both, so that either is enough by itself.
+- **A running game** belongs to the server that started it. To play the same one from both, the play worker
+  would have to be reachable by a name in the state folder. Better first to see whether anyone needs it.
+- **How a client finds it:** one line in the first server's instructions and one check in `doctor`, both
+  saying that 3D games have a server of their own and how it starts. No more than that.
 
 ## Next: spots where nothing happens
 

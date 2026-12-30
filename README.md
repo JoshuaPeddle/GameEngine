@@ -30,11 +30,12 @@ dotnet add package GameEngine.Runner.Avalonia # the Avalonia GameView, if you wa
 ### With an AI agent
 
 ```bash
-dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
-claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.2.0-trial -o ~/.gameengine/feed
+dotnet tool install --global GameEngine.Tool --version 0.2.0-trial --source ~/.gameengine/feed
+gameengine setup --projects ~/Games
 ```
 
-Then ask for a game. The agent creates the project, writes its scenes and levels, plays it
+That prints what Claude Code, Codex or any other MCP client needs. Then ask for a game. The agent creates the project, writes its scenes and levels, plays it
 without a window, looks at screenshots and runs its tests. Open the same project in the editor
 to watch. Codex, the trust model and the sandbox image are in
 [the editor for agents](docs/15-editor-mcp.md).
@@ -52,8 +53,7 @@ to watch. Codex, the trust model and the sandbox image are in
 | `GameEngine.Editor` | Scene and level editor (Avalonia) |
 | `GameEngine.Editor.Desktop` | Editor entry point |
 | `GameEngine.Editor.Operations` | Everything the editor can do, without a UI |
-| `GameEngine.Editor.Mcp` | MCP server that lets an AI agent make and play games ([setup](docs/15-editor-mcp.md)) |
-| `GameEngine.Editor.Cli` | The same operations as commands |
+| `GameEngine.Editor.Mcp` | The program to install: an MCP server that lets an AI agent make and play games, and the same operations as commands ([setup](docs/15-editor-mcp.md)) |
 | `GameEngine.Editor.PlayWorker` | Runs a scene for the editor operations in its own process |
 | `GameEngine.Editor.ImageGen` | ComfyUI client for generating sprite art |
 | `GameEngine.Core.Tests` | Unit and integration tests for the engine |

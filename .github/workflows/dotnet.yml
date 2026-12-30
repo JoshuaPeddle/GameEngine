@@ -72,6 +72,36 @@ jobs:
     - name: Make, play and test a game without a network
       run: docker run --rm --network none gameengine-mcp
 
+  installed-tool:
+    name: The tool installs, makes a game, updates and goes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+    - name: Pack two versions
+      run: |
+        for version in 0.0.1-before 0.0.1-trial; do
+          dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=$version -p:PackEveryPlatform=true -o "$RUNNER_TEMP/feed"
+        done
+    - name: Every platform's package has its own native library and a whole engine
+      run: |
+        for platform in osx-arm64 osx-x64 win-x64 win-arm64 linux-x64 linux-arm64; do
+          for version in 0.0.1-before 0.0.1-trial; do
+            files=$(unzip -l "$RUNNER_TEMP"/feed/*."$platform"."$version".nupkg)
+            grep -E "/libSkiaSharp\.(so|dylib|dll)$" <<< "$files"
+            test "$(grep -c "/engine-packages/GameEngine\..*\.$version\.nupkg$" <<< "$files")" = 5
+          done
+        done
+    # A clean container has nothing but the SDK, as a machine that has never seen this repository.
+    - name: Use it as someone would who has only the .NET SDK
+      run: |
+        docker run --rm -v "$RUNNER_TEMP/feed:/feed:ro" -v "$PWD/tools:/tools:ro" mcr.microsoft.com/dotnet/sdk:10.0 bash -c '
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends libfontconfig1 fonts-dejavu-core python3 > /dev/null
+          /tools/try-tool.sh /feed GameEngine.Tool gameengine 0.0.1-before 0.0.1-trial'
+
   # The runners of a public repository cost nothing, but Macs are often taken, so a missing one
   # does not hold anything up.
   agent-machines:
