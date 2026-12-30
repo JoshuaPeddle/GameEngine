@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using ReactiveUI;
+using ReactiveUI.Binding;
 
 namespace GameEngine.Editor.ViewModels
 {

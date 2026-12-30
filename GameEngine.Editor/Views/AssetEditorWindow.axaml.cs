@@ -19,6 +19,8 @@ public partial class AssetEditorWindow : Window
     private const string MaximizedSetting = "window.maximized";
     private const string CodeShareSetting = "code.share";
 
+    private static readonly TimeSpan AfterOpening = TimeSpan.FromMilliseconds(400);
+
     private readonly DispatcherTimer _live;
     private readonly AssetEditorViewModel _editor;
 
@@ -39,7 +41,12 @@ public partial class AssetEditorWindow : Window
         _editor.ProjectEditor.PropertyChanged += (_, _) => ShowLowerPane();
 
         _live = new DispatcherTimer(LiveProjectViewModel.Interval, DispatcherPriority.Background, (_, _) => _editor.Live.Tick());
-        Opened += (_, _) => _live.Start();
+        Opened += (_, _) =>
+        {
+            _live.Start();
+            // The code view takes longest to make. The window is already there to be looked at.
+            DispatcherTimer.RunOnce(CodeView.Make, AfterOpening);
+        };
         Closed += (_, _) =>
         {
             _live.Stop();

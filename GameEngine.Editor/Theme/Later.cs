@@ -21,6 +21,12 @@ namespace GameEngine.Editor.Theme
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            Make();
+        }
+
+        /// <summary>Makes it now, for a quiet moment before anybody asks for it.</summary>
+        public void Make()
+        {
             if (Child != null || View?.Build() is not { } made)
                 return;
 
