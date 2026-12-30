@@ -18,6 +18,7 @@
   <ItemGroup>
     <Compile Include="..\GameEngine.Core\RealPath.cs" Link="Workspace\RealPath.cs" />
     <EmbeddedResource Include="Reference\*.md" LogicalName="reference/%(Filename)" />
+    <EmbeddedResource Include="Packaging\Licences\*.txt" LogicalName="licence/%(Filename).txt" />
     <InternalsVisibleTo Include="GameEngine.Editor.Mcp.Tests" />
   </ItemGroup>
 </Project>

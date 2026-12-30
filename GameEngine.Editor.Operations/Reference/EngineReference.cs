@@ -14,6 +14,9 @@ public static class EngineReference
 
     private static readonly Assembly Engine = typeof(Engine).Assembly;
 
+    // Games draw with SkiaSharp too, in a version newer than most descriptions of it.
+    private static readonly Type[] Documented = [.. Engine.GetExportedTypes(), .. typeof(SkiaSharp.SKPaint).Assembly.GetExportedTypes()];
+
     private static readonly Dictionary<Type, string> Keywords = new()
     {
         [typeof(void)] = "void", [typeof(bool)] = "bool", [typeof(int)] = "int", [typeof(long)] = "long",
@@ -37,7 +40,7 @@ public static class EngineReference
         if (guide != null)
             return new StreamReader(guide).ReadToEnd();
 
-        var found = Engine.GetExportedTypes().Where(type => Name(type).Equals(topic, StringComparison.OrdinalIgnoreCase)
+        var found = Documented.Where(type => Name(type).Equals(topic, StringComparison.OrdinalIgnoreCase)
             || type.Name.Equals(topic, StringComparison.OrdinalIgnoreCase)
             || type.FullName!.Equals(topic, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (found.Length > 0)

@@ -511,6 +511,15 @@ public class EditorServerTests
         var tested = await _server.DoAsync("tests_run", new { });
         var built = await _server.DoAsync("game_build", new { });
         var again = await _server.DoAsync("game_build", new { });
+
+        // Silencing the rule for the whole project is a way of dealing with it, too.
+        var settings = Path.Combine(Projects, "Hopper", ".editorconfig");
+        await File.WriteAllTextAsync(settings, "root = true\n[*.cs]\ndotnet_diagnostic.GAME002.severity = none\n");
+        var silenced = await _server.DoAsync("game_build", new { });
+        var silencedAgain = await _server.DoAsync("game_build", new { });
+        File.Delete(settings);
+        await _server.DoAsync("game_build", new { });
+
         await _server.DoAsync("files_edit", new { path = "src/Hopper/Chaser.cs", edits = new[] { new { find = "monstr\"", replace = "monster\"" } } });
         var mended = await _server.DoAsync("game_build", new { });
         await Undo();
@@ -525,8 +534,67 @@ public class EditorServerTests
                 Assert.That((warning?["file"]?.GetValue<string>(), warning?["line"]?.GetValue<int>()), Is.EqualTo(("src/Hopper/Chaser.cs", 9)));
             }
 
-            Assert.That(mended["warnings"], Is.Null);
+            Assert.That((silenced["warnings"], silencedAgain["warnings"], mended["warnings"]), Is.EqualTo(((System.Text.Json.Nodes.JsonNode?)null, (System.Text.Json.Nodes.JsonNode?)null, (System.Text.Json.Nodes.JsonNode?)null)));
         });
+    }
+
+    // A client that ran out of time leaves the project however it was. The next one has to see that.
+    [Test]
+    public async Task WhoeverOpensABrokenProjectIsToldWhichChangeBrokeIt()
+    {
+        await _server.DoAsync("game_build", new { });
+        var whole = await _server.DoAsync("project_open", new { name = "Hopper" });
+        await _server.DoAsync("files_write", new { path = "src/Hopper/Half.cs", content = "namespace Hopper; public class Half { void Do() { " });
+        var unbuilt = await _server.DoAsync("project_open", new { name = "Hopper" });
+        await _server.DoAsync("game_build", new { });
+
+        await using (var next = await EditorServer.StartAsync(Projects, State))
+        {
+            var broken = await next.DoAsync("project_open", new { name = "Hopper" });
+            Assert.Multiple(() =>
+            {
+                Assert.That(whole["summary"]!.GetValue<string>(), Is.EqualTo("Opened Hopper."));
+                Assert.That(unbuilt["summary"]!.GetValue<string>(), Does.Contain("has not been built since this change").And.Contain("Half.cs"));
+                Assert.That(broken["summary"]!.GetValue<string>(), Does.Contain("did not compile when last built since this change").And.Contain("Half.cs"));
+                Assert.That(broken["build"]!["errors"]![0]!["file"]!.GetValue<string>(), Is.EqualTo("src/Hopper/Half.cs"));
+            });
+        }
+
+        await _server.DoAsync("project_open", new { name = "Hopper" });
+        await Undo();
+        await _server.DoAsync("game_build", new { });
+        Assert.That((await _server.DoAsync("project_open", new { name = "Hopper" }))["summary"]!.GetValue<string>(), Is.EqualTo("Opened Hopper."));
+    }
+
+    [Test]
+    public async Task AnEmptyStartHasNothingToThrowAwayAndStillBuildsTestsAndPlays()
+    {
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games-empty")).FullName;
+        await using var other = await EditorServer.StartAsync(projects, Path.Combine(_temporary.Path, "state-empty"));
+        var made = await other.DoAsync("project_create", new { name = "Blank", empty = true });
+        var tested = await other.DoAsync("tests_run", new { });
+        var played = await other.DoAsync("play_start", new { steps = new[] { new { ticks = 5 } } });
+        var folder = Path.Combine(projects, "Blank");
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/')).ToArray();
+        await other.DoAsync("play_stop", new { });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(made["levels"]!.AsArray(), Is.Empty);
+            Assert.That((tested["succeeded"]!.GetValue<bool>(), tested["passed"]!.GetValue<int>()), Is.EqualTo((true, 1)), tested.ToJsonString());
+            Assert.That(played["succeeded"]!.GetValue<bool>(), Is.True, played.ToJsonString());
+            Assert.That(files.Where(file => file.Contains("empty-start") || file.EndsWith("player.png") || file.EndsWith("level1.json")), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task TheToolNamesCanBeListedWithoutAClient()
+    {
+        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "GameEngine.Editor.Mcp.dll"), "--list-tools"]) { RedirectStandardOutput = true };
+        using var process = Process.Start(start)!;
+        var listed = (await process.StandardOutput.ReadToEndAsync()).Trim().Split('\n').Select(name => name.Trim());
+
+        Assert.That(listed, Is.EquivalentTo((await _server.Client.ListToolsAsync()).Select(tool => tool.Name)));
     }
 
     [Test]
