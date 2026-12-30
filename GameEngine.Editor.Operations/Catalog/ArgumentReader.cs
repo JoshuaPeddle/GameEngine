@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -35,7 +36,7 @@ internal static class ArgumentReader
         foreach (var (name, value) in given)
             arguments[name] = JsonSerializer.SerializeToNode(value);
 
-        tidy?.Invoke(null, [arguments]);
+        tidy?.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [arguments], null);
         Rename(arguments, [.. parameters.Select(parameter => (parameter.Name!, Words(parameter)))]);
         foreach (var parameter in parameters)
             Replace(arguments, parameter.Name!, parameter.ParameterType);
@@ -87,7 +88,7 @@ internal static class ArgumentReader
         var known = Properties.GetOrAdd(type, one => one.GetProperties(BindingFlags.Public | BindingFlags.Instance));
         Rename(properties, [.. known.Select(property => (Name(property), Words(property)))]);
         if (type.IsAssignableTo(typeof(ITidied)))
-            type.GetMethod(nameof(ITidied.Tidy), [typeof(JsonObject)])!.Invoke(null, [properties]);
+            type.GetMethod(nameof(ITidied.Tidy), [typeof(JsonObject)])!.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [properties], null);
         foreach (var property in known)
             Replace(properties, Name(property), property.PropertyType);
         return properties;
@@ -122,6 +123,15 @@ internal static class ArgumentReader
         try
         {
             return JsonNode.Parse(text);
+        }
+        catch (JsonException problem) when (!type.IsArray || type.GetElementType() != typeof(string))
+        {
+            // Said here, because further on it would only look like the wrong kind of value.
+            var line = text.Split('\n')[problem.LineNumber ?? 0];
+            var before = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(line).AsSpan(0, (int)Math.Min(problem.BytePositionInLine ?? 0, Encoding.UTF8.GetByteCount(line))));
+            throw new OperationException(
+                $"A {(type.IsArray ? "list" : "value")} was sent as text, and that text is not valid JSON: it goes wrong just after "
+                + $"'{before[^Math.Min(before.Length, 60)..]}'. Brackets that do not match are the usual reason. It can also be sent as it is, not as text.");
         }
         catch (JsonException)
         {

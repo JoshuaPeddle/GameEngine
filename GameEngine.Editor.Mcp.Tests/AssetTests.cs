@@ -321,7 +321,7 @@ public class AssetTests
         yield return new TestCaseData(new { name = "A", pixels = new { palette = new { x = "reddish" }, frames = new[] { new[] { "x" } } } }, "not a colour");
         yield return new TestCaseData(new { name = "A", pixels = new { palette = new { x = "#fff" }, frames = new[] { new[] { "xx", "x" } } } }, "the first row is 2");
         yield return new TestCaseData(new { name = "A", shapes = new { width = 9, height = 9, frames = new[] { new[] { new { kind = "rect", x = 1, y = 1, fill = "#fff" } } } } }, "needs 'width'");
-        yield return new TestCaseData(new { name = "A", tones = new[] { new { wave = "sine", frequency = 5, seconds = 1 } } }, "tones[0] is out of range");
+        yield return new TestCaseData(new { name = "A", tones = new[] { new { wave = "sine", frequency = 5, seconds = 1 } } }, "tones[0].frequency is 5, and has to be from 20 to 12000 hertz");
     }
 
     [TestCaseSource(nameof(Mistakes))]
