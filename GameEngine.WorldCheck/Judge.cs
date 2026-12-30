@@ -84,6 +84,8 @@ public static class Judge
     private static Finding Make(Measurement m, Reading game, Reading real, Cause cause, string reason, double confidence, bool independent)
     {
         var s = m.Subject;
+        confidence *= game.Trust * real.Trust;
+        foreach (string how in new[] { game.How, real.How }) if (how.Length > 0) reason += " " + how;
         double error = m.Difference(game, real);
         string problem = Problem(m, game, real, error);
         double visible = m.Quantity switch

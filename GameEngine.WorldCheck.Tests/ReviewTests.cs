@@ -166,6 +166,70 @@ public class ReviewTests
     }
 
     [Test]
+    public void TheBedOfTheNextStreetIsNotTakenForAnother()
+    {
+        var truth = SyntheticWorld.Create(31);
+        var (ground, _) = truth.Lidar(31);
+        var stored = truth.Copy();
+        var real = truth.Roads[4];
+        // A street that does not exist, stored twelve metres beside a real one. The lidar shows only the real one.
+        stored.Roads.Add(real with { Name = "Nowhere", Line = [.. real.Line.Select(p => p + (real.Line[8] - real.Line[0]).Unit.Right * 12)] });
+        var (_, m, _) = Check(stored.Package(), [], [ground], [new RoadCheck()]);
+        var offsets = m.Where(x => x.Quantity == "offset").ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(offsets.Any(x => x.Subject.Name == real.Name), "the real street is measured");
+            Assert.That(offsets.Where(x => x.Subject.Name == "Nowhere").SelectMany(x => x.Readings.Where(r => r.Stage == Stage.Evidence)).Select(r => r.X), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void AShiftOfTheRoadsAgainstTheirOwnSourceIsNeverTakenOut()
+    {
+        var truth = SyntheticWorld.Create(24);
+        var shifted = truth.Copy();
+        for (int i = 0; i < shifted.Roads.Count; i++) shifted.Roads[i] = shifted.Roads[i] with { Line = [.. shifted.Roads[i].Line.Select(p => p + new P2(1.6, 1.6))] };
+        var (c, m, f) = Check(shifted.Package(), [truth.RoadLayer("roads_source", used: true, accuracy: 2)], [], [new RoadCheck()]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(c.Registration, Is.Empty);
+            Assert.That(f.Count(x => x is { Quantity: "offset", Cause: Cause.Processing }), Is.GreaterThan(0.8 * m.Count(x => x.Quantity == "offset")));
+        });
+    }
+
+    [Test]
+    public void AHeightPictureThatLiesAsideIsLookedUpWhereTheBuildingsStand()
+    {
+        var truth = SyntheticWorld.Create(26);
+        var (_, surface) = truth.Lidar(26);
+        var aside = new Layer(surface.Info, raster: Raster.FromFloats([.. Enumerable.Range(0, surface.Raster!.Width * surface.Raster.Height).Select(i => (float)surface.Raster.At(i % surface.Raster.Width, i / surface.Raster.Width))],
+            surface.Raster.Width, surface.Raster.Height, surface.Raster.Spacing, surface.Raster.West + 1.5, surface.Raster.North));
+        var (c, _, _) = Check(truth.Package(), [], [aside], [new BuildingCheck()]);
+        Assert.That(c.RasterShift.GetValueOrDefault(surface.Id).X, Is.EqualTo(1.5).Within(0.4));
+    }
+
+    [TestCase(12, 0.6)]
+    [TestCase(3.2, 0.9)]
+    public void ABedFoundBesideTheLineIsLessCertainAndSaysSo(double metres, double most)
+    {
+        var truth = SyntheticWorld.Create(29);
+        var (ground, _) = truth.Lidar(29);
+        var stored = truth.Copy();
+        // The second cross street is the narrow one, so its real bed no longer reaches the stored line.
+        int narrow = stored.Roads.FindIndex(r => r.Width < 7);
+        var road = stored.Roads[narrow];
+        stored.Roads[narrow] = road with { Line = [.. road.Line.Select(p => p + (road.Line[8] - road.Line[0]).Unit.Right * metres)] };
+        var (_, _, f) = Check(stored.Package(), [], [ground], [new RoadCheck()]);
+        var found = f.Where(x => x.Quantity == "offset" && x.Name == road.Name).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(found, Is.Not.Empty);
+            Assert.That(found.Select(x => x.Confidence), Has.All.LessThanOrEqualTo(most));
+            Assert.That(found.Select(x => x.Reason), Has.All.Contains("beside the stored line"));
+        });
+    }
+
+    [Test]
     public void AMapThatSidesWithThePackageAgainstItsSourceLeavesTheCaseUnclear()
     {
         var m = new Measurement { Subject = new Subject { Theme = "buildings", Kind = "house", Id = "h", Position = default, RoadDistance = 10 }, Quantity = "height", Tolerance = 0.8 };

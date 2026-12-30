@@ -68,36 +68,94 @@ A run writes `report.html`, `report.json`, `heat.png`, `pictures/`, `questions.j
 ## What a project file may do
 
 `capture_command` is executed as it stands, with your rights, and paths in `check.json` and in layer files may lead outside their folder. Run only
-project files you trust, as you would a makefile. The command is stopped after `capture_timeout_s` seconds (1800 unless set). Pictures of another size
+project files you trust, as you would a makefile. The command is stopped after `capture_timeout_s` seconds (1800 unless set); processes it leaves behind are not. Pictures of another size
 than asked for, or cut short, are left out with a note. Unknown flags, settings and checks end the call with code 2; a theme no check uses is noted in the report.
 
 ## Layer sets
 
-Source, package and evidence all use one format: a JSON file (`"format": "world-check-layers"`, `"version": 1`) with a list of layers.
-Vectors are GeoJSON in local metres (x east, y north), rasters are raw little-endian files with row 0 in the north, optionally
-gzipped (`.gz`), or PNG. Every layer has:
+Source, package and evidence all use one format: a JSON file with a list of layers. Coordinates are local metres from a stated origin, x east, y north,
+z up. Headings and bearings are degrees clockwise from north. Nothing may lie further than 20,000 km from the origin or span more than 1,000 km, so
+degrees must be projected first. A complete file with one layer of each kind:
 
-| Key | Meaning |
+```json
+{
+  "format": "world-check-layers", "version": 1, "name": "My town",
+  "projection": "+proj=tmerc +lat_0=48.95 +lon_0=-54.61 +ellps=GRS80 +units=m", "datum": "NAD83(CSRS)", "height_datum": "CGVD2013",
+  "layers": [
+    { "id": "roads", "theme": "roads", "type": "lines", "file": "roads.geojson", "date": "2024", "accuracy_m": 1.5,
+      "licence": "ODbL 1.0", "origin_family": "osm", "used_to_build": ["presence", "names"] },
+    { "id": "ground", "theme": "terrain", "type": "raster", "file": "ground.u16.gz", "format": "u16", "width": 2001, "height": 2001, "spacing": 1,
+      "west_x": -1000, "north_y": 1000, "scale": 0.01, "offset": -100, "nodata": 0, "date": "2024-07-15", "height_accuracy_m": 0.1,
+      "origin_family": "lidar-2024", "used_to_build": false },
+    { "id": "street-photos", "theme": "photos", "type": "photos", "file": "photos.geojson", "date": "2021-06-28", "used_to_build": false }
+  ]
+}
+```
+
+`file` is relative to this JSON file. Vectors are GeoJSON:
+
+```json
+{ "type": "FeatureCollection", "features": [
+  { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[0, 0], [120, 4]] },
+    "properties": { "name": "Main Street", "class": "residential", "width": 8.4, "lanes": 2, "surface": "asphalt", "bridge": false } } ] }
+```
+
+| Key of a layer | Meaning |
 |---|---|
-| `id`, `theme`, `type`, `file` | themes: `roads`, `road_surface`, `paint`, `buildings`, `trees`, `water`, `terrain`, `surface_height`, `canopy`, `poles`, `signs`, `airfield`, `parking`, `sidewalks`, `areas`, `places`, `image`, `intensity`, `landcover`, `photos` |
-| `date` | when the place looked like this: a day, a year or `from/to` |
+| `id`, `theme`, `type`, `file` | type: `lines`, `polygons`, `points`, `photos`, `raster`. Themes: `roads`, `road_surface`, `paint`, `buildings`, `trees`, `water`, `terrain` (bare ground), `surface_height` (roofs and trees too), `canopy` (height of trees), `poles`, `signs`, `barriers`, `airfield`, `parking`, `sidewalks`, `areas`, `places`, `image`, `intensity`, `landcover`, `photos` |
+| `date` | when the place looked like this, not when it was downloaded: a day, a year or `from/to` |
 | `accuracy_m`, `height_accuracy_m` | one standard deviation |
-| `used_to_build` | `true`, `false` or the list of quantities the game took from it |
+| `used_to_build` | `true`, `false` or the list of quantities the game took from it: `presence`, `position`, `width`, `size`, `rotation`, `height`, `roof`, `class`, `surface`, `lanes`, `level`, `names` |
 | `origin_family` | where it really comes from; two layers of one family are not independent |
-| `coverage` | polygons in which it is complete |
+| `licence`, `note` | free text |
+| `coverage` | list of rings `[[x, y], ...]` in which it is complete; leave it out if that is everywhere |
 | `complete`, `complete_above_m2` | `false`, or the size from which on a missing feature means something |
-| rasters | `format`, `width`, `height`, `spacing`, `west_x`, `north_y`, `scale`, `offset`, `nodata`, `classes` |
+| rasters | `format` (`u8`, `u16`, `i16`, `f32`, `rgb8`, `png`), `width`, `height`, `spacing`, `west_x` and `north_y` of the **centre** of the first sample, `scale` and `offset` (value = raw * scale + offset), `nodata` (raw), `classes` (raw value to class number). Raw files are little-endian, row 0 in the north, column 0 in the west, optionally gzipped (`.gz`) |
 
-A feature may carry `date`, `estimated` (quantities set by rule), and `from` (the family it was taken from). A building may have `parts`, a list of
-`{outline, height, eave, roof, ridge, ridge_off}` with the outline as polygon rings, for roofs at different heights.
+| Properties of a feature | All optional |
+|---|---|
+| roads | `name`, `class`, `width`, `lanes`, `surface`, `bridge` |
+| buildings | `kind`, `height`, `eave`, `roof` (`flat`, `gable`, `hip`, `shed`), `ridge` (bearing), `ridge_off`, `base`, and `parts`: a list of `{outline, height, eave, roof, ridge, ridge_off}` with the outline as polygon rings, for roofs at different heights |
+| trees, poles, water | `height` and `crown`; `height` and `kind`; `level` |
+| photos (points) | `file`, `heading` and `hfov` are needed, `z`, `pitch`, `roll`, `date` are not. `mask` is a list of polygons over the camera's own car, as shares of width and height from the top left |
+| any | `date`, `estimated` (list of quantities set by rule), `from` (the family it was taken from) |
+
+Photos must be undistorted. Leave out what is not known instead of guessing, and keep faces, plates and private names out.
 
 ## What a game must offer
 
-A command that takes `--requests requests.json --out DIR` and draws, without a window, a square from straight above or a view from
-a camera. For every request it writes `ID.class.png` (class number per pixel, no smoothing), `ID.height.f32` or `ID.depth.f32`,
-`ID.object.u32`, `ID.color.png` and `ID.json` with `build`, `package` and `quality`. `.f32` and `.u32` may be gzipped. A request it cannot serve gets only `ID.json`
-with an `error`. Classes: 0 none, 1 ground, 2 road, 3 paint, 4 kerb or sidewalk, 5 parking, 6 building, 7 tree, 8 water, 9 pole, 10 sign,
-11 barrier, 12 airfield, 13 other. Object id: `(class << 24) | (index in the package layer + 1)`. `hide` in a request lists classes to leave out.
+A command that draws without a window. The checker starts `capture_command` and adds `--requests requests.json --out DIR`, in the folder of the program.
+The end code must be 0. `requests.json`:
+
+```json
+{
+  "format": "world-check-requests", "version": 1,
+  "requests": [
+    { "id": "t0001", "kind": "top", "center": [741.1, 899.6], "size_m": 128, "pixels": 1024, "hide": [7, 13] },
+    { "id": "photo-street-photos-0", "kind": "view", "position": [370.4, -103.4, "ground+1.6"], "heading": 229.5, "pitch": 1.1, "roll": -0.6, "hfov": 65.2, "pixels": [1280, 720], "hide": [13] }
+  ]
+}
+```
+
+- `top`: a square seen from straight above without perspective, north up. The middle of pixel (column, row), counted from the top left, lies at
+  `x = center_x - size_m / 2 + (column + 0.5) * size_m / pixels`, `y = center_y + size_m / 2 - (row + 0.5) * size_m / pixels`.
+- `view`: a pinhole camera with square pixels, its axis in the middle of the picture. `position` is `[x, y, z]`, or `"ground+1.6"` in place of z for metres above the
+  game's ground. `heading` is clockwise from north, `pitch` up, `roll` clockwise as seen by the camera, `hfov` the horizontal field of view, all in degrees.
+- `hide` lists class numbers not to draw, so that a road can be seen under trees. `local_time` (ISO 8601) may ask for a time of day. Ignore other keys.
+
+For every request the game writes these files, drawn as in play at its best quality, without the player's vehicle or menus:
+
+| File | Content |
+|---|---|
+| `ID.class.png` | 8-bit grey, the class number of the surface in front, no smoothing or blending, in exactly the size asked for |
+| `ID.height.f32` (top) | z of that surface, 32-bit little-endian floats, row 0 at the top, NaN where nothing is drawn |
+| `ID.depth.f32` (view) | metres along the camera's axis, same layout |
+| `ID.object.u32` | `(class << 24) \| (index + 1)`, the index being the feature's place in its package layer from 0; 0 where there is none |
+| `ID.color.png` | the picture itself |
+| `ID.json` | `{ "request": {...}, "build": "...", "package": "...", "quality": "..." }` |
+
+`.f32` and `.u32` may be gzipped. Write what exists; `class` and `height` matter most. A request that cannot be served gets only `ID.json` with an `error`, never a guess.
+Classes: 0 none, 1 ground, 2 road, 3 paint, 4 kerb or sidewalk, 5 parking, 6 building, 7 tree, 8 water, 9 pole, 10 sign, 11 barrier, 12 airfield, 13 other.
 Without a capture command the checker still compares package, sources and evidence.
 
 ## What it measures
@@ -130,12 +188,26 @@ size was off, and how often an untouched place raised an alarm. `GameEngine.Worl
 invented ones, so treat the result as a best case, and look at the pictures before acting on a single place.
 
 Roads mapped far from the real one are looked for up to about 20 m to both sides. A shift of more than 6 m counts as certain only if a stretch nearby
-shows the same one; alone it is reported as unclear. That rule rests on one real town, where 4 of 8 such shifts were yards or paths and all four of these stood alone.
+shows the same one; alone it is reported as unclear. That rule rests on one real town, where 4 of 8 such shifts were yards or paths and all four of these stood alone. Two
+neighbouring stretches can both be wrong, so a bed that was found beside the stored line gets at most 0.85 confidence, 0.5 beyond 7 m, and the finding says so.
 
 On real ground the road check is weaker than in invented towns. In half a kilometre of Stratford, Ontario, eleven stretches of street had a bed the lidar
 shows clearly. Moved by 2.5 and 4 m, 40 of 44 were read, 37 of them right to a metre; two were off by more than six metres, on the neighbouring ground.
 In a small town without kerbs only 6 of 45 stretches could be read at all. A road without a finding there was not measured, not proven right;
 the sample size next to each score says how many were.
+
+Do not rely on numbers from street photos yet. In the first try on real ones, 533 phone photos with positions from a public photo service, the camera
+places were off by a metre or more, differently from street to street. Neither lining up each photo alone nor joining neighbouring photos helped: utility poles
+that were kept out of the fit lined up no better afterwards, and with joined photos worse. The skyline scores are only as good as the camera poses, so use
+such photos as picture pairs for a reader.
+
+Known limits, found by an outside reviewer on invented towns:
+
+- Many buildings that were changed against their source are reported as unclear and not as a processing error.
+- A whole map that is turned or has the wrong scale gives many single findings and no statement about the map as a whole. Only a shift is recognised.
+- A gable roof stored as a hip roof is not found.
+- An outline 1.3 times too large also raises false findings about the roof on it.
+- The rule that a bed beside the line must not belong to another street is tested on one invented case only and unproven on real ground.
 
 It cannot judge colours, materials, textures, signs' wording, or anything the evidence does not show. Confidence is the chance that the error is
 larger than the tolerance, given the stated accuracy of the evidence; if that accuracy is wrong, so is the confidence.

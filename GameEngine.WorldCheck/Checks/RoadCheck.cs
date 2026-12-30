@@ -133,13 +133,18 @@ public sealed class RoadCheck : IWorldCheck
                 // Kerb to kerb includes the gutters and an embankment includes its shoulders, so both only say how wide the paving can be at most.
                 platform.Add(c.Read(layer, "width", bed.Edges.Width, bed.Edges.Sigma));
                 double lawn = Math.Max(0, bed.Edges.Width - road.Width - 0.5) / 2;
-                offset.Add(c.Read(layer, "position", bed.Edges.Offset, Math.Sqrt(bed.CentreSigma * bed.CentreSigma + lawn * lawn)));
+                offset.Add(c.Read(layer, "position", bed.Edges.Offset, Math.Sqrt(bed.CentreSigma * bed.CentreSigma + lawn * lawn)) with { Trust = Trust(bed), How = How(bed) });
             }
             Keep(platform);
         }
         foreach (var m in new[] { presence, offset, surface, lanes, width }) Keep(m);
         return results;
     }
+
+    // Rough values from real ground: near the line about one bed in twenty was something else, far from it about half.
+    private static double Trust(RoadBed bed) => bed.Aside == 0 ? 1 : bed.Aside > 7 ? 0.5 : 0.85;
+
+    private static string How(RoadBed bed) => bed.Aside == 0 ? "" : FormattableString.Invariant($"The road bed was not on the stored line; a wider search found one {bed.Aside:0.0} m beside the stored line. It may be a yard, a path or other smooth ground, so look at the picture.");
 
     // Looks on the stored line and to both sides, because a street can be mapped a whole house front away from the real one. The steps
     // near the line are small: a street with six metres between its kerbs no longer contains a line that is three metres off.
@@ -162,7 +167,7 @@ public sealed class RoadCheck : IWorldCheck
             double centre = aside + bed.Edges.Offset, half = bed.Edges.Width / 2;
             var middle = at[at.Count / 2];
             if (Math.Abs(centre) > 20 || Math.Abs(centre) > 3 && c.Net.Nearest(middle.Point + middle.Direction.Right * centre, Math.Min(8, Math.Abs(centre)), r => r.Index != road.Index, middle.Direction) is not null) return null;
-            return bed with { Edges = new Edges(half - centre, half + centre, bed.Edges.Sigma, bed.Edges.Stations), CentreSigma = Math.Abs(centre) > 7 ? Math.Max(bed.CentreSigma, 1) : bed.CentreSigma };
+            return bed with { Edges = new Edges(half - centre, half + centre, bed.Edges.Sigma, bed.Edges.Stations), CentreSigma = Math.Abs(centre) > 7 ? Math.Max(bed.CentreSigma, 1) : bed.CentreSigma, Aside = Math.Abs(centre) };
         }
     }
 

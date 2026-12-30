@@ -152,15 +152,24 @@ public sealed class LayerSet
         if (!File.Exists(file)) throw new FileNotFoundException($"Layer \"{info.Id}\": {file} is missing.");
         return info.Type switch
         {
-            "raster" => new Layer(info, raster: Raster.Open(info, file), folder: folder),
+            "raster" => new Layer(info, raster: Bounded(Raster.Open(info, file), info), folder: folder),
             "polygons" or "lines" or "points" or "photos" => new Layer(info, Features(file, info), folder: Path.GetDirectoryName(file)!),
             _ => throw new InvalidDataException($"Layer \"{info.Id}\": type \"{info.Type}\" is not one of raster, polygons, lines, points, photos.")
         };
     }
 
+    private static Raster Bounded(Raster raster, LayerInfo info) => raster.Bounds is var b && Limits.Sane([b.X0, b.Y0, b.X1, b.Y1]) ? raster
+        : throw new InvalidDataException(FormattableString.Invariant($"Layer \"{info.Id}\": it runs from ({b.X0:0}, {b.Y0:0}) to ({b.X1:0}, {b.Y1:0}). west_x, north_y and spacing must be local metres, at most {Limits.Widest / 1000:0} km across."));
+
     private static List<Feature> Features(string file, LayerInfo info)
     {
-        try { return GeoJson.Read(File.ReadAllBytes(file), info); }
+        try
+        {
+            var features = GeoJson.Read(File.ReadAllBytes(file), info);
+            if (features.Count > 0 && features.Select(f => f.Bounds).Aggregate((a, b) => new Box(Math.Min(a.X0, b.X0), Math.Min(a.Y0, b.Y0), Math.Max(a.X1, b.X1), Math.Max(a.Y1, b.Y1))) is var all && !Limits.Sane([all.X0, all.Y0, all.X1, all.Y1]))
+                throw new InvalidDataException(FormattableString.Invariant($"Layer \"{info.Id}\": its coordinates run from ({all.X0:0}, {all.Y0:0}) to ({all.X1:0}, {all.Y1:0}). They must be local metres, at most {Limits.Widest / 1000:0} km across."));
+            return features;
+        }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
         {
             throw new InvalidDataException($"Layer \"{info.Id}\": {info.File} is not valid GeoJSON. {e.Message}");
@@ -178,6 +187,13 @@ public sealed class LayerSet
         public LayerInfo[] Layers { get; set; } = [];
         public Fact[] Facts { get; set; } = [];
     }
+}
+
+// Bounds for anything a person or a program may hand in. Beyond them the grids and searches would run for ever.
+public static class Limits
+{
+    public const double Farthest = 2e7, Widest = 1e6;
+    public static bool Sane(double[] box) => box.All(v => double.IsFinite(v) && Math.Abs(v) <= Farthest) && box[2] - box[0] <= Widest && box[3] - box[1] <= Widest;
 }
 
 public static class Json

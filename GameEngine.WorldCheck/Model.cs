@@ -4,8 +4,9 @@ public enum Stage { Source, Package, Capture, Evidence }
 
 public enum Cause { Processing, Drawing, Data, Change, Unclear }
 
-public sealed record Reading(Stage Stage, string Layer, double X, double Sigma, double Y = 0, string? Text = null, bool Independent = false, double YearFrom = double.NaN, double YearTo = double.NaN, double Accuracy = 0, bool Direct = false, bool Alone = false, P2 Removed = default)
+public sealed record Reading(Stage Stage, string Layer, double X, double Sigma, double Y = 0, string? Text = null, bool Independent = false, double YearFrom = double.NaN, double YearTo = double.NaN, double Accuracy = 0, bool Direct = false, bool Alone = false, P2 Removed = default, double Trust = 1, string How = "")
 {
+    // Trust below 1 is for readings that may be of something else altogether; How says why, in the finding.
     // The value before a constant offset of the whole map was taken out.
     public Reading Raw => Removed == default ? this : this with { X = X + Removed.X, Y = Y + Removed.Y, Removed = default };
 }

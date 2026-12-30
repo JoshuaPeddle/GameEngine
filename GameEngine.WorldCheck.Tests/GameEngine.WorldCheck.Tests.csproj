@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="RealGround/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../docs/21-world-check.md" Link="21-world-check.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="NUnit.Framework" />

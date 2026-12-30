@@ -166,4 +166,5 @@ public static class Profiles
     }
 }
 
-public readonly record struct RoadBed(Edges Edges, bool Kerbed, double CentreSigma);
+// Aside is how far beside the stored line it had to be looked for, 0 if the line itself lies on it.
+public readonly record struct RoadBed(Edges Edges, bool Kerbed, double CentreSigma, double Aside = 0);

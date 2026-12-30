@@ -34,10 +34,13 @@ public class RobustnessTests
         foreach (string a in arguments) start.ArgumentList.Add(a);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
-        string error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        output.Wait();
-        return (process.ExitCode, error);
+        var error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(60000))
+        {
+            process.Kill(true);
+            return (-1, "still running after a minute");
+        }
+        return (process.ExitCode, error.Result + (output.Result.Length > 0 ? "" : " "));
     }
 
     [Test]
@@ -75,6 +78,46 @@ public class RobustnessTests
         var clock = Stopwatch.StartNew();
         Assert.That(() => WorldChecker.Capture(["/bin/sleep", "60"], Write("r.json", "{}"), Path.Combine(_folder, "c"), TimeSpan.FromSeconds(1), pass: false), Throws.InvalidOperationException.With.Message.Contains("1 seconds"));
         Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(20));
+    }
+
+    [Test, Platform(Exclude = "Win")]
+    public void AProcessLeftBehindByTheGameDoesNotHoldTheCheckUp()
+    {
+        var clock = Stopwatch.StartNew();
+        WorldChecker.Capture(["/bin/sh", "-c", "sleep 25 & exit 0"], Write("r.json", "{}"), Path.Combine(_folder, "c"), TimeSpan.FromSeconds(10), pass: false);
+        Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(8));
+        Assert.That(() => WorldChecker.Capture(["/bin/sh", "-c", "sleep 25 & sleep 25"], Write("r.json", "{}"), Path.Combine(_folder, "c"), TimeSpan.FromSeconds(1), pass: false), Throws.InvalidOperationException.With.Message.Contains("1 seconds"));
+        Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(16));
+    }
+
+    [TestCase("""{"package":"package.json","capture_command":["/no/such/game"]}""", "/no/such/game")]
+    [TestCase("""{"package":"package.json","capture_command":["/no/such/game"],"capture_timeout_s":-1}""", "capture_timeout_s")]
+    [TestCase("""{"package":"package.json","capture_timeout_s":0}""", "capture_timeout_s")]
+    [TestCase("""{"package":"package.json","area":[-1e12,-1e12,1e12,1e12]}""", "area")]
+    [TestCase("""{"package":"package.json","named_areas":[{"name":"a","box":[0,0,1e12,1e12]}]}""", "area")]
+    public void SettingsThatCannotWorkEndWithCodeTwoAndOneLine(string check, string named)
+    {
+        Package(roads: """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"width":7},"geometry":{"type":"LineString","coordinates":[[0,0],[200,0]]}}]}""");
+        var (code, error) = Tool("run", Write("check.json", check), "--quick", "--out", Path.Combine(_folder, "out"));
+        Assert.Multiple(() => { Assert.That(code, Is.EqualTo(2)); Assert.That(error, Does.Contain(named).And.Not.Contain("   at ")); });
+    }
+
+    [TestCase("[[0,0],[1e12,1e12]]")]
+    [TestCase("[[-1e12,0],[-1e12,200]]")]
+    [TestCase("[[0,0],[5000000,0]]")]
+    public void CoordinatesThatAreNotLocalMetresAreRefused(string line)
+    {
+        Package(roads: """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":""" + line + "}}]}");
+        var (code, error) = Tool("run", Write("check.json", """{"package":"package.json"}"""), "--out", Path.Combine(_folder, "out"));
+        Assert.Multiple(() => { Assert.That(code, Is.EqualTo(2)); Assert.That(error, Does.Contain("roads").And.Contain("metres").And.Not.Contain("   at ")); });
+    }
+
+    [Test, CancelAfter(20000)]
+    public void OneAbsurdlyLargeFeatureDoesNotStopTheSearch()
+    {
+        var index = new SpatialIndex([new Box(0, 0, 10, 10), new Box(-1e12, -1e12, 1e12, 1e12), new Box(500, 500, 510, 510)]);
+        Assert.That(index.Query(new Box(5, 5, 6, 6)), Is.EquivalentTo(new[] { 0, 1 }));
+        Assert.That(index.Query(new Box(-1e12, -1e12, 1e12, 1e12)), Is.EquivalentTo(new[] { 0, 1, 2 }));
     }
 
     [Test]

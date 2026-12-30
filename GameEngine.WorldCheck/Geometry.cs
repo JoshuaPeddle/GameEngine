@@ -199,13 +199,19 @@ public sealed class SpatialIndex
     private readonly Dictionary<(int, int), List<int>> _cells = [];
     private readonly Box[] _boxes;
     private readonly double _cell;
+    // A box over very many cells is kept apart and always looked at, or one absurd width would fill the memory.
+    private readonly List<int> _large = [];
+    private const double Many = 4096;
 
     public SpatialIndex(IEnumerable<Box> boxes, double cell = 40)
     {
         (_boxes, _cell) = ([.. boxes], cell);
         for (int i = 0; i < _boxes.Length; i++)
-            foreach (var key in Cells(_boxes[i])) (_cells.TryGetValue(key, out var list) ? list : _cells[key] = []).Add(i);
+            if (Count(_boxes[i]) > Many) _large.Add(i);
+            else foreach (var key in Cells(_boxes[i])) (_cells.TryGetValue(key, out var list) ? list : _cells[key] = []).Add(i);
     }
+
+    private double Count(Box b) => b.X1 < b.X0 || b.Y1 < b.Y0 ? 0 : (b.Width / _cell + 1) * (b.Height / _cell + 1);
 
     private IEnumerable<(int, int)> Cells(Box b)
     {
@@ -216,6 +222,12 @@ public sealed class SpatialIndex
 
     public IEnumerable<int> Query(Box box)
     {
+        if (Count(box) > Many)
+        {
+            for (int i = 0; i < _boxes.Length; i++) if (_boxes[i].Overlaps(box)) yield return i;
+            yield break;
+        }
+        foreach (int i in _large) if (_boxes[i].Overlaps(box)) yield return i;
         var seen = new HashSet<int>();
         foreach (var key in Cells(box))
             if (_cells.TryGetValue(key, out var list))

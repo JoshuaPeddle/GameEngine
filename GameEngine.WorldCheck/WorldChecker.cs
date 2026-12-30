@@ -21,6 +21,9 @@ public sealed class CheckConfig
     public static CheckConfig Load(string path)
     {
         var config = JsonSerializer.Deserialize<CheckConfig>(File.ReadAllBytes(path), Json.Strict) ?? throw new InvalidDataException($"{path} is empty.");
+        if (config.CaptureTimeoutS <= 0) throw new InvalidDataException($"{path}: capture_timeout_s is {config.CaptureTimeoutS}; it must be more than 0.");
+        foreach (var box in config.NamedAreas.Select(a => a.Box).Append(config.Area).OfType<double[]>())
+            if (box.Length != 4 || !Limits.Sane(box) || box[0] >= box[2] || box[1] >= box[3]) throw new InvalidDataException($"{path}: an area must be [west, south, east, north] in local metres, at most {Limits.Widest / 1000:0} km wide. This one is [{string.Join(", ", box)}].");
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string At(string p) => Path.GetFullPath(Path.Combine(folder, p));
         return new CheckConfig
@@ -44,19 +47,29 @@ public static class WorldChecker
 
     public static void Capture(string[] command, string requests, string output, TimeSpan? limit = null, bool pass = true)
     {
+        var time = limit ?? TimeSpan.FromMinutes(30);
+        if (time <= TimeSpan.Zero) throw new ArgumentException("The time limit for captures must be more than 0.");
         Directory.CreateDirectory(output);
         var start = new ProcessStartInfo(command[0]) { WorkingDirectory = Path.GetDirectoryName(command[0]) is { Length: > 0 } d ? d : Environment.CurrentDirectory, RedirectStandardOutput = true };
         foreach (string a in pass ? command[1..].Concat(["--requests", Path.GetFullPath(requests), "--out", Path.GetFullPath(output)]) : command[1..]) start.ArgumentList.Add(a);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException($"{command[0]} did not start.");
+        using var process = Started(start);
         process.OutputDataReceived += (_, _) => { };
         process.BeginOutputReadLine();
-        var time = limit ?? TimeSpan.FromMinutes(30);
-        if (!process.WaitForExit(time))
+        // Waiting for the end of the output would wait for every process the game left behind, so only the game itself is watched.
+        var clock = Stopwatch.StartNew();
+        while (!process.HasExited && clock.Elapsed < time) Thread.Sleep(20);
+        if (!process.HasExited)
         {
             process.Kill(true);
             throw new InvalidOperationException($"The capture command did not finish within {time.TotalSeconds:0} seconds and was stopped.");
         }
         if (process.ExitCode != 0) throw new InvalidOperationException($"The capture command ended with code {process.ExitCode}.");
+    }
+
+    private static Process Started(ProcessStartInfo start)
+    {
+        try { return Process.Start(start) ?? throw new InvalidOperationException($"The capture command {start.FileName} did not start."); }
+        catch (System.ComponentModel.Win32Exception e) { throw new InvalidOperationException($"The capture command {start.FileName} cannot be started: {e.Message}"); }
     }
 
     public static void LoadTops(CheckContext c, RequestFile requests, string folder)
