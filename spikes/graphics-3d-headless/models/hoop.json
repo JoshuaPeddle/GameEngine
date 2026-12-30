@@ -1,0 +1,1 @@
+{ "name": "hoop", "parts": [ { "shape": "ring", "size": [14, 14, 1], "color": "#ffc21a", "glow": 0.25 } ] }

@@ -139,7 +139,64 @@ moving the origin and camera together. That could not have shown a difference an
 The renderer was also run on a Galaxy S24 Ultra (Adreno 750, Vulkan) as a plain Android app, using
 Dawn's October 2026 Android release from its GitHub page. Results from one short run at the phone's
 2340x1080, desktop quality and 4x MSAA: 19.5 ms median and 41 ms at the 95th percentile between frames,
-the battery at 25 C. That is about 50 fps and visibly uneven, so phones need lower quality levels.
+the battery at 25 C. That is about 50 fps and visibly uneven, so phones need lower quality levels. Android's
+power saving mode was most likely on, as in the later tests.
+
+### Which phones
+
+**3D is proven on one strong phone and on no other.** That phone is a Galaxy S24 Ultra (Adreno 750, Android 17),
+with Android's [power saving mode on](23-3d-on-android.md#verdict), which held its processor at 70 to 79 % of its top speed.
+
+| | One strong phone | An older or cheaper phone |
+|---|---|---|
+| Dawn starts and draws | Yes | Not run |
+| 3D with the engine's 2D layer on top, [on the same tick](23-3d-on-android.md) | Yes | Not run |
+| Touch, rotation, leaving, locking, a forced loss of the GPU | 20 times each | Not run |
+| Sound, and a host with Avalonia | [Not tested](23-3d-on-android.md#not-tested) | Not run |
+| A frame full of 3D, on battery at 37 C | [Yes, with 2D at half size](23-3d-on-android.md#proof-c-a-full-frame-on-a-warm-phone-without-a-charger), in one count of 40 seconds. At full size 28 % of pictures were late | Not run |
+| Heat and battery | 37.1 C at most in 16 minutes, 12 % of a battery an hour for an ordinary scene | Not run |
+| The [vector fault](#vector-arithmetic-on-android) | Known, with rules against it | Not run |
+
+No Adreno 640 class phone (2019), no phone with a Mali chip of any age and no Samsung Xclipse chip has run it. The binding and
+Dawn being right on one driver says little about another, because phone drivers differ in what they offer and in their faults.
+Public guidance leaves room for hope and no more: the WebGPU group's
+[notes on hardware](https://github.com/gpuweb/gpuweb/wiki/System-Requirements) name Adreno 500 and newer and say no minimum
+is chosen for Mali. Chrome first turned WebGPU on for
+[Adreno and Mali with Android 12](https://groups.google.com/a/chromium.org/g/blink-dev/c/YFWuDlCKTP4) or newer.
+
+What follows from that:
+
+1. **On Android, 3D is offered as experimental** until a weaker phone has passed. No list of supported phones and no promised
+   frame rate, except for the phone that was measured.
+2. **A check at the start, before the first 3D screen.** None of it exists yet:
+   - Is there a Vulkan 1.1 device with the features and limits the renderer needs? It needs neither compute shaders nor storage
+     buffers.
+   - Can the 2D layer be shared with the GPU? If not, it is [copied at half size](23-3d-on-android.md#which-phones-can-share-a-picture).
+   - Does a small hidden picture come out right when it is read back? This finds drivers that promise and draw wrongly.
+   - How long do a few heavy frames take? That picks the quality level, or says that the phone is too slow.
+3. **A clear message where it fails**, with the reason in the log: "This phone's graphics chip cannot show this game." The game
+   closes or goes on without 3D. It never shows a black screen and never crashes. The game's author can test this with a setting
+   that makes the check fail.
+4. **2D games are not affected.** They do not load the 3D package.
+5. [The plan's steps](22-3d-package-and-mcp.md#5-plan) for the Android host and for quality levels wait for a weaker phone. The budgets for "low" stay guesses.
+
+Ways to get the proof later without that phone. Prices were read on 30 December 2026. Nothing was signed up for, and whether a
+catalogue has a phone of the right kind can mostly be seen only with an account.
+
+| Way | Cost | What it can show | What it sends out |
+|---|---|---|---|
+| A used phone, such as a Galaxy S10 or A52 or a Pixel 6a | About CA$130 to 200 ([S10](https://www.bestmobilecanada.com/en/products/samsung-galaxy-s10), [A52](https://www.bestmobilecanada.com/en/products/samsung-galaxy-a52), [6a](https://www.flipifyapp.com/ca/price-tracker/google-pixel-6a)), once | Everything, heat and battery too, and every later release. Check the chip first: it differs by region, and a Pixel 6a has a Mali | Nothing |
+| [Android Device Streaming](https://developer.android.com/studio/run/android-device-streaming), from Google with labs of Samsung, Xiaomi and others | [30 minutes a month free, then US$0.15 a minute](https://firebase.google.com/docs/test-lab/usage-quotas-pricing) | Starting, correct pictures, touch and frame times through `adb`, so our scripts should run. Not heat or battery | The app, what it logs and shows, a Google account and a Firebase project. The phone is wiped afterwards |
+| [Firebase Test Lab](https://firebase.google.com/docs/test-lab/usage-quotas-pricing) | 5 runs a day free. On the paid plan 30 minutes a day free, then US$5 an hour | Starting, pictures and logs on many models in one go. No live `adb`, so the app must test itself | The same. What it keeps, and how long, was not found |
+| [Samsung's Remote Test Lab](https://developer.samsung.com/remote-test-lab) | Free for members, [20 credits a day](https://developer.samsung.com/remotetestlab/docs/2/faq) of 15 minutes each | Samsung phones only, by hand or with development tools. It shows off new models, so an old one may be missing | The app and a Samsung account. What stays on the phone was not found |
+| [AWS Device Farm](https://aws.amazon.com/device-farm/faqs/) | 1,000 minutes free once, then US$0.17 a minute | Like the first two services | The app, kept 30 days, logs and video, kept 400 days unless deleted, and an AWS account |
+| Volunteers who run the test app and send its log | Free | Many chips, no control. The app needs the check above and a log a person can read before sending | The app goes to them. Their phone model and log come back, so ask only for that |
+
+The app holds only this repository's public code and models, so what leaves is mainly an account's identity. A used phone is
+the best proof for the money, because heat and battery cannot be judged on a phone in a rack. Device Streaming is the
+quickest first answer to whether Dawn starts at all.
+
+An emulator is no substitute: it draws with the computer's GPU or in software, not with a phone's driver.
 
 ### Vector arithmetic on Android
 
@@ -168,6 +225,11 @@ build). 9 were wrong:
 | Release, interpreter | Right |
 | Release, CoreCLR runtime | Right |
 | Debug | Right |
+| **.NET 11.0.1, Release, the default there (CoreCLR)** | **Right** |
+
+The first five rows are .NET 10. The last was added on 30 December 2026: the same app with only its target changed to
+`net11.0-android`, built with SDK 11.0.101 and Android workload 37.2.65, on the same phone. `Vector3.Dot(a, b / c)` and
+`Vector3.Dot(a, q)` with the division in a method of its own both gave 8. The other 26 forms were not repeated on it.
 
 Only one phone was tested. The 2D engine is not affected: it has its own `Vec2` in 64 bits.
 
@@ -180,6 +242,8 @@ Rules for a 3D package:
 2. Keep a self-test that runs the table above and a fixed physics drive, and run it on an Android device
    from a Release build before each release. A pass on a desktop or in a Debug build proves nothing here.
 3. When a device finds a fault, record the state bit for bit and replay it on every platform as a test.
+4. Keep the first rule on .NET 11 too, until the whole table has been run there. It costs nothing, and browsers still use
+   the Mono runtime.
 
 ### Known faults in the spike
 
@@ -192,7 +256,7 @@ Rules for a 3D package:
 
 - **3D inside Avalonia on Android.** The phone run used its own full-screen surface. Sharing the frame with
   Avalonia there needs a different handle type and has not been tried.
-- No iPhone, browser, Windows or Linux run.
+- No iPhone, browser, Windows or Linux run, and [no older or cheaper Android phone](#which-phones).
 - No sustained-heat test of this scene: every run here lasted a few minutes at most.
 - Avalonia on macOS cannot start at all while the display is asleep, so automated tests of the window
   need the offscreen path (`compose` mode).
@@ -254,7 +318,7 @@ installing another game engine, which was left for a decision.
 
 ## Phones: estimates only
 
-Apart from the single run above, no phone was measured for this table. It scales from 3DMark Wild Life
+Apart from the one phone above, none was measured for this table. It scales from 3DMark Wild Life
 Extreme results: about 9,100 for the
 [M4](https://www.notebookcheck.net/Apple-M4-10-core-GPU-Benchmarks-and-Specs.835807.0.html), 5,304 for the
 [iPhone 17 Pro](https://benchmarks.ul.com/en-sc/hardware/phone/Apple+iPhone+17+Pro+review), 4,489 for a
@@ -271,7 +335,7 @@ The M4 figure is from the Unlimited variant, so the ratios are rough.
 
 ## Main risks
 
-1. **Phones.** One Android phone has run the renderer. Composition with Avalonia, iOS, other Android GPUs
+1. **Phones.** [One Android phone](#which-phones) has run the renderer. Composition with Avalonia, iOS, other Android GPUs
    and their driver faults are untested. This is the first thing tier 1 should do. The runtime can also
    compute differently there: see [Vector arithmetic on Android](#vector-arithmetic-on-android).
 2. **Upkeep.** A renderer needs care with every OS, driver, Dawn and Avalonia release. Pin versions
