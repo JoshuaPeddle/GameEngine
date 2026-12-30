@@ -603,9 +603,16 @@ public class LogicGraphTests
             }
 
             var place = new SkiaSharp.SKRect(node.Bounds.Left * canvas.Zoom + canvas.Pan.X, node.Bounds.Top * canvas.Zoom + canvas.Pan.Y, node.Bounds.Right * canvas.Zoom + canvas.Pan.X, node.Bounds.Bottom * canvas.Zoom + canvas.Pan.Y);
-            Assert.That(canvas.MapPlace!.Value.IntersectsWith(place), Is.False, node.Title);
+            Assert.That(canvas.MapPlace is { } corner && corner.IntersectsWith(place), Is.False, node.Title);
             Assert.That(place.Left >= 0 && place.Right <= canvas.Bounds.Width && place.Top >= 0 && place.Bottom <= canvas.Bounds.Height, node.Title);
         }
+
+        // With a card everywhere there is no free place. Then it lets the card show through, until it is needed.
+        canvas.Look(new SkiaSharp.SKPoint(-canvas.Graph.Nodes.MaxBy(n => n.Bounds.Height)!.Bounds.Left * 4 + 20, -canvas.Graph.Nodes.MaxBy(n => n.Bounds.Height)!.Bounds.Top * 4 - 200), 4);
+        Assert.That(canvas.MapIsFaint, Is.True);
+        var over = canvas.MapPlace!.Value;
+        _window.MouseMove(Avalonia.VisualExtensions.TranslatePoint(canvas, new Avalonia.Point(over.MidX, over.MidY), _window)!.Value);
+        Assert.That(canvas.MapIsFaint, Is.False);
 
         canvas.Fit(whole: true);
         Assert.That(canvas.MapPlace, Is.Null, "nothing to show when all of it is on screen");
@@ -711,6 +718,12 @@ public class LogicGraphTests
         Press(PlayButton);
         Wait(() => !Graph.IsPlaying && Graph.Stopped.IsCompleted && IsGone(id));
         Assert.That(Graph.Canvas.State.Count, Is.Null);
+
+        // Read once, it makes room, and a small mark beside the button brings it back.
+        bool Told() => _window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains("not a sandbox", StringComparison.Ordinal) == true);
+        Assert.That(Told(), Is.False);
+        _panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "What Play does").IsChecked = true;
+        Assert.That(Told(), Is.True);
     }
 
     [AvaloniaTest]
