@@ -20,7 +20,7 @@ public sealed partial record BuildDiagnostic(
 
         return new BuildDiagnostic(
             match.Groups["severity"].Value,
-            match.Groups["code"].Value,
+            match.Groups["code"].Success ? match.Groups["code"].Value : "BUILD",
             match.Groups["message"].Value.Trim(),
             Locate(match.Groups["origin"].Value.Trim(), files),
             Number(match.Groups["line"]),
@@ -37,6 +37,6 @@ public sealed partial record BuildDiagnostic(
         return files.Contains(origin) ? files.Relative(origin) : Path.GetFileName(origin);
     }
 
-    [GeneratedRegex(@"^\s*(?<origin>[^:(]*(:[\\/][^:(]*)?)(\((?<line>\d+)(,(?<column>\d+))?[^)]*\))?\s*:\s*(?<severity>error|warning)\s+(?<code>[A-Za-z]+\d+)\s*:\s*(?<message>.*?)(\s*\[[^\]]*proj[^\]]*\])?$")]
+    [GeneratedRegex(@"^\s*(?<origin>[^:(]*(:[\\/][^:(]*)?)(\((?<line>\d+)(,(?<column>\d+))?[^)]*\))?\s*:\s*(?<severity>error|warning)\s*(?<code>[A-Za-z]+\d+)?\s*:\s*(?<message>.*?)(\s*\[[^\]]*proj[^\]]*\])?$")]
     private static partial Regex Canonical();
 }

@@ -8,6 +8,12 @@ public sealed record EditorSessionOptions
     /// <summary>The folder that holds the user's games. Nothing outside it is read or written on request.</summary>
     public required string ProjectsFolder { get; init; }
 
+    /// <summary>Extra folders that files may be imported from, never written to.</summary>
+    public string[] ImportFolders { get; init; } = [];
+
+    /// <summary>The user's signing files, each naming a keystore and its passwords. Callers choose one by its name.</summary>
+    public string[] SigningFiles { get; init; } = [];
+
     /// <summary>Environment variables to share with builds, tests and running games, which otherwise see only the usual ones.</summary>
     public string[] PassEnvironment { get; init; } = [];
 
@@ -33,6 +39,8 @@ public sealed class EditorSession : IAsyncDisposable
             throw new OperationException(
                 $"'{options.ProjectsFolder}' is too broad to be the projects folder. Choose a folder that holds only games.");
 
+        Signing = new SigningFiles(options.SigningFiles, Projects);
+        Jobs = new JobBoard(Signing);
         Packages = EnginePackages.Find(options.EnginePackages);
         _ = Task.Run(() => SessionFolders.DeleteAbandoned(options.StateFolder));
     }
@@ -45,7 +53,9 @@ public sealed class EditorSession : IAsyncDisposable
 
     public EnginePackages? Packages { get; }
 
-    public JobBoard Jobs { get; } = new();
+    public SigningFiles Signing { get; }
+
+    public JobBoard Jobs { get; }
 
     public OpenProject? Current => _current;
 
@@ -63,6 +73,7 @@ public sealed class EditorSession : IAsyncDisposable
         var opened = new OpenProject(folder, Options.StateFolder, Id, Options.PassEnvironment);
         if (_current != null)
             await _current.DisposeAsync();
+        _ = Task.Run(() => new Packaging.ReleaseBuilder(opened, Signing).DeleteAbandonedAsync());
 
         return _current = opened;
     }

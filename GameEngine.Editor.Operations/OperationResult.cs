@@ -40,6 +40,9 @@ public sealed class OperationResult
         return new OperationResult(summary, json, images ?? []);
     }
 
+    /// <summary>It ran, and what it was asked for did not work out: a build with errors, a failing test, a game that crashed.</summary>
+    public bool Failed => (Data["succeeded"] is JsonValue succeeded && !succeeded.GetValue<bool>()) || Data["fault"] != null || Data["problem"] != null;
+
     public string ToJson() => Data.ToJsonString(OperationJson.Options);
 }
 

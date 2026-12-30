@@ -31,12 +31,22 @@ startup_timeout_sec = 20
 Any other client that starts a stdio server works the same way. `--help` lists the options. Ask
 the agent to run `doctor` first: it tries out what this machine can do and says how to fix gaps.
 
+### Without MCP
+
+```bash
+dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games --project MyGame play_start '{ "steps": [{ "ticks": 60 }] }'
+```
+
+Every operation is also a command: JSON in, one JSON object out, images saved as files.
+`operations` lists them and `operations level_edit` shows one's arguments. Each command is a session
+of its own and waits until its work is done; a game continues with `"recording": "last"`.
+
 ## Shape
 
 ```
  an MCP client          a script, CI          the editor window
       |                      |                       |
- GameEngine.Editor.Mcp   (command line)       GameEngine.Editor
+ GameEngine.Editor.Mcp  GameEngine.Editor.Cli  GameEngine.Editor
       |                      |                       |
       +----------------------+-----------------------+
                              |
@@ -51,6 +61,7 @@ the agent to run `doctor` first: it tries out what this machine can do and says 
   and its effects. `OperationCatalog` lists them. A client adds nothing but its own way of
   offering them, so an operation added there reaches all of them.
 - **`GameEngine.Editor.Mcp`** translates that catalogue to MCP over stdin and stdout.
+- **`GameEngine.Editor.Cli`** offers the same catalogue to shells and scripts.
 - **`GameEngine.Editor.PlayWorker`** runs game code. It is a separate process because scene code
   can loop forever, exhaust memory or call `Environment.Exit`, and .NET has no safe way to stop
   a thread. It also ends the question of leaked load contexts: a game's assemblies go when its
@@ -149,7 +160,9 @@ Names, arguments and descriptions come from the code; this is the map.
 | Knowing things | `engine_reference`, `doctor` |
 | Files | `files_find`, `files_read`, `files_write`, `files_edit`, `files_move`, `files_delete` |
 | Levels | `level_read`, `level_edit` |
+| Pictures and sounds | `assets_list`, `asset_add` |
 | Building and playing | `game_build`, `play_start`, `play_step`, `play_save`, `play_stop`, `tests_run` |
+| Shipping | `release_check`, `release_build` |
 | Long work | `job_wait`, `job_cancel` |
 | History | `history`, `undo`, `redo` |
 
@@ -163,7 +176,68 @@ Names, arguments and descriptions come from the code; this is the map.
 - **Long work becomes a job.** A call waits up to 45 seconds and then returns an id. That is
   shorter than Codex's default limit of 60 seconds for one call.
 - **Limits**: 60 seconds and 36,000 ticks for one play call, 2 GB for a running game, 10 minutes
-  for a build, 30,000 characters for one piece of a file, 4 screenshots a call.
+  for a build and 40 for a release package, 30,000 characters for one piece of a file, 4 screenshots a call.
+
+### Pictures and sounds
+
+`asset_add` takes one of six sources, writes the file and names it in `assets.json`:
+
+- `file`: from the project, the projects folder or an `--import-from` folder
+- `base64`: from the conversation, up to 5 MB
+- `pixels`: pixel art as rows of characters with a palette, one list of rows per frame
+- `shapes`: rectangles, ellipses, polygons, SVG paths and text
+- `tones`: sound effects from simple waves
+- `generate`: an image from ComfyUI at `GAMEENGINE_COMFYUI_URL`, with the client the editor
+  already uses. If nothing answers there, it says so at once and names the alternatives. This was
+  tested against a stand-in server, not a real ComfyUI.
+
+- Names that differ only in case are the same name, on every platform, so a project behaves the
+  same on a Mac, on Windows and on Linux. Replacing keeps the file and the name the game already
+  uses, and one `undo` brings the old file back.
+- A file is opened in full before it is taken. One that is cut off, damaged, compressed in a way
+  not every platform plays, or larger than a phone can hold is refused with the reason.
+- `asset-sources.json`, beside `assets.json`, records where each one came from: drawn here, made
+  from tones, generated with its prompt, checkpoint and seed, or imported from a file, with the
+  `credit` that names its author and licence. `release_check` lists imported files without one.
+
+### Release packages
+
+`release_build` writes to the project's `artifacts` folder, which git ignores, and uploads nothing.
+
+| Platform | Package | Checked on this machine |
+|---|---|---|
+| Desktop | A Mac app in a `.zip`, a Windows `.zip`, a Linux `.tar.gz`; .NET included | The Mac app starts, and its signature survives any unpacker. The Windows one was built and not run. CI unpacks the Linux one. |
+| Browser | A `.zip` for any web host or itch.io | Played in a browser, served from a subfolder |
+| Android | `.apk`, or `.aab` for Google Play | Built and signed with a throwaway key, with the right name, version and icon. Not installed on a device. |
+| iOS | `.ipa` when signed, a simulator app otherwise | Not built: the iOS workload here needs Xcode 26.6 and this Mac has 27.2, which `doctor` reports |
+
+Without a signing key an Android package gets a debug key, which installs on a phone and which
+Google Play refuses. To sign, the user makes a file in the form of Google's `keystore.properties`,
+outside the projects folder, runs `chmod 600` on it, and starts the server with `--signing-file` and
+its path. `release_build` then takes the file's name, such as `"androidSigning": "upload"`:
+
+```properties
+storeFile=upload.keystore
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+- The key is looked up before the build, so a wrong password, a wrong alias or a key that has run out
+  is reported in a second, in plain words. A key that ends before 22 October 2033, which is too early
+  for Google Play, still signs, and the answer says so.
+- Signing is a separate step after the build. Passwords are read from the file for that step only, and
+  are in no environment while a project is being built.
+- **A build can still get at them.** It runs with your rights, so it can read what you can read, the
+  signing file included. Build a project you do not trust in the container (`mcp.Dockerfile`), with no
+  keys in it.
+- `signing` in the answer is read back from the finished file. A package that does not carry the
+  key that was asked for is not kept.
+- Should a password turn up in an answer, an error, the activity log or a stored job result all the
+  same, it is masked. A build that disguises one gets past that.
+
+A release build deletes its temporary files and the `Release` folders under `bin` and `obj` that it
+made, which come to hundreds of megabytes. The next release build takes as long as the first.
 
 ### What the editor can do, and with what
 
@@ -171,9 +245,9 @@ Names, arguments and descriptions come from the code; this is the map.
 |---|---|
 | New Game, Open, recent projects | `project_create`, `project_open` |
 | Save Project | not needed; every change is written at once |
-| Import a texture | `files_edit` on `assets.json`; bringing in the image itself is the art pull request |
-| Define an animation | `files_edit` on `assets.json` |
-| Generate an image | the art pull request |
+| Import a texture, define an animation | `asset_add` |
+| Rename or remove one | `files_edit` on `assets.json`, `files_delete` |
+| Generate an image | `asset_add` with `generate` |
 | Load, save and preview a level | `level_read`, `level_edit`, `play_start` with a level |
 | Add, remove, rename and place entities | `level_edit` |
 | Add, remove and edit components | `level_edit` |
@@ -252,7 +326,8 @@ engine can answer with nothing.
 
 Not built. The order matters more than the tools: everything up to the last step can be repeated.
 
-1. `release_check` finds what a store would reject, and `release_build` makes the packages.
+1. `release_check` finds what a store would reject, and `release_build` makes the packages. These
+   two exist.
 2. `store_prepare` fills a `store/` folder in the project: listing text, screenshots taken with
    `play_step` at each required size, the privacy answers. All of it is text and images in git.
 3. `store_upload` sends a package and the listing to a *testing* track: App Store Connect

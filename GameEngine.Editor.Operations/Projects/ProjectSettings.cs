@@ -202,6 +202,16 @@ public sealed partial class ProjectSettings(OpenProject project)
             texts[file] = text;
         }
 
+        // An iPad app that does not turn every way has to say it takes the whole screen, or the
+        // App Store refuses it.
+        foreach (var file in HeadFiles(GamePlatform.Ios, "Info.plist"))
+        {
+            var text = FullScreen().Replace(texts.GetValueOrDefault(file) ?? File.ReadAllText(file), string.Empty);
+            texts[file] = orientation == GameOrientation.Any
+                ? text
+                : PlistOrientations().Replace(text, match => $"<key>UIRequiresFullScreen</key>\n\t<true/>\n\t{match.Value}", 1);
+        }
+
         var allowed = AllOrientations.Where(name => orientation == GameOrientation.Any || name.Contains(orientation.ToString()));
         foreach (var file in HeadFiles(GamePlatform.Ios, "Info.plist"))
         {
@@ -220,6 +230,9 @@ public sealed partial class ProjectSettings(OpenProject project)
 
     [GeneratedRegex(@"\r?\n[ \t]*ScreenOrientation = [\w.]+,")]
     private static partial Regex ActivityOrientation();
+
+    [GeneratedRegex(@"<key>UIRequiresFullScreen</key>\s*<true/>\s*")]
+    private static partial Regex FullScreen();
 
     [GeneratedRegex(@"(?<indent>\r?\n[ \t]*)MainLauncher = true,")]
     private static partial Regex MainLauncher();

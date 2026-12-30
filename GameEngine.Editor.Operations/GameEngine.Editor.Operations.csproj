@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Core\GameEngine.Core.csproj" />
+    <ProjectReference Include="..\GameEngine.Editor.ImageGen\GameEngine.Editor.ImageGen.csproj" />
     <ProjectReference Include="..\GameEngine.Editor.PlayWorker\GameEngine.Editor.PlayWorker.csproj" />
   </ItemGroup>
   <ItemGroup>
