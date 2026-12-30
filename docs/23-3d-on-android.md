@@ -177,9 +177,8 @@ hour on two old cores. The package needs that build in its own CI, and a check t
 - Any other phone, and Android versions other than 17.
 - Two fingers at once: `adb` sends one.
 - The delay from a touch to the picture that shows it. Starting 2D early adds up to one screen interval to it.
-- .NET 11 on a phone. It builds: a plain app and this one, with nothing changed but the target. They carry the CoreCLR
-  runtime by default, on which [the vector fault](https://github.com/JoshuaPeddle/GameEngine/pull/115) was not seen. The
-  package grows from 12.8 to 17.7 MB, and the tools need Java 21.
+- .NET 11 for longer than a minute. It builds with nothing changed but the target, needs Java 21, and the package grows
+  from 12.8 to 17.7 MB. [The vector fault is gone there](18-3d-graphics.md#vector-arithmetic-on-android) in the two forms tried.
 
 ## Running it
 

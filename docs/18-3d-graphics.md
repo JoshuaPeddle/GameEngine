@@ -168,6 +168,11 @@ build). 9 were wrong:
 | Release, interpreter | Right |
 | Release, CoreCLR runtime | Right |
 | Debug | Right |
+| **.NET 11.0.1, Release, the default there (CoreCLR)** | **Right** |
+
+The first five rows are .NET 10. The last was added on 30 December 2026: the same app with only its target changed to
+`net11.0-android`, built with SDK 11.0.101 and Android workload 37.2.65, on the same phone. `Vector3.Dot(a, b / c)` and
+`Vector3.Dot(a, q)` with the division in a method of its own both gave 8. The other 26 forms were not repeated on it.
 
 Only one phone was tested. The 2D engine is not affected: it has its own `Vec2` in 64 bits.
 
@@ -180,6 +185,8 @@ Rules for a 3D package:
 2. Keep a self-test that runs the table above and a fixed physics drive, and run it on an Android device
    from a Release build before each release. A pass on a desktop or in a Debug build proves nothing here.
 3. When a device finds a fault, record the state bit for bit and replay it on every platform as a test.
+4. Keep the first rule on .NET 11 too, until the whole table has been run there. It costs nothing, and browsers still use
+   the Mono runtime.
 
 ### Known faults in the spike
 
