@@ -125,7 +125,7 @@ public static partial class ReleaseCheck
 
         findings.AddRange(silent.Select(platform => new ReleaseFinding(FindingKind.Warning,
             "The game has sounds, but this version registers no audio backend, so it is silent.",
-            "Set AudioBackends.Factory in its startup code. On desktop, GameEngine.Audio.Sdl provides one; Mac and Linux players also need SDL2_mixer installed.", platform)));
+            "Set AudioBackends.Factory in its startup code, as new projects do. On desktop, GameEngine.Audio.Sdl provides one.", platform)));
     }
 
     private static void AddPersonalSteps(IReadOnlyList<GamePlatform> platforms, List<ReleaseFinding> findings)

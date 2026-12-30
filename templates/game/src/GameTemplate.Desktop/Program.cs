@@ -1,4 +1,6 @@
 using Avalonia;
+using GameEngine.Audio.Sdl;
+using GameEngine.Core.Systems;
 using GameEngine.Runner.Avalonia;
 using System;
 
@@ -9,6 +11,7 @@ internal sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        AudioBackends.Factory = SdlAudioBackend.Create;
         App.StartupScene = () => new MainScene();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

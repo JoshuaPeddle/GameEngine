@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 GameEngine is distributed under the MIT License (see [`LICENSE`](LICENSE)). It
-depends on, and in one case redistributes, the following third-party software.
+depends on the following third-party software.
 
 ## Embedded UI fonts
 
@@ -17,14 +17,10 @@ NuGet package's `licenses/` directory and beside the fonts in this repository.
 The fonts may be bundled with commercial games under those terms. No font
 installation, external font service or runtime download is needed.
 
-## Redistributed binaries
+## SDL2
 
-### SDL2_mixer
-
-`GameEngine.Audio.Sdl/SDL2_mixer.dll` is a prebuilt Windows x64 binary of
-SDL2_mixer, redistributed under the zlib license. It ships in the
-`GameEngine.Audio.Sdl` package only; `GameEngine.Core` redistributes no native
-audio binary and references no audio library.
+No native binary is kept in this repository. Desktop games get SDL2's own library through the
+`ppy.SDL2-CS` package, which `GameEngine.Audio.Sdl` depends on, under the zlib license:
 
 > Copyright (C) 1997-2024 Sam Lantinga and contributors
 >
@@ -44,9 +40,6 @@ audio binary and references no audio library.
 >    misrepresented as being the original software.
 > 3. This notice may not be removed or altered from any source distribution.
 
-SDL2 itself is licensed under the same terms and reaches this project through
-`ppy.SDL2-CS`, which ships the native SDL2 binaries as NuGet content.
-
 ## Package dependencies
 
 | Package | License |
@@ -56,6 +49,7 @@ SDL2 itself is licensed under the same terms and reaches this project through
 | BenchmarkDotNet | MIT |
 | CommunityToolkit.Mvvm | MIT |
 | coverlet.collector | MIT |
+| NLayer, NVorbis | MIT |
 | Microsoft.Build.\*, Microsoft.CodeAnalysis.\*, Microsoft.Extensions.\*, Microsoft.NET.\* | MIT |
 | NUnit, NUnit.Analyzers, NUnit3TestAdapter | MIT |
 | ppy.SDL2-CS | MIT (wrapping SDL2, zlib) |

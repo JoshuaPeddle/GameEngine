@@ -342,7 +342,6 @@ app record; no store offers those through an API.
    GameEngine.Templates` in the README does not work yet. New projects carry their own copies
    instead. The names are also free for anyone to take; publishing the packages, or at least
    reserving the names, settles both.
-4. The template's platform projects register no audio backend, so a new game is silent on every
-   platform, although `sounds` in `assets.json` works while testing.
+4. Settled: new games play sound on every platform.
 5. A desktop build's window is titled "GameEngine.Runner.Avalonia" and has Avalonia's icon, which
    come from the shared runner and cannot be set by a game.

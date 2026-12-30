@@ -14,7 +14,7 @@ public static class ProjectCreator
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
 
     public static string InstallHint =>
-        $"Install the template first: dotnet new install {TemplatePackageId}";
+        "The project template is missing. It comes with the engine packages beside this program; the doctor operation says what is there.";
 
     public static string? Validate(string? name)
     {
