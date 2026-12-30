@@ -70,7 +70,7 @@ public sealed class ProjectState
         {
             File.SetUnixFileMode(folder, rights);
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception problem) when (problem is UnauthorizedAccessException or IOException)
         {
             throw new OperationException(
                 $"'{folder}' belongs to someone else, so undo history and builds are not kept there. Choose a folder of your own with {FolderVariable} or --state.");

@@ -131,6 +131,22 @@ public class ReleaseTests
         while (await tar.GetNextEntryAsync() is { } entry)
             entries[entry.Name] = entry.Mode;
 
+        // An agent's machine often has no screen. The game should say that and not just crash.
+        using var unpackedHere = new TemporaryFolder();
+        Run("tar", "-xzf", package, "-C", unpackedHere.Path);
+        var start = new System.Diagnostics.ProcessStartInfo(Directory.EnumerateFiles(unpackedHere.Path, "Shipped.Desktop", SearchOption.AllDirectories).Single())
+        {
+            RedirectStandardError = true
+        };
+        start.Environment.Remove("DISPLAY");
+        using (var game = System.Diagnostics.Process.Start(start)!)
+        {
+            var said = await game.StandardError.ReadToEndAsync();
+            await game.WaitForExitAsync();
+            Assert.That(said, Does.Contain("needs a screen"));
+            Assert.That(game.ExitCode, Is.EqualTo(3));
+        }
+
         var program = entries.Single(entry => entry.Key.EndsWith("/Shipped.Desktop", StringComparison.Ordinal));
         Assert.Multiple(() =>
         {
