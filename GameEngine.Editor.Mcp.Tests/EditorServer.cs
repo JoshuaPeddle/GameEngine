@@ -27,7 +27,7 @@ public sealed class EditorServer : IAsyncDisposable
         {
             Name = "gameengine-editor",
             Command = "dotnet",
-            Arguments = [Assembly, "--projects", projects, "--state", state, "--engine-packages", await Packages.Value, .. more],
+            Arguments = [Assembly, "mcp", "--projects", projects, "--state", state, "--engine-packages", await Packages.Value, .. more],
             EnvironmentVariables = environment ?? new Dictionary<string, string?>(),
             StandardErrorLines = line => TestContext.Progress.WriteLine($"server: {line}")
         });

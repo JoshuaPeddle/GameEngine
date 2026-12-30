@@ -707,6 +707,52 @@ public class EditorServerTests
         Assert.That(listed, Is.EquivalentTo((await _server.Client.ListToolsAsync()).Select(tool => tool.Name)));
     }
 
+    // The tool is updated on its own; a game moves when someone says so, and can move back.
+    [Test]
+    public async Task AGameMovesToTheEngineOfTheServerWhenAsked()
+    {
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games-older")).FullName;
+        await using var server = await EditorServer.StartAsync(projects, Path.Combine(_temporary.Path, "state-older"));
+        await server.DoAsync("project_create", new { name = "Older", empty = true });
+        var folder = Path.Combine(projects, "Older");
+        var ours = (await server.DoAsync("project_open", new { name = "Older" }))["engine"]!.GetValue<string>();
+
+        // An older game: another version, and one package fewer than engines have now.
+        const string old = "0.0.9";
+        foreach (var package in Directory.EnumerateFiles(Path.Combine(folder, "engine-packages")))
+            File.Move(package, package.Replace(ours, old));
+        File.Delete(Path.Combine(folder, "engine-packages", $"GameEngine.Audio.Sdl.{old}.nupkg"));
+        var versions = Path.Combine(folder, "Directory.Packages.props");
+        await File.WriteAllLinesAsync(versions, (await File.ReadAllLinesAsync(versions)).Where(line => !line.Contains("Audio.Sdl")).Select(line => line.Replace(ours, old)));
+
+        var opened = await server.DoAsync("project_open", new { name = "Older" });
+        var tooOld = await server.FailAsync("play_start", new { });
+        var moved = await server.DoAsync("project_configure", new { updateEngine = true });
+        var tested = await server.DoAsync("tests_run", new { });
+        await server.DoAsync("undo", new { });
+        var back = await server.DoAsync("project_open", new { name = "Older" });
+
+        // And one that is ahead of this server.
+        foreach (var package in Directory.EnumerateFiles(Path.Combine(folder, "engine-packages")))
+            File.Move(package, package.Replace(old, "99.0.0"));
+        await File.WriteAllTextAsync(versions, (await File.ReadAllTextAsync(versions)).Replace(old, "99.0.0"));
+        var ahead = await server.DoAsync("project_open", new { name = "Older" });
+        var backwards = await server.DoAsync("project_configure", new { updateEngine = true });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(opened["summary"]!.GetValue<string>(), Does.Contain("built with engine 0.0.9").And.Contain("updateEngine"));
+            Assert.That(tooOld, Is.EqualTo("Older has engine 0.0.9, and playing needs " + Operations.Projects.EngineUpgrade.OldestPlayable
+                + " or newer: call project_configure with {\"updateEngine\":true} to move it to " + ours + ", which undo takes back."));
+            Assert.That(moved["engine"]!.GetValue<string>(), Is.EqualTo(ours));
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain($"moved from engine 0.0.9 to {ours}").And.Contain("Directory.Packages.props").And.Not.Contain("Warning"));
+            Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));
+            Assert.That(backwards["summary"]!.GetValue<string>(), Does.StartWith("Warning: the game went back from engine 99.0.0"));
+            Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
+            Assert.That(back["engine"]!.GetValue<string>(), Is.EqualTo(old), "undo takes it back");
+        });
+    }
+
     [Test]
     public async Task ALongLineIsReadInPartsAndNeverPassedOffAsWhole()
     {

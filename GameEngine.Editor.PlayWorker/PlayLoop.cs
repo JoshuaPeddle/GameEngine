@@ -57,11 +57,20 @@ internal static class PlayLoop
 
     private static string Explain(Exception exception)
     {
-        var cause = exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
-        return cause is MissingMethodException or MissingFieldException or TypeLoadException or FileNotFoundException
-            ? $"The game could not be loaded: {cause.Message} "
-              + "Its engine packages may be a different version from the ones this editor was built with."
-            : $"{cause.GetType().Name}: {cause.Message}";
+        // These two only say that something else went wrong.
+        var cause = exception;
+        while (cause is TargetInvocationException or TypeInitializationException && cause.InnerException is { } inner)
+            cause = inner;
+        return cause switch
+        {
+            // Versions are compared before a game is started, so this is an engine that says it is
+            // newer than it is, such as one built from an old branch.
+            MissingMethodException or MissingFieldException or TypeLoadException when cause.Message.Contains("GameEngine.Core") =>
+                "The engine this game was made with lacks something that playing needs. "
+                + "project_configure with {\"updateEngine\":true} moves the game to the engine of this program, and undo takes that back.",
+            MissingMethodException or MissingFieldException or TypeLoadException or FileNotFoundException => $"The game could not be loaded: {cause.Message}",
+            _ => $"{cause.GetType().Name}: {cause.Message}"
+        };
     }
 }
 

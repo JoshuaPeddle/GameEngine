@@ -9,17 +9,55 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+  <!-- One .NET tool with everything in it. The names are a working title; a release generates
+       Tool.props with the ones it is published under, and nothing else has to know. -->
+  <PropertyGroup>
+    <PackAsTool>true</PackAsTool>
+    <IsPackable>true</IsPackable>
+    <PackageId>GameEngine.Tool</PackageId>
+    <ToolCommandName>gameengine</ToolCommandName>
+    <Product>GameEngine</Product>
+    <PackageType>McpServer</PackageType>
+    <!-- Or NuGet leaves out the engine packages, because of what they end with. -->
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <IncludeSymbols>false</IncludeSymbols>
+    <Description>A 2D game engine that AI agents drive: make, play, test and package games over MCP or from a shell.</Description>
+  </PropertyGroup>
+  <Import Project="../artifacts/packaging/tool/Tool.props" Condition="Exists('../artifacts/packaging/tool/Tool.props')" />
+  <ItemGroup>
+    <AssemblyMetadata Include="Command" Value="$(ToolCommandName)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" Condition="!Exists('../artifacts/packaging/tool/Tool.props')" />
+    <None Include="..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\licenses\*.txt" Pack="true" PackagePath="licenses/%(Filename)%(Extension)" Visible="false" Condition="!Exists('../artifacts/packaging/tool/Tool.props')" />
+  </ItemGroup>
+  <!-- The native parts of SkiaSharp for one platform are 10 MB, and for all of them together 47. The
+       runtime is left out, because making games needs the .NET SDK anyway. Without the property,
+       packing makes one package with the native parts of all platforms. -->
+  <PropertyGroup Condition="'$(PackEveryPlatform)' == 'true'">
+    <RuntimeIdentifiers>osx-arm64;osx-x64;win-x64;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+    <SelfContained>false</SelfContained>
+    <PublishSelfContained>false</PublishSelfContained>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.Core" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Editor.Operations\GameEngine.Editor.Operations.csproj" />
   </ItemGroup>
-  <!-- New projects are given these packages. They carry a version of their own, taken from the
-       time of the build, because NuGet caches by version: with a fixed one, a game made after
-       an engine change would silently get the engine from before it. -->
+  <!-- New projects are given these packages. In a release they have the version of the tool.
+       Otherwise they get one of their own, from the time of the build, because NuGet caches by
+       version: with a fixed one, a game made after an engine change would silently get the engine
+       from before it. -->
   <PropertyGroup>
+    <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(Version)</EnginePackageVersion>
     <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(VersionPrefix)-local.$([System.DateTime]::UtcNow.ToString(yyyyMMddHHmmss))</EnginePackageVersion>
+    <!-- Both builds write to the same folders, so without this the second would leave an engine there
+         with another version than the one this program was compiled against. -->
+    <_EngineVersion Condition="'$(Version)' != ''">-p:Version=$(Version)</_EngineVersion>
+    <EnginePackagesFolder>$(MSBuildThisFileDirectory)obj/engine-packages/$(EnginePackageVersion)/</EnginePackagesFolder>
   </PropertyGroup>
   <ItemGroup>
     <EnginePackageProject Include="..\GameEngine.Core\GameEngine.Core.csproj" />
@@ -28,17 +66,32 @@
     <EnginePackageProject Include="..\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia.csproj" />
     <EnginePackageProject Include="..\templates\GameEngine.Templates.csproj" />
   </ItemGroup>
-  <!-- Skia's Windows symbols are 270 MB that nobody installing an editor tool will use. -->
-  <Target Name="LeaveOutNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
-    <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
-    </ItemGroup>
+  <Target Name="PackEnginePackages" Condition="!Exists('$(EnginePackagesFolder)complete')">
+    <RemoveDir Directories="$(MSBuildThisFileDirectory)obj/engine-packages" />
+    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet $(_EngineVersion) -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -p:DebugType=none -o &quot;$(EnginePackagesFolder)&quot;" EnvironmentVariables="PackEveryPlatform=" />
+    <Touch Files="$(EnginePackagesFolder)complete" AlwaysCreate="true" />
   </Target>
-  <Target Name="IncludeEnginePackages" AfterTargets="Publish">
-    <PropertyGroup>
-      <EnginePackagesFolder>$([System.IO.Path]::GetFullPath('$(PublishDir)'))engine-packages</EnginePackagesFolder>
-    </PropertyGroup>
-    <RemoveDir Directories="$(EnginePackagesFolder)" />
-    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -o &quot;$(EnginePackagesFolder)&quot;" />
+  <!-- The platforms are packed at the same time, so what they share is made before the first of
+       them starts, and each only takes it. A package without an engine looks fine until someone
+       makes a game with it, which is why its absence is an error here. -->
+  <Target Name="PackEngineForEveryPlatform" BeforeTargets="BeforeBuild;_CreateRIDSpecificToolPackages" DependsOnTargets="PackEnginePackages"
+          Condition="'$(PackEveryPlatform)' == 'true' and '$(RuntimeIdentifier)' == ''" />
+  <PropertyGroup>
+    <_EngineComesFrom Condition="'$(PackEveryPlatform)' != 'true'">PackEnginePackages</_EngineComesFrom>
+  </PropertyGroup>
+  <!-- Publishing and packing a tool both start from this list of files. -->
+  <Target Name="IncludeEnginePackages" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="$(_EngineComesFrom)">
+    <Error Condition="'$(PackEveryPlatform)' == 'true' and '$(Version)' == ''" Text="Packing for every platform needs a version: -p:Version=1.2.3" />
+    <Error Condition="!Exists('$(EnginePackagesFolder)complete')" Text="The engine packages of version $(EnginePackageVersion) were not made." />
+    <!-- Left from an earlier version, they would go into the package again. -->
+    <RemoveDir Directories="$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))engine-packages" />
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+      <EnginePackageFile Include="$(EnginePackagesFolder)*.nupkg" />
+      <EnginePackageProjectName Include="@(EnginePackageProject->'%(Filename)')" />
+      <ResolvedFileToPublish Include="@(EnginePackageFile)" RelativePath="engine-packages/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Condition="'@(EnginePackageFile->Count())' != '@(EnginePackageProjectName->Count())'"
+           Text="Found @(EnginePackageFile->Count()) engine packages, and there are @(EnginePackageProjectName->Count()): @(EnginePackageFile->'%(Filename)')" />
   </Target>
 </Project>

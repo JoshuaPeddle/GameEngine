@@ -1,8 +1,11 @@
-# GameEngine — map for agents
+# GameEngine: map for agents
 
-A 2D ECS game engine in C#, published as NuGet packages plus a `dotnet new` template.
-~15k lines across the engine, four runners, an editor and the demos, which is small enough
-to hold in one context window. Keep it that way.
+This page is for changing the engine. To make a game with it, read the
+[agent guide](docs/agent-guide.md) instead.
+
+A 2D ECS game engine in C#, packed as NuGet packages plus a `dotnet new` template. None of them
+is on nuget.org yet. About 40k lines of C# without the tests, across the engine, four runners, an
+editor and the demos. Keep it small.
 
 ## Verify a change
 
@@ -31,23 +34,39 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 
 | Project | What it is |
 |---|---|
-| `GameEngine.Core` | The engine: ECS, systems, rendering, input, level and asset formats. Published as a NuGet package. No UI framework may enter it. |
+| `GameEngine.Core` | The engine: ECS, systems, rendering, input, level and asset formats. Packed as a NuGet package. No UI framework may enter it. |
 | `GameEngine.Analyzers` | Compiler warnings for mistakes in game code, packed into `GameEngine.Core`. Fixes are in `GameEngine.Analyzers.CodeFixes`. |
 | `GameEngine.Demo` | Sample games, and the first consumer of everything Core exposes |
-| `GameEngine.Runner.Avalonia` | `GameView` plus the Desktop / Android / iOS / Browser heads. Published as a NuGet package. |
-| `GameEngine.Audio.Sdl` | Desktop sound: decoding and mixing here, SDL2 for the device. Published as a NuGet package. |
+| `GameEngine.Runner.Avalonia` | `GameView` plus the Desktop / Android / iOS / Browser heads. Packed as a NuGet package. |
+| `GameEngine.Audio.Sdl` | Desktop sound: decoding and mixing here, SDL2 for the device. Packed as a NuGet package. |
 | `GameEngine.Audio.Apple` / `GameEngine.Audio.Android` | Native mobile audio through .NET platform bindings. |
 | `GameEngine.Runner.Winforms` | A second host, which exists to keep Core honest about UI independence |
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
 | `GameEngine.Editor.Operations` | Every editor operation without a UI, and the catalogue clients read. Add an operation here, not in a client. |
-| `GameEngine.Editor.Mcp` | The MCP server: that catalogue over stdio. See `docs/15-editor-mcp.md` for its trust model and setup. |
-| `GameEngine.Editor.Cli` | The same catalogue as commands, for shells and scripts |
+| `GameEngine.Editor.Mcp` | The program people install: that catalogue as an MCP server and as commands, packed as a .NET tool. See `docs/15-editor-mcp.md` for its trust model and setup. |
 | `GameEngine.Editor.PlayWorker` | Runs one game scene in its own process, on the engine the game references |
 | `GameEngine.Editor.Graph` | Reads a scene's C# into a graph of triggers, rules and stages, and highlights it as the scene runs. `docs/17-visual-logic.md` |
 | `GameEngine.Editor.Graph.Worker` | Plays a scene for the graph in a process of its own, with its own home folder. `docs/17-visual-logic.md` |
 | `GameEngine.WorldCheck` / `GameEngine.WorldCheck.Cli` | Finds where a game world differs from the real place it recreates, ranks and explains it. Independent of Core. See `docs/21-world-check.md`. |
 | `templates/` | The `dotnet new gameengine-game` template pack. `templates/game/` is the project a user gets. |
-| `docs/` | Review, findings register (`GE-nn`), action plan. Not published. |
+| `site/` | The public web site, the README's text, and the product's name in `product.json`. |
+| `packaging/` | The readme of the library packages. The tool's records are made at release, by `site/build.cs records`. |
+| `docs/` | Guides, and the review, findings register (`GE-nn`) and action plan. |
+
+## The public pages
+
+`README.md`, `llms.txt`, `packaging/library/README.md` and the pages in `docs/` that say so in their
+first line are generated. Change
+`site/product.json`, `site/pages` or `site/parts`, then:
+
+```bash
+dotnet run site/build.cs -- write      # the files above
+dotnet run site/build.cs -- check      # what CI checks: current files, links, no install command for a package that is not published
+dotnet run site/build.cs -- build      # the web site, in artifacts/site
+```
+
+After changing the MCP server's tools, refresh the tool reference: build the server, then
+`dotnet run site/build.cs -- tools dotnet <server dll> --projects <empty folder>`, then `write`.
 
 ## The formats
 

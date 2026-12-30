@@ -17,7 +17,7 @@
     <None Include="build/*" Pack="true" PackagePath="build/" />
     <None Include="levels/level.schema.json" Pack="true" PackagePath="schema/" />
     <None Include="assets.schema.json" Pack="true" PackagePath="schema/" />
-    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\packaging\library\README.md" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
