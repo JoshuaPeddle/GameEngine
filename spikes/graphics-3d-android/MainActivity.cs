@@ -42,6 +42,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         var view = new SurfaceView(this);
         view.Holder!.AddCallback(this);
         SetContentView(view);
+        _loop.GaveUp += () => RunOnUiThread(() => SetContentView(new Android.Widget.TextView(this) { Text = "3D stopped working on this phone.", TextSize = 22, Gravity = GravityFlags.Center }));
         _orders = new Orders(this);
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) RegisterReceiver(_orders, new IntentFilter("proof3d.do"), ReceiverFlags.Exported);
         else RegisterReceiver(_orders, new IntentFilter("proof3d.do"));
@@ -84,7 +85,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         Pointer.PointerEvent At(int i) => new(new Vec2(e.GetX(i), e.GetY(i)), e.GetPointerId(i), true);
         switch (e.ActionMasked)
         {
-            case MotionEventActions.Down or MotionEventActions.PointerDown: input.PointerPressed(At(index)); break;
+            case MotionEventActions.Down or MotionEventActions.PointerDown: _loop.Touch(e.EventTime * 1_000_000); input.PointerPressed(At(index)); break;
             case MotionEventActions.Move: for (int i = 0; i < e.PointerCount; i++) input.PointerMoved(At(i)); break;
             case MotionEventActions.Up or MotionEventActions.PointerUp: input.PointerReleased(At(index)); break;
             case MotionEventActions.Cancel: input.PointerCancelled(At(index)); break;

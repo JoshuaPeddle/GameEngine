@@ -5,27 +5,46 @@ engine's ordinary 2D drawing over it. The code is in [`spikes/graphics-3d-androi
 
 ## Verdict
 
-**It works on this phone: go on with the plan.** Both layers always belong together, nothing came late on the screen, and
-the app survives rotation, leaving and the loss of the GPU. One limit written down beforehand is still open: battery use.
-The 2D layer meets its limit only because a second thread paints it. That is a change to the design, and it costs part of
-a second processor core.
+**The two layers work together on one strong, cool phone. That is not yet enough to build on.**
+[Four proofs are missing](#still-to-prove).
+
+- Both layers show the same tick, touches reach the right one, and the app survives rotation, leaving and the loss of the
+  GPU, two of these after repairs.
+- **The cost of 2D failed as designed and was met after changing the approach.** Painting the full layer takes 7 to 8 ms of
+  processor time, not 2 ms. A second thread now does it while the game waits for the screen, which was not one of the
+  changes allowed beforehand. The price is part of a second core, and in the slowest 1 % of frames the game's thread still
+  waits 10 to 12 ms.
 
 ![The proof on the phone](graphics-3d/phone.jpg)
 
-| | Result | |
+| | Measured | Against the limit |
 |---|---|---|
-| Together | The same tick in all 1,193 frames of a recording, at the top and bottom of 2D and in 3D | Pass |
-| Smooth | 16.6 ms at the median, at most 5 late frames a minute in the app (0.1 %), none on the screen | Pass |
-| After 10 minutes | 39,483 pictures in 11 minutes, none late on the screen, 29.9 C, no thermal warning | Pass |
-| Cost of 2D | 0 ms at the median on the frame's thread, with a second thread painting for 7 to 8 ms | Pass with a change |
-| Touch | 20 of 20 reached the right layer, none reached both | Pass |
-| Interruptions | 10 of 10 pauses, rotations and returns. Same tick, picture back in about 40 ms after leaving | Pass, rotation after a repair |
-| Device loss | 10 of 10 recovered in under 0.2 s, game state kept | Pass after a repair |
-| Memory | 280 MB before all of that and 286 MB after. No growth in 10 minutes | Pass |
-| Battery | Needs the phone without its charger | Open |
+| Together | The same tick in all 1,193 frames of a recording, at the top and bottom of 2D and in 3D | Met |
+| Smooth | 16.6 ms at the median. The app counts 3 to 5 late frames a minute (0.1 %), Android's compositor none | Met |
+| After 10 minutes | The same, but the phone stayed at 30 C | Met, heat not tested |
+| Cost of 2D, limit 2 ms | 8.5 ms as designed. 0 ms at the median on the game's thread and 7 to 8 ms on a second one after the change | **Failed as designed**, met after changing the approach |
+| Touch | 20 of 20 reached the right layer, none reached both. One finger only | Met |
+| Interruptions | 10 of 10 pauses, rotations and returns, with the same tick | Met after a repair. The plan asked for 20 and for locking the screen |
+| Device loss | 10 of 10 recovered in under 0.2 s, state kept. The loss was always forced between two frames | Met after a repair |
+| Memory | 280 MB before all of that, 286 MB after. 281 MB throughout the 11 minutes | Met |
+| Battery | | Not measured |
 
-Touch, interruptions, device loss and the recording ran on a build made before the last change to how the 2D pictures
-are handed over. They will be repeated on the final one.
+Three more limits of these results:
+
+- Touch, interruptions, device loss and the recording ran **before the last change** to how 2D pictures are handed over.
+- The app is **a bare Android activity**. The plan asked for our normal app, which uses Avalonia. That is not done, and a 3D
+  game on a phone would need a host of its own with sound and lifecycle.
+- The 2D layer covers the screen but is **light**: one screen of text, 20 sprites and a button. 3D leaves about half of
+  each frame free.
+
+## Still to prove
+
+| | What | Limit, set now |
+|---|---|---|
+| a | Recording, touch, rotation, leaving, locking the screen and device loss on the final build | 20 of 20 each. A loss in the middle of a frame, and any other fault, must recover too |
+| b | A second, weaker phone. Whether Dawn starts there comes first | The layers agree, nothing crashes, and at the low level at least 30 pictures a second |
+| c | A scene that needs most of each frame under a heavy full-screen 2D layer, on a warm phone without its charger | It is known at which load and at which 2D size pictures begin to come late, and what an hour costs in battery |
+| d | The binding and Dawn's Android library from the same version | Built from the same commit, and the tests of a pass with it |
 
 ## How it works
 
@@ -54,8 +73,10 @@ picture also saves memory: 233 MB for the whole app in place of 304 MB.
 
 ## Does the 2D layer make frames late?
 
-Not on the screen. In the slowest 1 % of frames the game's thread waits 10 to 12 ms for the painting, but one finished
-picture is always queued ahead, which covers it. Android's compositor counts when each picture really appears:
+In the app yes, on the screen not in this scene. In the slowest 1 % of frames the game's thread waits 10 to 12 ms for the
+painting, but one finished picture is always queued ahead, which covers it. Android's compositor counts when each
+picture really appears. The commands and raw output are in
+[`measured`](../spikes/graphics-3d-android/measured):
 
 | One minute each | Late on the screen | Late in the app |
 |---|---|---|
@@ -74,12 +95,15 @@ A game that uses much more of its 16.7 ms has less room to hide this. A test sce
 
 ## Which phones can share a picture
 
-- The [functions exist from Android 8](https://developer.android.com/ndk/reference/group/a-hardware-buffer), and the
-  test for support from Android 10.
-- **From Android 10, every phone that has Vulkan 1.1
-  [must support this](https://source.android.com/docs/compatibility/10/android-10-cdd#7_1_4_2_vulkan)**: the
-  import of these pictures into Vulkan, and fences as files. On Android 9 the import is only recommended.
-- The app asks the driver at the start. Only one phone was tested, so the rule is Android's word, not ours.
+- **Vulkan 1.1 is needed, and Android does not promise it.** It is
+  [strongly recommended](https://source.android.com/docs/compatibility/15/android-15-cdd) for Android 10
+  to 15. Only [from Android 16](https://source.android.com/docs/compatibility/16/android-16-cdd) must new 64-bit phones
+  that are not low-memory ones have it. How many phones in use lack it was not looked up.
+- A phone that has it, with Android 10 or later,
+  [must also support](https://source.android.com/docs/compatibility/10/android-10-cdd#7_1_4_2_vulkan) importing these
+  pictures into Vulkan, and fences as files. On Android 9 the import is only recommended.
+- The [functions themselves](https://developer.android.com/ndk/reference/group/a-hardware-buffer) exist from Android 8.
+- The app asks the driver at the start. Only one phone was tested, so all this is Android's word, not ours.
 
 **Without it**, 2D is painted into ordinary memory and copied on the game's thread:
 
@@ -90,7 +114,7 @@ A game that uses much more of its 16.7 ms has less room to hide this. A test sce
 
 Text at half size is a little softer. On a weaker phone both take longer, which is not measured.
 
-The package should therefore need Android 10 and Vulkan 1.1, and copy at half size where sharing is missing.
+The package should need Android 10 and Vulkan 1.1, and copy at half size where sharing is missing.
 
 ## Ten minutes
 
@@ -120,11 +144,12 @@ What it saves in power is part of the battery test.
 
 ## Not tested
 
-- Any other phone, weaker GPUs above all, and Android versions other than 17.
+- Any other phone, and Android versions other than 17.
 - Two fingers at once: `adb` sends one.
-- Battery use without a charger, and a phone that is warm.
-- A scene that needs most of the frame.
-- .NET 11. Its tools for Android did not fit on the disk of the build machine.
+- The delay from a touch to the picture that shows it. Starting 2D early adds up to one screen interval to it.
+- .NET 11 on a phone. It builds: a plain app and this one, with nothing changed but the target. They carry the CoreCLR
+  runtime by default, on which [the vector fault](https://github.com/JoshuaPeddle/GameEngine/pull/115) was not seen. The
+  package grows from 12.8 to 17.7 MB, and the tools need Java 21.
 
 ## Running it
 
@@ -132,11 +157,11 @@ What it saves in power is part of the battery test.
 export ANDROID_NDK_ROOT=...
 spikes/graphics-3d-android/fetch-dawn.sh
 dotnet build -c Release spikes/graphics-3d-android
-adb shell am broadcast -a proof3d.do -p dev.gameengine.proof3d --es do loss
+INSTALL=1 spikes/graphics-3d-android/test/record.sh mine
 ```
 
-Other orders: `rotate`, `pause`, `resume`, `marks`, `scale=0.75`, `layer=0.5`, `2d=0`, `skip=1`, `calm=1`, `shared=0`, `early=0`,
-`zero` and `count`.
+[`test`](../spikes/graphics-3d-android/test) also has `endure.sh`, `late.sh`, `ten.sh` and `delay.sh`. The app takes single orders
+too: `adb shell am broadcast -a proof3d.do -p dev.gameengine.proof3d --es do loss`.
 
 ## What counts, written before the first measurement
 

@@ -15,6 +15,8 @@ public sealed class ProofScene : Scene3D
     private const int Sprites = 20;
     private static readonly SKRect Button = new(1040, 300, 1240, 390);
     private readonly List<CTransform> _sprites = [];
+    private readonly Random _more = new(9);
+    private Model[] _kinds = [];
     private readonly CAnimation[] _marks2D = new CAnimation[Bits];
     private readonly CAnimation[] _marksTop = new CAnimation[Bits];
     private readonly Thing[] _marks3D = new Thing[Bits];
@@ -36,6 +38,22 @@ public sealed class ProofScene : Scene3D
     public string LastTap { get; private set; } = "";
     // Like most games: the 2D layer changes once a second, not in every frame.
     public bool Calm { get; set; }
+    // A 2D layer like a full inventory over a see-through sheet: every pixel is blended, with 120 more sprites and 24 lines of text.
+    public bool Heavy
+    {
+        set
+        {
+            foreach (var entity in _heavy) entity.Destroy();
+            _heavy.Clear();
+            if (!value) return;
+            Entity Put(double x, double y, Component what) { var made = Entities.CreateEntity("heavy").With(new CTransform(new Vec2(x, y)) { Layer = -1 }).With(what); _heavy.Add(made); return made; }
+            Put(640, 360, new CAnimation(Square(1280, new SKColor(20, 30, 60, 60))));
+            for (int i = 0; i < 120; i++) Put(60 + i % 20 * 61, 420 + i / 20 * 48, new CAnimation(Square(40, SKColor.FromHsv(i * 3, 60, 90, 150))));
+            for (int i = 0; i < 24; i++) Put(170 + i % 4 * 310, 220 + i / 4 * 30, new CText($"Line {i}: some text that a game might show", 18) { Color = SKColors.White });
+        }
+    }
+    private readonly List<Entity> _heavy = [];
+
     public string Status { set => _status.Text = value; }
     public event Action<string>? Tapped;
 
@@ -54,7 +72,7 @@ public sealed class ProofScene : Scene3D
         world.Ground(400, "#7fae5c", 0, Height, 5);
         var random = new Random(5);
         float Any(float span) => (random.NextSingle() - 0.5f) * span;
-        var kinds = Enumerable.Range(0, 24).Select(i => i % 4 == 0 ? Load("house") : Load("tree")).ToArray();
+        var kinds = _kinds = Enumerable.Range(0, 24).Select(i => i % 4 == 0 ? Load("house") : Load("tree")).ToArray();
         for (int i = 0; i < 2100; i++)
         {
             float x = Any(320), z = Any(320);
@@ -69,15 +87,6 @@ public sealed class ProofScene : Scene3D
         var mark = new Model("mark", [new Part("box", [0.045f, 0.045f, 0.002f], Color: "#ffffff", Glow: 1)]);
         for (int i = 0; i < Bits; i++) _marks3D[i] = world.Place($"mark {i}", mark, Vector3.Zero, floats: true);
 
-        static Animation Square(int side, SKColor color, bool round = false)
-        {
-            var bitmap = new SKBitmap(new SKImageInfo(side, side, SKColorType.Rgba8888, SKAlphaType.Premul));
-            using var canvas = new SKCanvas(bitmap);
-            canvas.Clear(SKColors.Transparent);
-            using var paint = new SKPaint { Color = color, IsAntialias = true, Style = round ? SKPaintStyle.Stroke : SKPaintStyle.Fill, StrokeWidth = 6 };
-            if (round) canvas.DrawCircle(side / 2f, side / 2f, side / 2f - 4, paint); else canvas.DrawRect(0, 0, side, side, paint);
-            return new Animation(bitmap, 1, 1000);
-        }
         (_white, _black) = (Square(36, SKColors.White), Square(36, SKColors.Black));
         CText Text(double x, double y, int size, string text)
         {
@@ -106,6 +115,27 @@ public sealed class ProofScene : Scene3D
         Input.BindPointerAction(PointerEventType.Release, _ => _dragged = null);
         Input.BindPointerAction(PointerEventType.Cancel, _ => _dragged = null);
         Step(world, 0);
+    }
+
+    private static Animation Square(int side, SKColor color, bool round = false)
+    {
+        var bitmap = new SKBitmap(new SKImageInfo(side, side, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Transparent);
+        using var paint = new SKPaint { Color = color, IsAntialias = true, Style = round ? SKPaintStyle.Stroke : SKPaintStyle.Fill, StrokeWidth = 6 };
+        if (round) canvas.DrawCircle(side / 2f, side / 2f, side / 2f - 4, paint); else canvas.DrawRect(0, 0, side, side, paint);
+        return new Animation(bitmap, 1, 1000);
+    }
+
+    // More trees and houses, to use up the frame.
+    public void Add(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            float x = (_more.NextSingle() - 0.5f) * 200, z = (_more.NextSingle() - 0.5f) * 200;
+            if (x * x + z * z < 484) continue;
+            World.Place("more", _kinds[i % 23], new Vector3(x, World.GroundAt(x, z) - 0.3f, z), i * 37);
+        }
     }
 
     private static Animation Plate()

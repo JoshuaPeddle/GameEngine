@@ -15,8 +15,9 @@ and imported models, shadows, sky and physics, on desktop and one phone.
 - **Agents can see 3D without a GPU.** Tested: the same renderer drew in a Linux container with no GPU,
   display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
 - **No change to the engine was needed** for 3D to appear in its own headless capture.
-- **The largest unknown is still a phone.** Step 1 of the plan tests that and nothing else.
-- **15 to 22 agent sessions** to something that can be announced. The browser comes after, and seven
+- **The phone is half answered.** On one strong phone the 2D and 3D layers work together, but not in the way designed
+  at first, and [four proofs are still missing](23-3d-on-android.md#still-to-prove).
+- **18 to 28 agent sessions** to something that can be announced, without an iPhone. The browser comes after, and seven
   rules keep the way to it open.
 
 ![A valley from four views, drawn in the container](graphics-3d/headless-valley.jpg)
@@ -75,8 +76,8 @@ What this says about the design:
   [`RenderEffects`](12-render-effects.md). The spike used the unchanged `SceneCapture.Render` and got 3D
   with its 2D text on top, so `play_start` and `play_step` can show 3D in the same way.
 - **On a screen** the order is turned round: 3D owns the surface and the 2D layer is a texture blended
-  over it at the end, painted again only when it changed. [Tested on a phone](23-3d-on-android.md): both layers
-  always show the same tick, and the 2D layer is painted straight into memory shared with the GPU. This avoids handing GPU images between Avalonia and
+  over it at the end, painted again only when it changed. [Tested on one phone](23-3d-on-android.md): both layers
+  show the same tick, and the 2D layer is painted by a second thread into memory shared with the GPU. This avoids handing GPU images between Avalonia and
   Dawn on phones: outside Windows, Avalonia 12.2.2's Vulkan
   support accepts [only a file descriptor](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Vulkan/VulkanExternalObjectsFeature.cs).
   Avalonia controls over 3D work on macOS today and are not promised on phones.
@@ -203,12 +204,12 @@ What we found, and what follows:
 - **Tone mapping happens in the scene shader**, before multisampling is resolved. That fixes the jagged
   bright edges of the first spike and saves a full-screen pass.
 - **Budgets are measured, not guessed.** `measure` reports triangles, draws, lamps and texture memory and
-  compares them with limits set from a real phone in step 6.
+  compares them with limits set from real phones in step 7.
 - **The device can be lost at any time.** The world lives in ordinary memory, so everything on the GPU can be
   made again. After two failures the game says so instead of looping.
-- **Android 10 and Vulkan 1.1 at least.** From there on Android
-  [requires the shared pictures](https://source.android.com/docs/compatibility/10/android-10-cdd#7_1_4_2_vulkan) that make
-  the 2D layer cheap. Where they are missing all the same, it is copied instead, at half size.
+- **Vulkan 1.1.** Android [recommends it and requires it only of new 64-bit phones from Android 16](23-3d-on-android.md#which-phones-can-share-a-picture),
+  so some phones will not run 3D games. Phones that have it must also support the shared pictures that the 2D layer
+  uses. Where they are missing all the same, the layer is copied instead, at half size.
 - **No Vulkan or Metal:** the game says what is missing. There is no 2D imitation of 3D.
 
 ### Rules learned from the earlier spike
@@ -407,9 +408,14 @@ two of improvement.
 | Flying game | 90 | 26 | about 68 |
 | Maze | 118 | 24 | about 52 |
 
+**The first two columns cannot be compared directly.** The script on paper makes no mistakes beyond four planned
+repairs, and the real runs contain every mistake, refused call and change of mind. The script shows that the tools suffice,
+not how many calls an agent will need.
+
 The last column is the cautious one. It takes away only calls that this design makes unnecessary (28 and 72) and
-adds the six 3D calls. Expect results between the two columns. These are two runs by one assistant, so step 3
-of the plan repeats them.
+adds the six 3D calls. By it, the maze meets [our own rule for announcing](#before-it-is-announced) of less than half the calls (59).
+**The flying game does not: 68 against 45.** Much of its other work was refused calls, repairs and flight rules, which 3D
+tools do not touch. These are two runs by one assistant, so only the repeated trials in the plan can decide.
 
 The test changed the design four times: `look` and `measure` accept a running scene, `from` takes a
 thing's name, several models fit in one call, and `scene3d_create` replaces the start scene everywhere.
@@ -419,39 +425,42 @@ thing's name, several models fit in one call, and `scene3d_create` replaces the 
 A session is as in [the exploration](18-3d-graphics.md#tiers): one focused agent session ending in a reviewable
 pull request. Effort is judgement. Waiting for review and devices will take longer than the work.
 
-| Step | What it delivers | Sessions |
-|---|---|---|
-| 1. Phone | The game above on one Android phone in the normal app: 3D surface, 2D layer and touch | 2 to 3 |
-| 2. Core | World, shapes, strict formats with schemas, renderer, releasing, picture tests in CI on SwiftShader | 3 to 4 |
-| 3. Server | The eight tools without import, then **both trial games again** | 3 to 4 |
-| 4. Physics | Jolt behind our words, walking, touching, rays, falling | 2 to 3 |
-| 5. Import | glTF, textures, skins and clips | 2 to 3 |
-| 6. Devices | Windows and Linux windows, quality levels, device loss, budgets from a phone | 2 to 3 |
-| 7. Ready | Guide, template, notices, release packages, a sample game | 1 to 2 |
-| | **Total** | **15 to 22** |
+| Step | What it delivers | Sessions | Stop and choose again if |
+|---|---|---|---|
+| 1. Phone | 3D and the 2D layer together on Android phones: the four proofs that are left | 1 to 2 | The layers disagree, or a phone of 2019 with Vulkan 1.1 cannot run the scene at 30 pictures a second at the low level |
+| 2. Core | World, shapes, strict formats with schemas, renderer, releasing, picture tests in CI on SwiftShader | 3 to 4 | A change to the engine's own classes turns out to be needed that breaks 2D games |
+| 3. Android host | A 3D game from the template on a phone: sound, lifecycle, Back, rotation, 2D touch, packaging | 2 to 3 | A game cannot use the engine's sound and lifecycle without Avalonia |
+| 4. Server | The eight tools without import, then **both trial games again** | 3 to 4 | Either game needs more than half the calls of its first run, or its agent writes drawing code |
+| 5. Physics | Jolt behind our words, walking, touching, rays, falling, then **a trial game with physics by an agent** | 2 to 4 | The agent cannot finish it, or falling bodies cost more than 4 ms a tick on the weaker phone |
+| 6. Import | glTF, textures, skins and clips, then **a trial with imported, animated models by an agent** | 3 to 5 | More than one in five ordinary free models fails to import |
+| 7. Devices | Windows and Linux windows, quality levels, level of detail, budgets from both phones | 3 to 4 | The sample game cannot hold 30 pictures a second on the weaker phone at the low level |
+| 8. Ready | Guide, template, notices, release packages, a sample game | 1 to 2 | The list below is not met |
+| | **Total** | **18 to 28** | |
+| iPhone | Our own Jolt build, a Metal surface with the 2D layer, a real device | 3 to 6 more | |
 
-**Step 1 was done in December 2026 and passed on one phone**, with battery use still open:
-[results](23-3d-on-android.md). It used a small Android app of its own instead of the normal one with Avalonia.
+The first version of this plan said 15 to 22. It left out the Android host, level of detail and trials of physics, import and
+animation by agents, and it had no rule for stopping after step 1. The iPhone was named as out and not counted.
 
-**Step 1 proves the most.** Pictures for agents are proven, and drawing on a phone was proven in the exploration.
-The two layers together, inside a normal game of ours on a phone, are not. It passes if:
+**What step 1 asked for and what was done.** The rules set in this document before the test were:
 
 - the median frame is 16.7 ms for ten minutes at the medium level,
-- the 2D layer costs at most 2 ms a frame on the processor when all of it changes,
-- touch, rotation, switching apps and locking the screen work 20 times in a row, and memory does not grow.
+- the 2D layer costs at most 2 ms a frame **on the processor** when all of it changes,
+- touch, rotation, switching apps and locking the screen work **20 times** in a row, **in the normal app**, and memory does not grow.
 
-If it fails, stop and choose again before anything else is built. The fallback is a transparent Avalonia
-surface over a separate 3D one, which Android supports and nobody here has tried.
+The first is met on one phone, which stayed cool. **The second failed as designed**: painting takes 7 to 8 ms of processor
+time. It was met only for the game's own thread, after changing the approach to a second thread. The third was done 10
+times instead of 20, without locking the screen, and in a small app of its own without Avalonia.
+[The results](23-3d-on-android.md) say what that means and what is still to prove.
 
 ### Risks
 
 | Risk | What we do |
 |---|---|
-| Painting 2D on the processor is too slow on weaker phones | [Measured on one strong phone](23-3d-on-android.md): 7 to 8 ms on a second core. Repaint only when something changed, or paint at half size |
+| Painting 2D on the processor is too slow on weaker phones | Already true on a strong one: [7 to 8 ms](23-3d-on-android.md), hidden by a second thread. Repaint only when something changed, paint at half size, or paint 2D on the GPU, which is not tried |
 | One person maintains the WebGPU binding | All use of it sits in one internal layer. Google publishes Dawn for Android and Apple |
 | The driver package for headless pictures falls behind | Pin it. The system's own software driver is the second choice |
 | Pictures look right and the game runs badly | `measure` warns by budget. A phone test before every release |
-| Two servers confuse an agent | Step 3 counts wrong calls. If they are common, one server with two sets of tools |
+| Two servers confuse an agent | Step 4 counts wrong calls. If they are common, one server with two sets of tools |
 | Scope grows towards tier 2 | The "out" column above. Changing it is a decision, not a pull request |
 
 ### Before it is announced
@@ -489,7 +498,7 @@ Seven rules for the first version keep this possible:
 7. The vector rule applies there too: the browser keeps the Mono runtime, which has not been tested for that fault.
 
 CI builds the scene code for the browser from step 2, which costs little and shows early when a
-rule is broken. A first browser trial is 3 to 5 sessions after step 6: binding, start-up, one scene in Chrome and
+rule is broken. A first browser trial is 3 to 5 sessions after step 7: binding, start-up, one scene in Chrome and
 Safari, then physics.
 
 ## 6. Rejected
@@ -509,11 +518,10 @@ Safari, then physics.
 
 ## Decisions needed
 
-1. **The gate.** Accept "3D with our 2D layer on top" as the phone test, with Avalonia controls over 3D on phones
-   left for later? Default: yes.
+1. **Go on to step 2?** Default: not before [the four proofs](23-3d-on-android.md#still-to-prove) are in.
 2. **First phone platform.** Default: Android. An iPhone needs our own Jolt build and a separate way to draw.
-3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking a plain Android app.
-4. **When to try the browser.** Default: after step 6.
+3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking on a phone. [It builds](23-3d-on-android.md#not-tested).
+4. **When to try the browser.** Default: after step 7.
 
 ## Running the test
 
