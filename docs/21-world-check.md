@@ -125,12 +125,17 @@ A map that misses many buildings which height data shows standing is not used as
 ## How far to trust it
 
 `worldcheck prove` answers this for invented towns (drawn with this library's own renderer, so it cannot show mistakes that renderer and checker share; the tests
-add a capture painted by other means, hand-computed camera numbers, and an outside reviewer's own errors), per kind of error: how many planted errors were found, with the right cause, how far the measured
+add a capture painted by other means, hand-computed camera numbers, an outside reviewer's own errors, and single real streets of one Canadian town moved by 2.5 and 4 m on real lidar; no real photo is among them), per kind of error: how many planted errors were found, with the right cause, how far the measured
 size was off, and how often an untouched place raised an alarm. `GameEngine.WorldCheck.Tests` keeps those numbers from slipping. Real places are messier than
 invented ones, so treat the result as a best case, and look at the pictures before acting on a single place.
 
 Roads mapped far from the real one are looked for up to about 20 m to both sides. A shift of more than 6 m counts as certain only if a stretch nearby
 shows the same one; alone it is reported as unclear. That rule rests on one real town, where 4 of 8 such shifts were yards or paths and all four of these stood alone.
+
+On real ground the road check is weaker than in invented towns. In half a kilometre of Stratford, Ontario, eleven stretches of street had a bed the lidar
+shows clearly. Moved by 2.5 and 4 m, 40 of 44 were read, 37 of them right to a metre; two were off by more than six metres, on the neighbouring ground.
+In a small town without kerbs only 6 of 45 stretches could be read at all. A road without a finding there was not measured, not proven right;
+the sample size next to each score says how many were.
 
 It cannot judge colours, materials, textures, signs' wording, or anything the evidence does not show. Confidence is the chance that the error is
 larger than the tolerance, given the stated accuracy of the evidence; if that accuracy is wrong, so is the confidence.

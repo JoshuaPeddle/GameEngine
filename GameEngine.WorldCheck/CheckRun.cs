@@ -34,6 +34,8 @@ public sealed class RunSummary
 // The whole procedure in one call, for the command line and for tools that wrap the library.
 public static class CheckRun
 {
+    private const int MostPairs = 40;
+
     public static RunSummary Run(CheckConfig config, RunOptions options)
     {
         string At(string name) => Path.Combine(options.Output, name);
@@ -70,8 +72,15 @@ public static class CheckRun
             pictures.Save(f, At(f.Picture));
         }
         pictures.SaveHeatMap(report, At("heat.png"));
-        report.Save(At("report.json"));
         var photos = Checks.StreetCheck.Photos(context).ToArray();
+        if (photos.Length > MostPairs)
+        {
+            // Drawing hundreds of pairs takes far longer than measuring them, so the photos with the most noticeable differences go first.
+            var notice = report.Findings.Where(f => f.Theme == "views").GroupBy(f => f.Subject.Split('/')[0]).ToDictionary(g => g.Key, g => g.Sum(f => f.Notice));
+            report.Notes = [.. report.Notes, $"{photos.Length} photos were measured; picture pairs are drawn only for the {MostPairs} with the most noticeable differences."];
+            photos = [.. photos.OrderByDescending(p => notice.GetValueOrDefault(p.Id)).Take(MostPairs)];
+        }
+        report.Save(At("report.json"));
         foreach (var (layer, photo, id) in photos) pictures.SavePhotoPair(layer, photo, id, At($"pictures/{id}.jpg"));
         var questions = photos.Select(p => new Question
         {

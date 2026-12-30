@@ -22,6 +22,9 @@
     <ProjectReference Include="..\GameEngine.WorldCheck.Cli\GameEngine.WorldCheck.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="RealGround/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="NUnit.Framework" />
   </ItemGroup>
 </Project>

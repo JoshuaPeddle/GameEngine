@@ -92,15 +92,20 @@ public class ReviewTests
     public void AMapThatOnlyGaveTheNamesIsNotTreatedAsExactAboutPositions()
     {
         var truth = SyntheticWorld.Create(33);
-        var random = new Random(33);
         var rough = truth.Copy();
+        // Among streets of one direction the errors cancel, so that no whole-map shift hides in them.
+        var seen = new Dictionary<bool, int>();
         for (int i = 0; i < rough.Roads.Count; i++)
         {
             var r = rough.Roads[i];
-            double by = random.Next(2) == 0 ? -2.4 : 2.4;
+            var along = r.Line[8] - r.Line[0];
+            bool east = Math.Abs(along.X) > Math.Abs(along.Y);
+            int turn = seen[east] = seen.GetValueOrDefault(east) + 1;
+            double by = 2.4 * (turn % 3 - 1);
             rough.Roads[i] = r with { Line = [.. r.Line.Select(p => p + (r.Line[8] - r.Line[0]).Unit.Right * by)] };
         }
-        var (_, _, f) = Check(truth.Package(), [rough.RoadLayer("names_map", used: new[] { "names", "class" }, accuracy: 2.5)], [], [new RoadCheck()]);
+        var (c, _, f) = Check(truth.Package(), [rough.RoadLayer("names_map", used: new[] { "names", "class" }, accuracy: 2.5)], [], [new RoadCheck()]);
+        Assert.That(c.Registration.GetValueOrDefault("names_map").Length, Is.LessThan(0.3), "the test itself");
         Assert.That(f.Where(x => x.Quantity == "offset"), Is.Empty);
     }
 
@@ -223,6 +228,36 @@ public class ReviewTests
             [new LayerSet { Layers = [survey, Points("seen_poles", "poles", truth.Poles.Skip(5), true), Points("seen_signs", "signs", [beside + new P2(60, 0), truth.Roads[7].Line[4]], true), Ponds("seen_water", [new P2(0, 0), new P2(60, 60)])] }], new CheckOptions { Area = SyntheticWorld.Area });
         foreach (var (theme, quantity) in new[] { ("terrain", "height"), ("poles", "presence"), ("signs", "presence"), ("water", "presence") })
             Assert.That(WorldChecker.Checks.Single(k => k.Theme == theme).Run(c).SelectMany(Judge.Findings).Where(f => f.Quantity == quantity), Is.Not.Empty, theme);
+    }
+
+    [Test]
+    public void AMissingArmBareWoodsAndAPaintedMouthAreFoundInTheDrawing()
+    {
+        var truth = SyntheticWorld.Create(32);
+        var wooded = truth.Trees.OrderBy(t => t.At.Length).First().At;
+        for (int x = -4; x <= 4; x++) for (int y = -4; y <= 4; y++) truth.Trees.Add(truth.Trees[0] with { At = wooded + new P2(3 * x, 3 * y), Crown = 2.5 });
+        var package = truth.Package();
+        var net = new RoadNet(package.First("roads"));
+        var junction = net.Junctions.First(j => j.Roads.Length == 4 && SyntheticWorld.Area.Grow(-90).Contains(j.Point));
+        var drawing = truth.Copy();
+        int gone = junction.Roads[0];
+        drawing.Roads[gone] = drawing.Roads[gone] with { Line = [new P2(330, 330), new P2(340, 330)] };
+        drawing.Trees.Clear();
+        var renderer = new ModelRenderer(drawing.Package());
+        var (bare, full) = (renderer.Top("b", junction.Point, 128, 640, trees: false), renderer.Top("f", junction.Point, 128, 640));
+        // A line painted along the edge of one road, straight over the mouth of the road beside it.
+        var (arm, line) = net.ArmsOf(junction)[1];
+        var into = (line[1] - line[0]).Unit;
+        for (int i = 0; i < bare.Class.Length; i++)
+            if (bare.Class[i] == Classes.Road && Math.Abs((bare.At(i) - junction.Point).Dot(into) - 4.4) < 0.25 && Math.Abs((bare.At(i) - junction.Point).Cross(into)) < 6) bare.Class[i] = Classes.Paint;
+        var wood = renderer.Top("w", wooded, 128, 640);
+        var (_, _, f) = Check(package, [], [], [new JunctionCheck(), new TreeCheck(), new SurfaceCheck()], [bare, full, wood]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(f.Any(x => x is { Theme: "junctions", Quantity: "arms", Cause: Cause.Drawing, Error: -1 }), "arm");
+            Assert.That(f.Any(x => x is { Theme: "trees", Quantity: "cover", Problem: "too little", Cause: Cause.Drawing }), "trees");
+            Assert.That(f.Any(x => x.Quantity == "mouth" && x.Subject.StartsWith($"mouth:{arm.Index}@", StringComparison.Ordinal)), "mouth");
+        });
     }
 
     [Test]

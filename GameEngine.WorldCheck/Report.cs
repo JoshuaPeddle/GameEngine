@@ -38,7 +38,7 @@ public sealed class Report
     public int Measurements { get; init; }
     public string[] Checked { get; init; } = [];
     public string[] NotChecked { get; init; } = [];
-    public string[] Notes { get; init; } = [];
+    public string[] Notes { get; set; } = [];
     public string[] Facts { get; init; } = [];
     public LayerUse[] Layers { get; init; } = [];
     public Score[] Scores { get; init; } = [];

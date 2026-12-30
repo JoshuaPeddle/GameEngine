@@ -141,22 +141,29 @@ public sealed class RoadCheck : IWorldCheck
         return results;
     }
 
-    // Looks on the stored line first and then to both sides, because a street can be mapped a whole house front away from the real one.
-    // Further out only a bed about as wide as the road counts, and not one that belongs to another road.
+    // Looks on the stored line and to both sides, because a street can be mapped a whole house front away from the real one. The steps
+    // near the line are small: a street with six metres between its kerbs no longer contains a line that is three metres off.
+    // Beside the line only a kerbed bed about as wide as the road counts, and not one that belongs to another road.
     private static RoadBed? Bed(CheckContext c, Road road, List<Station> at, Raster ground)
     {
-        if (Profiles.Bed(at, ground) is { } here) return here;
-        foreach (double aside in new[] { 6.0, -6, 11, -11, 16, -16 })
+        var here = Profiles.Bed(at, ground);
+        if (here is { Kerbed: true }) return here;
+        foreach (var steps in new double[][] { [2.5, -2.5, 5, -5], [7.5, -7.5], [11, -11], [16, -16] })
         {
-            var moved = at.Select(s => s with { Point = s.Point + s.Direction.Right * aside }).ToList();
-            if (Profiles.Bed(moved, ground) is not { Kerbed: true } bed || bed.Edges.Width < 0.65 * road.Width || bed.Edges.Width > 1.5 * road.Width) continue;
-            double centre = aside + bed.Edges.Offset;
-            var middle = at[at.Count / 2];
-            if (Math.Abs(centre) > 20 || c.Net.Nearest(middle.Point + middle.Direction.Right * centre, 8, r => r.Index != road.Index, middle.Direction) is not null) continue;
-            double half = bed.Edges.Width / 2;
-            return bed with { Edges = new Edges(half - centre, half + centre, bed.Edges.Sigma, bed.Edges.Stations), CentreSigma = Math.Max(bed.CentreSigma, 1) };
+            if (steps.Select(Beside).Where(b => b is not null).OrderBy(b => Math.Abs(b!.Value.Edges.Offset)).FirstOrDefault() is { } found) return found;
+            if (here is not null) return here;
         }
         return null;
+
+        RoadBed? Beside(double aside)
+        {
+            var moved = at.Select(s => s with { Point = s.Point + s.Direction.Right * aside }).ToList();
+            if (Profiles.Bed(moved, ground) is not { Kerbed: true } bed || bed.Edges.Width < 0.65 * road.Width || bed.Edges.Width > 1.5 * road.Width) return null;
+            double centre = aside + bed.Edges.Offset, half = bed.Edges.Width / 2;
+            var middle = at[at.Count / 2];
+            if (Math.Abs(centre) > 20 || Math.Abs(centre) > 3 && c.Net.Nearest(middle.Point + middle.Direction.Right * centre, Math.Min(8, Math.Abs(centre)), r => r.Index != road.Index, middle.Direction) is not null) return null;
+            return bed with { Edges = new Edges(half - centre, half + centre, bed.Edges.Sigma, bed.Edges.Stations), CentreSigma = Math.Abs(centre) > 7 ? Math.Max(bed.CentreSigma, 1) : bed.CentreSigma };
+        }
     }
 
     private static List<(Station At, CaptureFrame Frame)> Frames(CheckContext c, List<Station> stations)

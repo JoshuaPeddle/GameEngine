@@ -60,7 +60,7 @@ public sealed class SyntheticWorld
         for (int i = 0; i < along.Length; i++)
         {
             double a = along[i];
-            Street(b => At(a, b), across, "residential", $"Cross Street {i + 1}", 8.4);
+            Street(b => At(a, b), across, "residential", $"Cross Street {i + 1}", i == 1 ? 6.4 : 8.4);
         }
 
         foreach (var road in world.Roads)
