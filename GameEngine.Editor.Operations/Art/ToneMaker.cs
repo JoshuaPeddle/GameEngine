@@ -42,9 +42,11 @@ public sealed record Tone : ITidied
     {
         foreach (var name in new[] { "ms", "durationMs", "milliseconds" })
         {
-            // With 'seconds' beside it there are two lengths, and the strict check names both.
-            if (given.Number(name) is not { } milliseconds || given["seconds"] != null)
+            if (given.Number(name) is not { } milliseconds)
                 continue;
+            if (given.Number("seconds") is { } seconds && Math.Abs(seconds - milliseconds / 1000) > 0.0005)
+                throw new OperationException(string.Create(CultureInfo.InvariantCulture,
+                    $"A tone has {name} {milliseconds} and seconds {seconds}, which contradict each other. Give one of them."));
             given["seconds"] = milliseconds / 1000;
             given.Remove(name);
         }

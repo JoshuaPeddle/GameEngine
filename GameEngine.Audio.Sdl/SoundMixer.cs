@@ -14,7 +14,8 @@ namespace GameEngine.Audio.Sdl
         private const int FadeFrames = SoundClip.Rate / 200;
         private const float FadeStep = 1f / FadeFrames;
 
-        // Below this the sum is passed on as it is. Above, it bends towards the most there is.
+        // Where voices add up to more than fits, what is above this bends towards the most there is.
+        // A sound that fits is never touched.
         private const float Knee = 0.8f;
         private const double ReleaseSeconds = 0.3;
 
@@ -36,6 +37,7 @@ namespace GameEngine.Audio.Sdl
         private readonly Lock _gate = new();
         private float[] _sum = [];
         private float _gain = 1;
+        private float _bend;
 
         public bool Play(int voice, Task<SoundClip?> clip, float volume, bool loops)
         {
@@ -124,6 +126,8 @@ namespace GameEngine.Audio.Sdl
             float recovered = Math.Min(1, _gain + (float)(output.Length / (double)SoundClip.Channels / SoundClip.Rate / ReleaseSeconds));
             float end = Math.Min(wanted, recovered);
             float start = Math.Min(_gain, 1);
+            float bendFrom = _bend;
+            float bendTo = peak > short.MaxValue || end < 1 ? 1 : 0;
             int ramp = Math.Min(output.Length, FadeFrames / 2 * SoundClip.Channels);
 
             for (int index = 0; index < output.Length; index++)
@@ -131,12 +135,14 @@ namespace GameEngine.Audio.Sdl
                 float gain = index < ramp ? start + (end - start) * index / ramp : end;
                 float level = sum[index] * gain / short.MaxValue;
                 float size = Math.Abs(level);
-                if (size > Knee)
-                    level = MathF.CopySign(Knee + (1 - Knee) * MathF.Tanh((size - Knee) / (1 - Knee)), level);
-                output[index] = (short)(level * short.MaxValue);
+                float bend = index < ramp ? bendFrom + (bendTo - bendFrom) * index / ramp : bendTo;
+                if (size > Knee && bend > 0)
+                    level = MathF.CopySign(size + (Knee + (1 - Knee) * MathF.Tanh((size - Knee) / (1 - Knee)) - size) * bend, level);
+                output[index] = (short)Math.Clamp(MathF.Round(level * short.MaxValue), short.MinValue, short.MaxValue);
             }
 
             _gain = end;
+            _bend = bendTo;
         }
 
         private static void Add(ref Voice voice, Span<float> sum)

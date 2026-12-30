@@ -210,12 +210,22 @@ public class NeutralClientTests
     }
 
     // Two answers to one question. Picking one of them would draw something nobody asked for.
-    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "width": 10, "fill": "#ffffff" }] }""", "one size")]
-    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "x": 10, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "one middle")]
-    [TestCase("""{ "size": 64, "width": 32, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "has no 'size'")]
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "width": 10, "fill": "#ffffff" }] }""", "shapes.frames[0][0] has r 16 and width / 2 5, which contradict")]
+    [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "x": 10, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "shapes.frames[0][0] has cx 32 and x 10, which contradict")]
+    [TestCase("""{ "size": 64, "width": 32, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "#ffffff" }] }""", "size is 64 and its width is 32, which contradict")]
     [TestCase("""{ "size": 64, "shapes": [{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "fill": "none" }] }""", "needs a fill or a stroke")]
     public async Task AContradictionIsRefusedAndNotSettled(string shapes, string expected) =>
         Assert.That(await Refused("asset_add", $$"""{ "name": "Odd", "shapes": {{shapes}} }"""), Does.Contain(expected));
+
+    [Test]
+    public async Task ACircleWithoutAPlaceIsInTheMiddleAndThatIsSaid()
+    {
+        var answer = await Call("asset_add", """{ "name": "Dot", "shapes": { "size": 28, "shapes": [{ "kind": "circle", "r": 14, "fill": "#ffcc00" }] } }""");
+        using var image = SKBitmap.Decode(answer.Images[0].Bytes);
+
+        Assert.That((image.GetPixel(14, 14).Alpha, image.GetPixel(14, 1).Alpha, image.GetPixel(0, 0).Alpha), Is.EqualTo(((byte)255, (byte)255, (byte)0)));
+        Assert.That(answer.Summary, Does.Contain("without cx and cy, so it was put in the middle"));
+    }
 
     [TestCase("""{ "kind": "circle", "x": 32, "y": 32, "width": 32, "fill": "#ffcc00", "stroke": "none" }""")]
     [TestCase("""{ "kind": "circle", "cx": 32, "cy": 32, "r": 16, "x": 32, "width": 32, "fill": "#ffcc00" }""")]
@@ -227,7 +237,7 @@ public class NeutralClientTests
     }
 
     [TestCase("""[{ "frequency": 440, "duration": 250 }]""", "tones[0].seconds is 250, and has to be from 0.01 to 5. For 250 milliseconds, write 0.25.")]
-    [TestCase("""[{ "frequency": 440, "ms": 100, "seconds": 0.2 }]""", "tones[0] has no 'ms'")]
+    [TestCase("""[{ "frequency": 440, "ms": 100, "seconds": 0.2 }]""", "A tone has ms 100 and seconds 0.2, which contradict")]
     [TestCase("""[{ "frequency": 440, "seconds": 0.2, "volume": 80 }]""", "tones[0].volume is 80, and has to be from 0 to 1")]
     public async Task AToneSaysWhichNumberIsWrong(string tones, string expected) =>
         Assert.That(await Refused("asset_add", $$"""{ "name": "Odd", "tones": {{tones}} }"""), Does.Contain(expected));

@@ -89,17 +89,8 @@ public sealed record Shape : ITidied
                 given.Remove(colour);
         }
 
-        // A circle has one middle and one size, however they are written. Two that disagree are
-        // left as they are, to be refused.
         var kind = given.Word("kind");
-        if (kind == "circle"
-            && Agreed(given.Number("cx"), given.Number("x")) is { } across && Agreed(given.Number("cy"), given.Number("y")) is { } down
-            && Agreed(Agreed(given.Number("r"), given.Number("radius")), Agreed(given.Number("width"), given.Number("height")) / 2) is { } radius
-            && !Disagree(given.Number("cx"), given.Number("x")) && !Disagree(given.Number("cy"), given.Number("y"))
-            && !Disagree(given.Number("r"), given.Number("radius")) && !Disagree(given.Number("width"), given.Number("height"))
-            && !Disagree(given.Number("r") ?? given.Number("radius"), (given.Number("width") ?? given.Number("height")) / 2))
-            Oval(given, across, down, radius, radius);
-        else if (kind is "ellipse" or "oval" && given.Number("rx") is { } rx)
+        if (kind is "ellipse" or "oval" && given.Number("rx") is { } rx)
             Oval(given, given.Number("cx") ?? rx, given.Number("cy") ?? rx, rx, given.Number("ry") ?? rx);
         else if (kind is not ("polygon" or "path" or "text") && given.Number("rx") is { } corner)
         {
@@ -130,10 +121,6 @@ public sealed record Shape : ITidied
                 point is JsonArray pair ? pair.Select(number => number?.DeepClone()) : [point?["x"]?.DeepClone(), point?["y"]?.DeepClone()])]);
     }
 
-    private static double? Agreed(double? one, double? other) => one ?? other;
-
-    private static bool Disagree(double? one, double? other) => one != null && other != null && Math.Abs(one.Value - other.Value) > 0.001;
-
     private static void Oval(JsonObject given, double x, double y, double across, double down)
     {
         given.Drop("cx", "cy", "r", "radius", "rx", "ry");
@@ -161,12 +148,16 @@ public sealed record ShapeArt : ITidied
 
     public static void Tidy(JsonObject given)
     {
-        // Beside a width and height that say something else, 'size' stays and is refused.
         var (wide, high) = given["size"] is JsonArray { Count: 2 } sides ? (sides[0], sides[1]) : (given["size"], given["size"]);
-        if (given["size"] != null && (given["width"] ?? wide)?.ToJsonString() == wide?.ToJsonString() && (given["height"] ?? high)?.ToJsonString() == high?.ToJsonString())
+        if (given["size"] is { } size)
         {
-            given.Default("width", wide?.DeepClone());
-            given.Default("height", high?.DeepClone());
+            foreach (var (name, side) in new[] { ("width", wide), ("height", high) })
+            {
+                if (given[name] is { } other && other.ToJsonString() != side?.ToJsonString())
+                    throw new OperationException($"The drawing's size is {size.ToJsonString()} and its {name} is {other.ToJsonString()}, which contradict each other. Give one of them.");
+                given.Default(name, side?.DeepClone());
+            }
+
             given.Drop("size");
         }
 
@@ -181,7 +172,8 @@ public sealed record ShapeArt : ITidied
         }
     }
 
-    public (SKBitmap Image, int Frames) Draw()
+    /// <param name="notes">What was not said and had to be decided.</param>
+    public (SKBitmap Image, int Frames) Draw(List<string> notes)
     {
         if (Width is < 1 or > MaxSide || Height is < 1 or > MaxSide || Frames.Length is < 1 or > 64 || (long)Width * Frames.Length > 8192)
             throw new OperationException($"shapes needs 1 to 64 frames of at most {MaxSide} by {MaxSide} pixels, and at most 8192 pixels across all frames.");
@@ -197,7 +189,7 @@ public sealed record ShapeArt : ITidied
                 canvas.Save();
                 canvas.Translate(frame * Width, 0);
                 canvas.ClipRect(new SKRect(0, 0, Width, Height));
-                Draw(canvas, Frames[frame][index], $"shapes.frames[{frame}][{index}]");
+                Draw(canvas, Frames[frame][index], $"shapes.frames[{frame}][{index}]", notes);
                 canvas.Restore();
             }
         }
@@ -205,12 +197,12 @@ public sealed record ShapeArt : ITidied
         return (image, Frames.Length);
     }
 
-    private void Draw(SKCanvas canvas, Shape shape, string where)
+    private void Draw(SKCanvas canvas, Shape shape, string where, List<string> notes)
     {
         if (shape.Fill == null && shape.Stroke == null)
             throw new OperationException($"{where} needs a fill or a stroke, or it would be invisible.");
 
-        using var outline = Outline(shape, where);
+        using var outline = Outline(shape, where, notes);
         canvas.RotateDegrees(shape.Rotate ?? 0, Width / 2f, Height / 2f);
 
         if (shape.Fill is { } fill)
@@ -237,7 +229,21 @@ public sealed record ShapeArt : ITidied
         }
     }
 
-    private static SKPath Outline(Shape shape, string where)
+    // The same thing may be said twice, but not in two ways.
+    private static float? One(string where, params (string Name, float? Value)[] ways)
+    {
+        var said = ways.Where(way => way.Value != null).ToArray();
+        foreach (var other in said.Skip(1))
+        {
+            if (Math.Abs(other.Value!.Value - said[0].Value!.Value) > 0.001f)
+                throw new OperationException(string.Create(CultureInfo.InvariantCulture,
+                    $"{where} has {said[0].Name} {said[0].Value} and {other.Name} {other.Value}, which contradict each other. Give one of them."));
+        }
+
+        return said.Length > 0 ? said[0].Value : null;
+    }
+
+    private SKPath Outline(Shape shape, string where, List<string> notes)
     {
         float Need(float? value, string name) =>
             value ?? throw new OperationException($"{where} is a {shape.Kind.ToString().ToLowerInvariant()} and needs '{name}'.");
@@ -256,7 +262,13 @@ public sealed record ShapeArt : ITidied
                 return builder.Detach();
 
             case ShapeKind.Circle:
-                throw new OperationException($"{where} is a circle and needs one middle, 'cx' and 'cy', and one size, 'r'. What it was given is missing one of them or says two different things.");
+                var radius = One(where, ("r", shape.R), ("radius", shape.Radius), ("width / 2", shape.Width / 2), ("height / 2", shape.Height / 2))
+                    ?? throw new OperationException($"{where} is a circle and needs 'r'.");
+                var (across, down) = (One(where, ("cx", shape.Cx), ("x", shape.X)), One(where, ("cy", shape.Cy), ("y", shape.Y)));
+                if (across == null || down == null)
+                    notes.Add($"{where} is a circle without {(across != null ? "cy" : down != null ? "cx" : "cx and cy")}, so it was put in the middle of the picture.");
+                builder.AddCircle(across ?? Width / 2f, down ?? Height / 2f, radius);
+                return builder.Detach();
 
             case ShapeKind.Line:
                 throw new OperationException($"{where} is a line and needs 'points': x and y of both ends.");

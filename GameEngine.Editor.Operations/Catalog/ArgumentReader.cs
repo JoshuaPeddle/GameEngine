@@ -36,7 +36,7 @@ internal static class ArgumentReader
         foreach (var (name, value) in given)
             arguments[name] = JsonSerializer.SerializeToNode(value);
 
-        tidy?.Invoke(null, [arguments]);
+        tidy?.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [arguments], null);
         Rename(arguments, [.. parameters.Select(parameter => (parameter.Name!, Words(parameter)))]);
         foreach (var parameter in parameters)
             Replace(arguments, parameter.Name!, parameter.ParameterType);
@@ -88,7 +88,7 @@ internal static class ArgumentReader
         var known = Properties.GetOrAdd(type, one => one.GetProperties(BindingFlags.Public | BindingFlags.Instance));
         Rename(properties, [.. known.Select(property => (Name(property), Words(property)))]);
         if (type.IsAssignableTo(typeof(ITidied)))
-            type.GetMethod(nameof(ITidied.Tidy), [typeof(JsonObject)])!.Invoke(null, [properties]);
+            type.GetMethod(nameof(ITidied.Tidy), [typeof(JsonObject)])!.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [properties], null);
         foreach (var property in known)
             Replace(properties, Name(property), property.PropertyType);
         return properties;

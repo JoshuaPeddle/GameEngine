@@ -94,6 +94,20 @@ public class SoundMixerTests
     }
 
     [Test]
+    public void ASoundThatFitsIsNotTouched()
+    {
+        short[] loud = [.. Enumerable.Range(0, 2000).Select(index => (short)(index % 2 == 0 ? short.MaxValue : -short.MaxValue))];
+        var alone = new SoundMixer(2);
+        alone.Play(0, Clip(loud), 1, loops: false);
+        var two = new SoundMixer(2);
+        two.Play(0, Clip([.. Enumerable.Repeat((short)16_000, 2000)]), 1, loops: false);
+        two.Play(1, Clip([.. Enumerable.Repeat((short)16_000, 2000)]), 1, loops: false);
+
+        Assert.That(Render(alone, 500), Is.EqualTo(loud.Take(1000)).Within(1));
+        Assert.That(Render(two, 500), Is.All.EqualTo(32_000).Within(1));
+    }
+
+    [Test]
     public void ThirtyTwoLoudVoicesKeepTheirShape()
     {
         var mixer = new SoundMixer(32);

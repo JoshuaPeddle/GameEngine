@@ -126,12 +126,13 @@ internal sealed partial class AssetOperations(EditorSession session)
         if (tones != null)
             return AddSoundAsync(project, name, ToneMaker.ToWav(tones), replace == true, new AssetSource("made from tones", Credit: credit), cancellation);
 
-        if ((pixels?.Draw() ?? shapes?.Draw()) is { } drawn)
+        var notes = new List<string>();
+        if ((pixels?.Draw() ?? shapes?.Draw(notes)) is { } drawn)
         {
             using var image = drawn.Image;
             using var data = image.Encode(SKEncodedImageFormat.Png, 100);
             return AddImageAsync(project, name, data.ToArray(), drawn.Frames, frameDelayMs, replace == true,
-                new AssetSource(pixels != null ? "drawn from pixels" : "drawn from shapes", Credit: credit), cancellation);
+                new AssetSource(pixels != null ? "drawn from pixels" : "drawn from shapes", Credit: credit), cancellation, notes);
         }
 
         var content = file != null ? ReadImport(project, file) : Decode(base64!);
@@ -142,7 +143,8 @@ internal sealed partial class AssetOperations(EditorSession session)
     }
 
     private static async Task<OperationResult> AddImageAsync(
-        OpenProject project, string name, byte[] content, int frames, int? frameDelayMs, bool replace, AssetSource source, CancellationToken cancellation)
+        OpenProject project, string name, byte[] content, int frames, int? frameDelayMs, bool replace, AssetSource source, CancellationToken cancellation,
+        IReadOnlyList<string>? notes = null)
     {
         var (type, size) = CheckImage(content);
         if (frames < 1 || size.Width % frames != 0)
@@ -170,7 +172,7 @@ internal sealed partial class AssetOperations(EditorSession session)
             return Changes(project, manifest, path, content, picture?.Path, animation, source);
         }, cancellation);
 
-        return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}", new
+        return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}{string.Concat((notes ?? []).Take(5).Select(note => " " + note))}", new
         {
             animation, file = InProject(project, path), frameWidth = size.Width / frames, frameHeight = size.Height, frames, looks = PictureInWords.Of(content), changed
         }, content.Length <= 1024 * 1024 ? [new OperationImage(animation, content, type == ".png" ? "image/png" : "image/jpeg")] : []);
