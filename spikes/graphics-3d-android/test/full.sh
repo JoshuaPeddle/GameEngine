@@ -1,6 +1,7 @@
 #!/bin/bash
-# full.sh NAME THINGS: the half hour without a charger. THINGS comes from fill.sh, about four fifths of what fills a frame.
-# 1. the ordinary scene for 8 minutes, 2. a full frame under a heavy 2D layer for 10 minutes, 3. late pictures by 2D size while warm
+# full.sh NAME THINGS: 17 minutes without a charger. THINGS comes from fill.sh, about four fifths of what fills a frame.
+# 1. a full frame under a heavy 2D layer for 7 minutes, 2. late pictures by 2D size while warm, 3. the ordinary scene for 5 minutes
+# TRIAL=1 runs everything in short form, with a charger allowed.
 . "$(dirname "$0")/phone.sh"; begin; L=$OUT/full-$1.txt; : > "$L"
 [ "$(charger)" = 0 ] || [ -n "$TRIAL" ] || { echo "the charger is connected"; exit 6; }
 minutes=${TRIAL:+1}
@@ -15,13 +16,14 @@ drain() { # LABEL MINUTES
   c1=$(charge); t1=$(date +%s); full=$(phone shell dumpsys battery | tr -d '\r' | awk '/^  level/{print $2}')
   awk -v a="$c0" -v b="$c1" -v s=$((t1 - t0)) -v l="$full" -v n="$1" 'BEGIN{h=(a-b)/1000*3600/s; whole=b/1000/(l/100); printf "== %s: %.0f mA, %.1f %% of a full battery an hour, over %d s\n", n, h, 100*h/whole, s}' | tee -a "$L"
 }
-drain "ordinary scene" "${minutes:-8}"
 order more="$2"; sleep 1; order heavy=1; sleep 2; echo "== memory $(memory) MB" | tee -a "$L"
-drain "full frame, heavy 2D" "${minutes:-10}"
-S=${TRIAL:+15}; S=${S:-45}
+drain "full frame, heavy 2D" "${minutes:-7}"
+S=${TRIAL:+15}; S=${S:-40}
 late "warm, 2D at full size" "$S"
 order layer=0.75; late "warm, 2D at three quarters" "$S"
 order layer=0.5; late "warm, 2D at half size" "$S"
 order skip=1; order layer=1; order calm=1; late "warm, full size, 2D changing once a second" "$S"
 order 2d=0; late "warm, without 2D" "$S"
+order 2d=1; order skip=0; order calm=0; order heavy=0; sleep 1; order less; sleep 2
+drain "ordinary scene" "${minutes:-5}"
 log | grep -E "DO |FRAMES|STEPS|FAULT" >> "$L"

@@ -370,6 +370,7 @@ public sealed class Loop
             case "loss": Expect(); if (words.Length > 1) _loseAt = (int)Value(); else wgpuDeviceForceLoss((nuint)WebGPUMarshal.GetHandle(_gpu!.Device), 1, default); break;
             case "fail": Expect(); _failAt = (int)Value(); break;
             case "more": _scene.Add((int)Value()); break;
+            case "less": _scene.World.Things.RemoveAll(t => t.Name == "more"); break;
             case "heavy": _scene.Heavy = Value() > 0; break;
             case "zero": _counted.Clear(); _skipped = 0; break;
             case "count":

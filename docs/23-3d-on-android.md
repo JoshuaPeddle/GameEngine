@@ -44,7 +44,26 @@ Three more limits of these results:
 | a | Recording, touch, rotation, leaving, locking the screen and device loss on the final build | 20 of 20 each. A loss in the middle of a frame, and any other fault, must recover too |
 | b | A second, weaker phone. Whether Dawn starts there comes first | The layers agree, nothing crashes, and at the low level at least 30 pictures a second |
 | c | A scene that needs most of each frame under a heavy full-screen 2D layer, on a warm phone without its charger | It is known at which load and at which 2D size pictures begin to come late, and what an hour costs in battery |
-| d | The binding and Dawn's Android library from the same version | Built from the same commit, and the tests of a pass with it |
+| d | The binding and Dawn's Android library from the same version | Built from the same commit, and a passes with it |
+
+### Proof c: what counts, written before the run
+
+The run takes 17 minutes without the charger, on a phone that another game has just warmed. 3D is increased until it alone fills about
+four fifths of what makes pictures late, which is found beforehand on the charger. The 2D layer over it blends every pixel of
+the screen and has 140 sprites and 25 lines of text.
+
+| | Pass | Fail |
+|---|---|---|
+| 2D over a full frame | At full size, at most 1 % of pictures late on the screen, on a phone of at least 34 C | More |
+| Heat | Under 42 C, and no thermal status above 1 | Worse |
+| Battery, ordinary scene | At most 25 % of a full battery an hour, the limit set at first | More |
+| Battery, full frame | Reported. No limit was set at first, so none is added now | |
+
+**Pass with a change** if full size fails and three quarters or half size stays within 1 %. That size, and the load it was measured at,
+then become the package's rule. **If half size fails too**, painting 2D on the processor is not good enough for a full game, and the next
+thing to try is painting it on the GPU.
+
+If the phone does not reach 34 C, heat stays untested and the document says so.
 
 ## How it works
 
@@ -130,6 +149,17 @@ Eleven minutes at full resolution, with all of the 2D layer changing in every fr
 The phone did not get warm, so this says nothing about a warm one. It was connected to a charger that was not
 charging. Drawing 3D at 0.75 or 0.6 of the resolution changed no frame time, because the screen's 60 Hz is the limit.
 What it saves in power is part of the battery test.
+
+## One version of Dawn
+
+The binding, WebGPUSharp 0.6.0, was made from Dawn commit `42d0e90` (Chrome 155). Its Linux library is the same file, byte for
+byte, as the [published build](https://github.com/EmilSV/webgpu-dawn-build/releases/tag/dawn-m155-42d0e90) of that commit. The
+first phone tests used Google's Android build of a commit a few weeks newer, because Google publishes none of this one.
+
+Of 350 definitions 8 differ between the two. **Ten feature numbers mean something else**, so asking for one feature would have
+turned on another without an error. This app uses none of them, and the six numbers it writes by hand are the same in both.
+[`build-dawn.sh`](../spikes/graphics-3d-android/build-dawn.sh) now builds the library from the binding's own commit, in half an
+hour on two old cores. The package needs that build in its own CI, and a check that both sides name the same commit.
 
 ## Faults found by trying
 
