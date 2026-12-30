@@ -536,11 +536,12 @@ public sealed class LogicPanel : UserControl
             if (cancel.IsCancellationRequested) return;
             if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
             previewFrame.IsVisible = true;
-            // The line at the bottom says it while the game runs.
             playNote.IsVisible = false;
+            about.IsVisible = !compact;
             await Preview.PlayAsync(traced, cancel.Token, AllowRealSaves);
-            status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + PlayNote;
-            legend.Text = GraphPainter.CountsLegend + "\n" + GraphPainter.RowsLegend;
+            // Beside the code the graph needs the room, and the note was there before the press.
+            status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + (compact ? "Its saves go to a temporary folder." : PlayNote);
+            legend.Text = GraphPainter.CountsLegend + (compact ? "" : "\n" + GraphPainter.RowsLegend);
             play.Content = "Stop";
             RevealSide();
             Preview.Focus();
@@ -568,6 +569,7 @@ public sealed class LogicPanel : UserControl
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
         playNote.IsVisible = ShowsPlay;
+        about.IsVisible = true;
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
         if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
     }
