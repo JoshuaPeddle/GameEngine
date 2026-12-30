@@ -1,6 +1,9 @@
-﻿using GameEngine.Editor.Services;
+﻿using GameEngine.Editor.Operations;
+using GameEngine.Editor.Operations.Projects;
+using GameEngine.Editor.Services;
 using ReactiveUI;
 using System.Collections.ObjectModel;
+using System;
 using System.IO;
 using Unit = ReactiveUI.Primitives.RxVoid;
 using System.Threading.Tasks;
@@ -36,7 +39,7 @@ namespace GameEngine.Editor.ViewModels
             OpenSelectedRecentProjectCommand = ReactiveCommand.CreateFromTask(OpenSelectedRecentProject, canOpenRecent);
 
             var canCreate = this.WhenAnyValue(vm => vm.NewProjectName,
-                                              name => GameProjectCreator.Validate(name) == null);
+                                              name => ProjectCreator.Validate(name) == null);
             NewProjectCommand = ReactiveCommand.CreateFromTask(NewProject, canCreate);
 
             LoadRecentProjects();
@@ -105,7 +108,7 @@ namespace GameEngine.Editor.ViewModels
             if (folder == null) return;
 
             NewProjectStatus = $"Creating {NewProjectName}...";
-            var result = await GameProjectCreator.CreateAsync(folder, NewProjectName);
+            var result = await ProjectCreator.CreateAsync(folder, NewProjectName, EnginePackages.Find(null));
             NewProjectStatus = result.Message;
 
             if (!result.Success || result.ProjectPath == null) return;
@@ -146,19 +149,43 @@ namespace GameEngine.Editor.ViewModels
             ProjectFolderPath = filePath;
             var projectFolder = Path.GetDirectoryName(ProjectFolderPath);
             if (projectFolder == null) return;
-            var assetCollection = await AssetFileLoader.LoadAssetCollectionAsync(projectFolder);
-            _parentViewModel.LoadAssetCollection(assetCollection);
+            await _parentViewModel.ReloadAssetsAsync(projectFolder);
+            _parentViewModel.Live.Open(filePath);
         }
 
         public async Task SaveProject()
         {
-            var assetCollection = new AssetCollection([.. _parentViewModel.SharedTextures], [.. _parentViewModel.SharedAnimations], [.. _parentViewModel.SharedSounds]);
-            var projectFolder = Path.GetDirectoryName(ProjectFolderPath);
-            if (projectFolder != null)
-                await AssetFileWriter.WriteAssetFilesAsync(projectFolder, assetCollection);
+            if (Path.GetDirectoryName(ProjectFolderPath) is not { Length: > 0 } projectFolder)
+                return;
 
-            ProjectFolderPath = "";
-            _parentViewModel.SharedTextures.Clear();
+            // Checked here as well as while watching, because the file may have changed since.
+            await _parentViewModel.CheckAssetsAsync();
+            if (_parentViewModel.AssetsChangedOutside || _parentViewModel.AssetsChangedOnDisk())
+            {
+                NewProjectStatus = _parentViewModel.AssetsProblem
+                    ?? "Not saved: the assets were changed outside the editor. Take that version, or keep yours and save again.";
+                return;
+            }
+
+            try
+            {
+                using (_parentViewModel.Live.LockFiles())
+                {
+                    if (_parentViewModel.AssetsChangedOnDisk())
+                        throw new OperationException("the assets were changed outside the editor just now.");
+
+                    await AssetFileWriter.WriteAssetFilesAsync(projectFolder, new AssetCollection(
+                        [.. _parentViewModel.SharedTextures], [.. _parentViewModel.SharedAnimations], [.. _parentViewModel.SharedSounds]));
+                }
+
+                // Writing releases the pictures that were on show, so they are read again.
+                await _parentViewModel.ReloadAssetsAsync(projectFolder);
+                NewProjectStatus = "Project saved.";
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationException)
+            {
+                NewProjectStatus = $"Not saved: {problem.Message}";
+            }
         }
     }
 }

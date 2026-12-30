@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Build.Locator;
@@ -27,16 +28,25 @@ namespace GameEngine.Editor.Magic
         SceneInfo? UpdatedSceneInfo = null
     );
 
+    // The assembly of a project the game references: its build output, or a fresh compilation
+    // when that is missing or older than its source.
+    internal sealed record ReferencedAssembly(string? Path, byte[]? Image);
+
     // Updated: allow specifying shared assemblies that must bind to Default ALC
     internal sealed class UnloadableSceneLoadContext : AssemblyLoadContext
     {
         private readonly Dictionary<string, Assembly> _resolved = new(StringComparer.OrdinalIgnoreCase);
         private readonly string[] _probingPaths;
         private readonly HashSet<string> _shared;
+        private readonly IReadOnlyDictionary<string, ReferencedAssembly> _projects;
 
-        public UnloadableSceneLoadContext(string[] probingPaths, IEnumerable<string> sharedAssemblyNames)
+        public UnloadableSceneLoadContext(
+            string[] probingPaths,
+            IEnumerable<string> sharedAssemblyNames,
+            IReadOnlyDictionary<string, ReferencedAssembly> projects)
             : base(isCollectible: true)
         {
+            _projects = projects;
             _probingPaths = probingPaths;
             _shared = new HashSet<string>(sharedAssemblyNames, StringComparer.OrdinalIgnoreCase);
         }
@@ -49,6 +59,13 @@ namespace GameEngine.Editor.Magic
 
             if (_resolved.TryGetValue(assemblyName.Name!, out var asm))
                 return asm;
+
+            if (_projects.TryGetValue(assemblyName.Name!, out var project))
+            {
+                return _resolved[assemblyName.Name!] = project.Image == null
+                    ? LoadFromAssemblyPath(project.Path!)
+                    : LoadFromStream(new MemoryStream(project.Image));
+            }
 
             foreach (var dir in _probingPaths)
             {
@@ -194,7 +211,7 @@ namespace GameEngine.Editor.Magic
             var doc = _project!.GetDocument(scene.DocumentId)
                       ?? throw new InvalidOperationException("Document not found.");
 
-            _project = doc.WithText(SourceText.From(newSource)).Project;
+            _project = doc.WithText(SourceText.From(newSource, Encoding.UTF8)).Project;
             _lastCompilation = await _project.GetCompilationAsync(ct)
                                ?? throw new InvalidOperationException("Recompilation failed.");
 
@@ -236,7 +253,9 @@ namespace GameEngine.Editor.Magic
                     .Cast<string>()
                     .ToArray();
 
-                _alc = new UnloadableSceneLoadContext(probing, SharedAssemblies);
+                // A referenced project is a compilation here, not a file, so its folder is not
+                // among the ones above.
+                _alc = new UnloadableSceneLoadContext(probing, SharedAssemblies, await ReferencedProjectsAsync(ct));
                 var asm = _alc.LoadFromStream(pe, pdb);
 
                 var sceneTypes = asm.GetTypes()
@@ -260,6 +279,48 @@ namespace GameEngine.Editor.Magic
             {
                 _lock.Release();
             }
+        }
+
+        private async Task<IReadOnlyDictionary<string, ReferencedAssembly>> ReferencedProjectsAsync(CancellationToken ct)
+        {
+            var found = new Dictionary<string, ReferencedAssembly>(StringComparer.OrdinalIgnoreCase);
+            var solution = _project!.Solution;
+
+            foreach (var id in solution.GetProjectDependencyGraph().GetProjectsThatThisProjectTransitivelyDependsOn(_project.Id))
+            {
+                var project = solution.GetProject(id)!;
+                if (SharedAssemblies.Contains(project.AssemblyName))
+                    continue;
+
+                // The build output is preferred because it also has what the compiler alone does
+                // not produce, such as compiled XAML and embedded assets.
+                if (IsUpToDate(project))
+                {
+                    found[project.AssemblyName] = new ReferencedAssembly(project.OutputFilePath, null);
+                    continue;
+                }
+
+                using var image = new MemoryStream();
+                var emitted = (await project.GetCompilationAsync(ct))!.Emit(image, cancellationToken: ct);
+                if (!emitted.Success)
+                    throw new SceneCompilationException([.. emitted.Diagnostics
+                        .Where(d => d.Severity == DiagnosticSeverity.Error).Select(CompileDiagnostic.From)]);
+
+                found[project.AssemblyName] = new ReferencedAssembly(null, image.ToArray());
+            }
+
+            return found;
+        }
+
+        private static bool IsUpToDate(Project project)
+        {
+            if (project.OutputFilePath is not { } output || !File.Exists(output))
+                return false;
+
+            var built = File.GetLastWriteTimeUtc(output);
+            return project.Documents
+                .Where(document => document.FilePath != null && !document.FilePath.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+                .All(document => File.GetLastWriteTimeUtc(document.FilePath!) <= built);
         }
 
         private async Task EnsureInitialized(CancellationToken ct)

@@ -2,41 +2,80 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-		mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="600"
-        Title="Window1"
+        mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="600"
+        Title="GameEngine Editor"
+        Width="1400" Height="860"
         x:Class="GameEngine.Editor.AssetEditorWindow"
-		xmlns:uc="clr-namespace:GameEngine.Editor.Controls"
-		xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
-		xmlns:views="using:GameEngine.Editor.ViewModels"
-		x:DataType="vm:AssetEditorViewModel">
-	<Design.DataContext>
-		<vm:AssetEditorViewModel />
-	</Design.DataContext>
-	
-	<Window.Styles>
-		<Style Selector="TabControl WrapPanel">
-			<Setter Property="MaxHeight" Value="20"/>
-			<Setter Property="Margin" Value="0,5,0,10"/>
-		</Style>
-	</Window.Styles>
+        xmlns:uc="clr-namespace:GameEngine.Editor.Controls"
+        xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
+        x:DataType="vm:AssetEditorViewModel">
+  <Design.DataContext>
+    <vm:AssetEditorViewModel />
+  </Design.DataContext>
 
-	<DockPanel>
-		<TabControl Margin="0,10"  DockPanel.Dock="Top">
-			<TabItem Header="Project">
-				<uc:ProjectEditor DataContext="{Binding ProjectEditor}" />
-			</TabItem>
-			<TabItem Header="Texture Editor">
-				<uc:TextureEditor DataContext="{Binding TextureEditor}" />
-			</TabItem>
-			<TabItem Header="Animation Editor">
-				<uc:AnimationEditor DataContext="{Binding AnimationEditor}" />
-			</TabItem>
-			<TabItem Header="Level Editor">
-				<uc:LevelEditor DataContext="{Binding LevelEditor}" />
-			</TabItem>
-			<TabItem Header="Test">
-				<uc:ImageGeneratorControl   />
-			</TabItem>
-		</TabControl>
-	</DockPanel>
+  <Window.Styles>
+    <Style Selector="TextBlock.Failed">
+      <Setter Property="Foreground" Value="#E08070"/>
+    </Style>
+    <Style Selector="TextBlock.New">
+      <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" BorderBrush="#444" BorderThickness="0,1,0,0" Padding="8,4" DataContext="{Binding Live}">
+      <Grid ColumnDefinitions="*,Auto">
+        <Expander x:Name="ActivityList" Grid.Column="0" HorizontalAlignment="Stretch">
+          <Expander.Header>
+            <TextBlock Text="{Binding Latest, StringFormat='Recent: {0}'}" TextTrimming="CharacterEllipsis"
+                       AutomationProperties.Name="Latest action"/>
+          </Expander.Header>
+          <ListBox ItemsSource="{Binding Activity}" MaxHeight="170" AutomationProperties.Name="Recent actions">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ActivityItem">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="{Binding Time}" Foreground="#999"/>
+                  <TextBlock Text="{Binding Text}" Classes.New="{Binding IsNew}" Classes.Failed="{Binding !Succeeded}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Expander>
+        <CheckBox Grid.Column="1" Content="Follow changes" Margin="12,0,4,0" VerticalAlignment="Top"
+                  IsChecked="{Binding Follow, Mode=TwoWay}"
+                  ToolTip.Tip="Bring whatever an agent just changed to the front."/>
+      </Grid>
+    </Border>
+
+    <Border DockPanel.Dock="Top" Background="#5A3E16" Padding="8,6" Margin="8,8,8,0" CornerRadius="3" IsVisible="{Binding AssetsChangedOutside}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="Textures, animations or sounds were changed outside the editor while you have unsaved ones." VerticalAlignment="Center"/>
+        <Button Content="Take that version" Command="{Binding TakeTheirAssetsCommand}"/>
+        <Button Content="Keep mine too" Command="{Binding KeepMyAssetsCommand}"/>
+      </StackPanel>
+    </Border>
+    <TextBlock DockPanel.Dock="Top" Text="{Binding AssetsProblem}" IsVisible="{Binding AssetsProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
+               Foreground="#E08070" Margin="12,8,12,0" TextWrapping="Wrap"/>
+
+    <TabControl SelectedIndex="{Binding SelectedTab, Mode=TwoWay}">
+      <TabItem Header="Project">
+        <uc:ProjectEditor DataContext="{Binding ProjectEditor}" />
+      </TabItem>
+      <TabItem Header="Textures">
+        <uc:TextureEditor DataContext="{Binding TextureEditor}" />
+      </TabItem>
+      <TabItem Header="Animations">
+        <uc:AnimationEditor DataContext="{Binding AnimationEditor}" />
+      </TabItem>
+      <TabItem Header="Level">
+        <uc:LevelEditor DataContext="{Binding LevelEditor}" />
+      </TabItem>
+      <TabItem Header="Code">
+        <uc:CodePanel DataContext="{Binding Code}" />
+      </TabItem>
+      <TabItem Header="Generate Images">
+        <uc:ImageGeneratorControl />
+      </TabItem>
+    </TabControl>
+  </DockPanel>
 </Window>

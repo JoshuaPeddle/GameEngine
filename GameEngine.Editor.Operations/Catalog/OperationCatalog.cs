@@ -1,0 +1,155 @@
+using System.ComponentModel;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GameEngine.Core.Components;
+using GameEngine.Editor.Operations.Surface;
+
+namespace GameEngine.Editor.Operations.Catalog;
+
+public sealed class Operation
+{
+    // Past this a client starts dropping or spilling results, which looks like a broken tool.
+    private const int MaxResultCharacters = 60_000;
+
+    private readonly EditorSession _session;
+    private readonly MethodInfo _method;
+    private readonly object _owner;
+    private readonly ParameterInfo[] _arguments;
+
+    internal Operation(EditorSession session, object owner, MethodInfo method, OperationAttribute facts)
+    {
+        _session = session;
+        _owner = owner;
+        _method = method;
+        _arguments = [.. method.GetParameters().Where(parameter => parameter.ParameterType != typeof(CancellationToken))];
+        Facts = facts;
+        Description = method.GetCustomAttribute<DescriptionAttribute>()!.Description.Replace("{components}", Components);
+        Schema = OperationSchema.For(_arguments);
+    }
+
+    public OperationAttribute Facts { get; }
+
+    public string Name => Facts.Name;
+
+    public string Description { get; }
+
+    public JsonObject Schema { get; }
+
+    /// <summary>
+    /// Runs the operation. A problem the caller can fix is an <see cref="OperationException"/>;
+    /// everything that happens is written to the project's activity log.
+    /// </summary>
+    public async Task<OperationResult> InvokeAsync(
+        IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken cancellation)
+    {
+        try
+        {
+            var result = await RunAsync(Bind(arguments, cancellation), cancellation);
+
+            // A job is worth one line, saying how it ended, whenever that is.
+            if (result.Data["status"]?.GetValue<string>() == "running" && !Facts.ReadOnly)
+                _session.Jobs.WhenFinished(result.Data["job"]!.GetValue<string>(), Record);
+            else
+                Record(true, result.Summary, Changed(result));
+            return result.ToJson().Length <= MaxResultCharacters
+                ? result
+                : throw new OperationException($"{result.Summary} The full answer is too long to return. Ask for less at a time.");
+        }
+        catch (OperationException problem)
+        {
+            Record(false, problem.Message, []);
+            throw;
+        }
+    }
+
+    private object?[] Bind(IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken cancellation)
+    {
+        var given = JsonSerializer.SerializeToElement(arguments);
+        OperationSchema.CheckObject(Schema, Schema["properties"]!.AsObject(), given, $"{Name} (arguments)");
+
+        return [.. _method.GetParameters().Select(parameter =>
+        {
+            if (parameter.ParameterType == typeof(CancellationToken))
+                return cancellation;
+
+            if (!arguments.TryGetValue(parameter.Name!, out var value) || value.ValueKind == JsonValueKind.Null)
+                return parameter.DefaultValue;
+
+            try
+            {
+                return value.Deserialize(parameter.ParameterType, OperationJson.Options);
+            }
+            catch (JsonException problem)
+            {
+                throw new OperationException($"{parameter.Name} could not be read: {problem.Message}");
+            }
+        })];
+    }
+
+    private async Task<OperationResult> RunAsync(object?[] arguments, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        object? returned;
+        try
+        {
+            returned = _method.Invoke(_owner, arguments);
+        }
+        catch (TargetInvocationException wrapper) when (wrapper.InnerException is { } inner)
+        {
+            ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+
+        return returned is Task<OperationResult> running ? await running : (OperationResult)returned!;
+    }
+
+    private void Record(Task<OperationResult> job)
+    {
+        if (job.IsCompletedSuccessfully)
+            Record(true, job.Result.Summary, Changed(job.Result));
+        else
+            Record(false, job.Exception?.GetBaseException().Message ?? $"{Facts.Title}: cancelled.", []);
+    }
+
+    // Reading leaves no trace: a log of what was looked at buries what was done.
+    private void Record(bool succeeded, string summary, IReadOnlyList<string> files)
+    {
+        if (!Facts.ReadOnly)
+            _session.Current?.Activity.Record(Name, succeeded, summary, files);
+    }
+
+    private static string[] Changed(OperationResult result) =>
+        result.Data["changed"] is JsonArray changed ? [.. changed.Select(file => file!.GetValue<string>())]
+        : result.Data["path"] is JsonValue path ? [path.GetValue<string>()]
+        : [];
+
+    private static string Components => string.Join("; ", ComponentSchemas.Known.Select(schema =>
+        schema.Properties.Count == 0
+            ? schema.Type
+            : $"{schema.Type} ({string.Join(", ", schema.Properties.Select(p => p.Name + (p.Required ? "*" : string.Empty)))})"));
+}
+
+// Every operation there is, for a client to offer in its own way: as MCP tools, as commands
+// or behind buttons. Adding one here adds it to all of them.
+public static class OperationCatalog
+{
+    public static IReadOnlyList<Operation> For(EditorSession session)
+    {
+        object[] surfaces =
+        [
+            new ProjectOperations(session),
+            new FileOperations(session),
+            new LevelOperations(session),
+            new RunOperations(session),
+            new HistoryOperations(session)
+        ];
+
+        return [.. surfaces.SelectMany(surface => surface.GetType()
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Select(method => (method, facts: method.GetCustomAttribute<OperationAttribute>()))
+            .Where(candidate => candidate.facts != null)
+            .Select(candidate => new Operation(session, surface, candidate.method, candidate.facts!)))];
+    }
+}

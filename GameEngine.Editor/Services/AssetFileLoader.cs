@@ -27,7 +27,10 @@ namespace GameEngine.Editor.Services
             {
                 var texturePath = Path.Combine(projectFileFolder, "assets", texture.Path);
                 assetCollection.Textures.Add(
-                    new Texture(texture.Name, texturePath, Task.FromResult(new Bitmap(texturePath))));
+                    new Texture(texture.Name, texturePath, Task.FromResult(new Bitmap(texturePath)))
+                    {
+                        Written = File.GetLastWriteTimeUtc(texturePath)
+                    });
             }
 
             foreach (var animation in manifest.Animations)
