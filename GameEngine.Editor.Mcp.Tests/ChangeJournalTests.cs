@@ -137,6 +137,16 @@ public class ChangeJournalTests
     }
 
     [Test]
+    [Platform(Exclude = "Win", Reason = "Rights work differently there.")]
+    public void AStateFolderOfSomeoneElseIsNotUsed()
+    {
+        if (Environment.UserName == "root")
+            Assert.Ignore("Everything belongs to root.");
+
+        Assert.That(() => new ProjectState("/usr", _files.Root), Throws.TypeOf<OperationException>().With.Message.Contains("belongs to someone else"));
+    }
+
+    [Test]
     public async Task WhatASessionThatWasKilledLeftBehindIsRemovedAtTheNextStart()
     {
         var left = Path.Combine(_temporary.Path, "state", "projects", "other-project", "sessions", "dead-1234", "release-abc");

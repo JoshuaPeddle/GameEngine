@@ -90,6 +90,13 @@ public sealed class ChangeJournal(ConfinedFolder project, ProjectState state)
     public Task<(JournalEntry Done, IReadOnlyList<JournalEntry> Skipped)> RedoAsync(CancellationToken cancellation, bool skipBlocked = false) =>
         StepAsync(back: false, skipBlocked, cancellation);
 
+    /// <summary>What was changed after a moment and still stands, oldest first.</summary>
+    public IReadOnlyList<string> Since(DateTimeOffset moment)
+    {
+        var document = Read();
+        return [.. document.Entries.Take(document.Position).Where(entry => entry.At > moment).Select(entry => entry.Description)];
+    }
+
     public (JournalEntry? Undo, JournalEntry? Redo) Next()
     {
         var document = Read();

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using GameEngine.Editor.Operations.Building;
+using GameEngine.Editor.Operations.Catalog;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Reference;
 using GameEngine.Editor.Operations.Packaging;
@@ -60,7 +61,8 @@ internal sealed class ProjectOperations(EditorSession session)
         }
 
         var project = await session.OpenAsync(name);
-        return OperationResult.Of($"Opened {project.Game.Name}.", Describe(project));
+        var standing = BuildMemory.Of(project);
+        return OperationResult.Of($"Opened {project.Game.Name}.{(standing == null ? string.Empty : " " + standing.Says)}", Describe(project, standing));
     }
 
     [Operation("project_inspect", "Look over the open project", ReadOnly = true, Idempotent = true)]
@@ -111,16 +113,37 @@ internal sealed class ProjectOperations(EditorSession session)
         [.. settings.Where(change => icon.All(other => other.Path != change.Path)), .. icon];
 
     [Operation("engine_reference", "Look up the engine", ReadOnly = true, Idempotent = true)]
-    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members. Ask for everything you need at once.")]
+    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.")]
     public OperationResult Reference(
-        [Description("Topics and type names, like [\"overview\", \"input\", \"CText\"].")] string[] topics)
+        [Also("topic", "types", "names", "type")] [Description("Topics and type names, like [\"overview\", \"input\", \"CText\"].")] string[] topics)
     {
         if (topics.Length == 0)
             throw new OperationException($"Name at least one topic or type. Topics: {string.Join(", ", EngineReference.Topics)}.");
 
-        return OperationResult.Of($"Reference: {string.Join(", ", topics)}.",
-            new { text = string.Join("\n\n", topics.Distinct().Select(topic => $"# {topic}\n{EngineReference.Read(topic)}")) });
+        var found = new List<string>();
+        var unknown = new List<string>();
+        foreach (var topic in topics.Distinct())
+        {
+            try
+            {
+                found.Add($"# {topic}\n{EngineReference.Read(topic)}");
+            }
+            catch (OperationException problem)
+            {
+                unknown.Add(InTheProject(topic) is { } file ? $"{topic} is not part of the engine. It is in this project: {file}." : problem.Message);
+            }
+        }
+
+        if (found.Count == 0)
+            throw new OperationException(string.Join("\n", unknown));
+
+        return OperationResult.Of(unknown.Count == 0 ? $"Reference: {string.Join(", ", topics)}." : $"Reference, without {unknown.Count} of {topics.Distinct().Count()} that were not found.",
+            new { notFound = unknown.Count > 0 ? unknown : null, text = string.Join("\n\n", found) });
     }
+
+    private string? InTheProject(string type) => session.Current is { } project
+        ? project.Files.Files().FirstOrDefault(file => Path.GetFileName(file).Equals(type + ".cs", StringComparison.OrdinalIgnoreCase)) is { } full ? project.Files.Relative(full) : null
+        : null;
 
     [Operation("doctor", "Check what this machine can do", ReadOnly = true, Idempotent = true, OpenWorld = true)]
     [Description("Tries out what building, playing, testing and packaging need on this machine (SDKs, workloads, rendering, fonts, network, disk) and says how to fix each gap. Its only network use is one request to nuget.org.")]
@@ -150,7 +173,7 @@ internal sealed class ProjectOperations(EditorSession session)
 
     private static int? NotShown(int count) => count > MaxNames ? count - MaxNames : null;
 
-    internal static object Describe(OpenProject project)
+    internal static object Describe(OpenProject project, BuildStanding? standing = null)
     {
         var game = project.Game;
         var settings = new ProjectSettings(project);
@@ -176,6 +199,7 @@ internal sealed class ProjectOperations(EditorSession session)
 
         return new
         {
+            build = standing == null ? null : new { changes = standing.ChangesSinceItLastDid, standing.Errors },
             name = game.Name,
             gameFolder = game.RelativeFolder.TrimEnd('/'),
             startScene = game.StartScene(),

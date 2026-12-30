@@ -64,7 +64,19 @@ public sealed class ProjectState
         if (!Directory.Exists(folder))
             Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        if ((File.GetUnixFileMode(folder) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+        // Only the owner of a folder may set its rights, even to what they already are.
+        var rights = File.GetUnixFileMode(folder);
+        try
+        {
+            File.SetUnixFileMode(folder, rights);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new OperationException(
+                $"'{folder}' belongs to someone else, so undo history and builds are not kept there. Choose a folder of your own with {FolderVariable} or --state.");
+        }
+
+        if ((rights & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
             throw new OperationException(
                 $"Other users of this machine can write to '{folder}', where undo history and builds are kept. "
                 + $"Choose a private folder with {FolderVariable} or --state, or take those rights away.");

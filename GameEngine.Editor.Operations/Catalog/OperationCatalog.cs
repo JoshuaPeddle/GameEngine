@@ -25,7 +25,8 @@ public sealed class Operation
         _method = method;
         _arguments = [.. method.GetParameters().Where(parameter => parameter.ParameterType != typeof(CancellationToken))];
         Facts = facts;
-        Description = method.GetCustomAttribute<DescriptionAttribute>()!.Description.Replace("{components}", Components);
+        Description = method.GetCustomAttribute<DescriptionAttribute>()!.Description.Replace("{components}", Components)
+            + (facts.Example == null ? string.Empty : $" Example: {facts.Example}");
         Schema = OperationSchema.For(_arguments);
     }
 
@@ -76,15 +77,17 @@ public sealed class Operation
 
     private object?[] Bind(IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken cancellation)
     {
-        var given = JsonSerializer.SerializeToElement(arguments);
-        OperationSchema.CheckObject(Schema, Schema["properties"]!.AsObject(), given, $"{Name} (arguments)");
+        var given = JsonSerializer.SerializeToElement(ArgumentReader.Read(_arguments, arguments));
+        var problems = OperationSchema.Problems(Schema, given, $"{Name} (arguments)");
+        if (problems.Count > 0)
+            throw new OperationException(Explain(problems));
 
         return [.. _method.GetParameters().Select(parameter =>
         {
             if (parameter.ParameterType == typeof(CancellationToken))
                 return cancellation;
 
-            if (!arguments.TryGetValue(parameter.Name!, out var value) || value.ValueKind == JsonValueKind.Null)
+            if (!given.TryGetProperty(parameter.Name!, out var value) || value.ValueKind == JsonValueKind.Null)
                 return parameter.DefaultValue;
 
             try
@@ -96,6 +99,14 @@ public sealed class Operation
                 throw new OperationException($"{parameter.Name} could not be read: {problem.Message}");
             }
         })];
+    }
+
+    private string Explain(IReadOnlyList<string> problems)
+    {
+        const int most = 8;
+        var text = problems.Count == 1 ? problems[0]
+            : $"{problems.Count} things are wrong with this call:\n- {string.Join("\n- ", problems.Take(most))}{(problems.Count > most ? $"\n- and {problems.Count - most} more" : string.Empty)}";
+        return Facts.Example == null ? text : $"{text}\nA complete call looks like {Facts.Example}";
     }
 
     private async Task<OperationResult> RunAsync(object?[] arguments, CancellationToken cancellation)

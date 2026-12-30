@@ -48,7 +48,7 @@ public class OperationCatalogTests
 
     [TestCase("files_read", """{ "pth": "x" }""", "files_read (arguments) has no 'pth'. Known: path, fromLine, lines, fromCharacter. Did you mean 'path'?")]
     [TestCase("files_read", "{}", "files_read (arguments) needs 'path'. Path relative to the project")]
-    [TestCase("files_read", """{ "path": 5 }""", "path must be a string, but was 5.")]
+    [TestCase("files_read", """{ "path": [5] }""", "path must be a string, but was [5].")]
     [TestCase("level_edit", """{ "level": "a", "changes": [{ "action": "explode" }] }""", "changes[0].action must be one of add, remove, set")]
     [TestCase("level_edit", """{ "level": "a", "changes": [{ "action": "add", "repeat": { "columns": 1.5 } }] }""", "changes[0].repeat.columns must be a whole number, but was 1.5.")]
     [TestCase("play_step", """{ "steps": [{ "tap": { "x": 1 } }] }""", "steps[0].tap needs 'y'.")]

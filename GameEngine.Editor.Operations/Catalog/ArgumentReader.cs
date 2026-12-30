@@ -1,0 +1,157 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace GameEngine.Editor.Operations.Catalog;
+
+/// <summary>Other words for the same thing, which callers use because other tools do.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Field)]
+public sealed class AlsoAttribute(params string[] names) : Attribute
+{
+    public string[] Names => names;
+}
+
+/// <summary>An argument that puts what it was given into its own words before it is checked.</summary>
+public interface ITidied
+{
+    static abstract void Tidy(JsonObject given);
+}
+
+// Assistants that never saw this schema in training guess, and they guess the common words: the
+// ones of SVG, of web audio and of other editing tools. Some clients also send every value as
+// text, or shorten nested schemas until there is nothing left to go by. Where only one thing can
+// be meant, it is taken as that. What is left over still gets a strict check.
+internal static class ArgumentReader
+{
+    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Properties = new();
+
+    public static JsonObject Read(IReadOnlyList<ParameterInfo> parameters, IReadOnlyDictionary<string, JsonElement> given)
+    {
+        var arguments = new JsonObject();
+        foreach (var (name, value) in given)
+            arguments[name] = JsonSerializer.SerializeToNode(value);
+
+        Rename(arguments, [.. parameters.Select(parameter => (parameter.Name!, Words(parameter)))]);
+        foreach (var parameter in parameters)
+            Replace(arguments, parameter.Name!, parameter.ParameterType);
+        return arguments;
+    }
+
+    private static JsonNode? Read(Type type, JsonNode node)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (node is JsonValue value && type != typeof(string))
+            node = value.TryGetValue<string>(out var text) ? FromText(type, text) ?? node : FromNumber(type, value) ?? node;
+        else if (type == typeof(string) && node is JsonValue plain && plain.GetValueKind() is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+            return JsonValue.Create(node.ToJsonString());
+
+        if (type.IsArray)
+        {
+            var element = type.GetElementType()!;
+
+            // One thing where a list of them belongs is a list of one.
+            if (node is not JsonArray)
+                node = new JsonArray(node.DeepClone());
+            var items = (JsonArray)node;
+            for (var index = 0; index < items.Count; index++)
+            {
+                if (items[index] is { } item && Read(element, item) is var read && read != item)
+                    items[index] = read;
+            }
+
+            return items;
+        }
+
+        if (node is not JsonObject properties)
+            return node;
+
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+        {
+            foreach (var name in properties.Select(property => property.Key).ToArray())
+                Replace(properties, name, type.GetGenericArguments()[1]);
+            return properties;
+        }
+
+        if (type.Namespace?.StartsWith("GameEngine.", StringComparison.Ordinal) != true)
+            return properties;
+
+        var known = Properties.GetOrAdd(type, one => one.GetProperties(BindingFlags.Public | BindingFlags.Instance));
+        Rename(properties, [.. known.Select(property => (Name(property), Words(property)))]);
+        if (type.IsAssignableTo(typeof(ITidied)))
+            type.GetMethod(nameof(ITidied.Tidy), [typeof(JsonObject)])!.Invoke(null, [properties]);
+        foreach (var property in known)
+            Replace(properties, Name(property), property.PropertyType);
+        return properties;
+    }
+
+    private static void Replace(JsonObject container, string name, Type type)
+    {
+        if (container[name] is { } value && Read(type, value) is var read && read != value)
+            container[name] = read;
+    }
+
+    private static JsonNode? FromText(Type type, string text)
+    {
+        if (type == typeof(bool))
+            return bool.TryParse(text, out var truth) ? JsonValue.Create(truth) : null;
+
+        if (type == typeof(int) || type == typeof(long))
+            return long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole) ? JsonValue.Create(whole) : null;
+
+        if (type == typeof(double) || type == typeof(float))
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? JsonValue.Create(number) : null;
+
+        if (type.IsEnum)
+            return Enum.GetNames(type).FirstOrDefault(name => Plain(name) == Plain(text)
+                    || type.GetField(name)!.GetCustomAttribute<AlsoAttribute>()?.Names.Any(word => Plain(word) == Plain(text)) == true) is { } found
+                ? JsonValue.Create(JsonNamingPolicy.CamelCase.ConvertName(found))
+                : null;
+
+        if (text.TrimStart() is not ['[' or '{', ..])
+            return null;
+
+        try
+        {
+            return JsonNode.Parse(text);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // 60.0 is a whole number to everyone but a JSON parser.
+    private static JsonNode? FromNumber(Type type, JsonValue value) =>
+        type == typeof(int) && value.GetValueKind() == JsonValueKind.Number
+        && double.TryParse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+        && number == Math.Floor(number) && Math.Abs(number) <= int.MaxValue
+            ? JsonValue.Create((int)number)
+            : null;
+
+    private static void Rename(JsonObject given, (string Name, string[] Also)[] known)
+    {
+        foreach (var written in given.Select(property => property.Key).ToArray())
+        {
+            if (known.Any(property => property.Name == written))
+                continue;
+
+            var meant = known.FirstOrDefault(property => Plain(property.Name) == Plain(written)).Name
+                ?? known.FirstOrDefault(property => property.Also.Any(word => Plain(word) == Plain(written))).Name;
+            if (meant == null || given.ContainsKey(meant))
+                continue;
+
+            var value = given[written];
+            given.Remove(written);
+            given[meant] = value;
+        }
+    }
+
+    private static string[] Words(ICustomAttributeProvider owner) =>
+        owner.GetCustomAttributes(typeof(AlsoAttribute), false).OfType<AlsoAttribute>().FirstOrDefault()?.Names ?? [];
+
+    private static string Name(PropertyInfo property) => JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+
+    private static string Plain(string word) => word.Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+}

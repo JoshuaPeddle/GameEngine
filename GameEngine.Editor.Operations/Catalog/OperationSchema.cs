@@ -70,7 +70,15 @@ internal static class OperationSchema
         return root;
     }
 
-    public static void Check(JsonNode schema, JsonElement value, string where)
+    /// <summary>Everything that is wrong with the arguments, so that one more call can put all of it right.</summary>
+    public static IReadOnlyList<string> Problems(JsonObject schema, JsonElement value, string where)
+    {
+        var problems = new List<string>();
+        CheckObject(schema, schema["properties"]!.AsObject(), value, where, problems);
+        return problems;
+    }
+
+    private static void Check(JsonNode schema, JsonElement value, string where, List<string> problems)
     {
         if (schema is not JsonObject rules)
             return;
@@ -79,49 +87,57 @@ internal static class OperationSchema
         {
             var names = allowed.Select(name => name!.GetValue<string>()).ToArray();
             if (value.ValueKind != JsonValueKind.String || !names.Contains(value.GetString()))
-                throw new OperationException($"{where} must be one of {string.Join(", ", names)}, but was {Show(value)}.");
+                problems.Add($"{where} must be one of {string.Join(", ", names)}, but was {Show(value)}.");
             return;
         }
 
-        if (rules["type"] is JsonValue type)
-            CheckKind(type.GetValue<string>(), value, where);
+        if (rules["type"] is JsonValue type && KindProblem(type.GetValue<string>(), value, where) is { } wrong)
+        {
+            problems.Add(wrong);
+            return;
+        }
 
         if (value.ValueKind == JsonValueKind.Array && rules["items"] is { } items)
         {
             var index = 0;
             foreach (var item in value.EnumerateArray())
-                Check(items, item, $"{where}[{index++}]");
+                Check(items, item, $"{where}[{index++}]", problems);
         }
 
         if (value.ValueKind == JsonValueKind.Object && rules["properties"] is JsonObject properties)
-            CheckObject(rules, properties, value, where);
+            CheckObject(rules, properties, value, where, problems);
+        else if (value.ValueKind == JsonValueKind.Object && rules["additionalProperties"] is JsonObject each)
+        {
+            foreach (var property in value.EnumerateObject())
+                Check(each, property.Value, $"{where}.{property.Name}", problems);
+        }
     }
 
-    public static void CheckObject(JsonObject rules, JsonObject properties, JsonElement value, string where)
+    private static void CheckObject(JsonObject rules, JsonObject properties, JsonElement value, string where, List<string> problems)
     {
         var names = properties.Select(property => property.Key).ToArray();
         foreach (var property in value.EnumerateObject())
         {
             if (!properties.TryGetPropertyValue(property.Name, out var rule))
-                throw new OperationException(
+                problems.Add(
                     $"{where} has no '{property.Name}'. Known: {(names.Length == 0 ? "nothing, it takes no arguments" : string.Join(", ", names))}.{Suggest(property.Name, names)}");
 
             // Leaving an optional argument out and passing null for it mean the same thing.
-            if (property.Value.ValueKind != JsonValueKind.Null)
-                Check(rule!, property.Value, where.Contains(' ') ? property.Name : $"{where}.{property.Name}");
+            else if (property.Value.ValueKind != JsonValueKind.Null)
+                Check(rule!, property.Value, where.Contains(' ') ? property.Name : $"{where}.{property.Name}", problems);
         }
 
         foreach (var name in (rules["required"] as JsonArray ?? []).Select(name => name!.GetValue<string>()))
         {
             if (!value.TryGetProperty(name, out var given) || given.ValueKind == JsonValueKind.Null)
-                throw new OperationException($"{where} needs '{name}'.{Describe(properties[name])}");
+                problems.Add($"{where} needs '{name}'.{Describe(properties[name])}");
         }
     }
 
     private static string Describe(JsonNode? rule) =>
         rule is JsonObject described && described["description"] is { } text ? " " + text.GetValue<string>() : string.Empty;
 
-    private static void CheckKind(string type, JsonElement value, string where)
+    private static string? KindProblem(string type, JsonElement value, string where)
     {
         var (matches, expected) = type switch
         {
@@ -134,8 +150,7 @@ internal static class OperationSchema
             _ => (true, string.Empty)
         };
 
-        if (!matches)
-            throw new OperationException($"{where} must be {expected}, but was {Show(value)}.");
+        return matches ? null : $"{where} must be {expected}, but was {Show(value)}.";
     }
 
     private static string Show(JsonElement value)
