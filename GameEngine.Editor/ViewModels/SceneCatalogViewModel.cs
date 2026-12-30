@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
-using GameEngine.Editor.Controls;
 using GameEngine.Editor.Magic;
 using ReactiveUI;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -45,8 +44,7 @@ namespace GameEngine.Editor.ViewModels
                 if (scene == null || string.IsNullOrWhiteSpace(scene.FilePath)) return;
                 if (!System.IO.File.Exists(scene.FilePath)) return;
 
-                var window = new CodeEditor(scene.FilePath);
-                window.Show();
+                EditRequested?.Invoke(scene.FilePath);
             });
         }
 
@@ -92,6 +90,7 @@ namespace GameEngine.Editor.ViewModels
         public ReactiveCommand<Unit, Unit> ReloadScenesCommand { get; }
         public ReactiveCommand<Unit, Unit> EditSceneCommand { get; }
 
+        public event Action<string>? EditRequested;
         public event Action<Type>? SceneSelected;
         public event Action? ScenesReloading;
 

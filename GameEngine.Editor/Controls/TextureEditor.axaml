@@ -14,8 +14,8 @@
 		<Style Selector="Button.ControlButton">
 			<Setter Property="FontSize" Value="22"/>
 			<Setter Property="FontWeight" Value="Bold"/>
-			<Setter Property="Foreground" Value="Black"/>
-			<Setter Property="Background" Value="White"/>
+			<Setter Property="Foreground" Value="#DDD"/>
+			<Setter Property="Background" Value="#3A3A3A"/>
 		</Style>
 		<Style Selector="TextBox.TexName">
 			<Setter Property="FontSize" Value="22"/>
@@ -24,7 +24,7 @@
 	</UserControl.Styles>
 
 	<Grid ColumnDefinitions="200,1,*" RowDefinitions="*"  Margin="4">
-		<Border Background="AliceBlue" Grid.Column="0">
+		<Border Grid.Column="0">
 			<ListBox ItemsSource="{Binding Textures}">
 				<ListBox.ItemTemplate>
 					<DataTemplate>
@@ -36,10 +36,10 @@
 				</ListBox.ItemTemplate>
 			</ListBox>
 		</Border>
-		<GridSplitter Grid.Column="1"  Background="LightGray" ResizeDirection="Columns"/>
-		<Border Background="White" Grid.Column="2">
+		<GridSplitter Grid.Column="1"  Background="#444" ResizeDirection="Columns"/>
+		<Border Grid.Column="2">
 			<Grid ColumnDefinitions="*" RowDefinitions="60,*"  Margin="0"  RenderOptions.BitmapInterpolationMode="HighQuality">
-				<Border Background="DarkGray">
+				<Border Background="#2A2A2A">
 					<StackPanel Orientation="Horizontal" Spacing="10">
 						<Button Classes="ControlButton" Margin="10,0,0,0" Command="{Binding OpenImageCommand}">Open</Button>
 						<Button Classes="ControlButton" Command="{Binding CloseImageCommand}">Close</Button>

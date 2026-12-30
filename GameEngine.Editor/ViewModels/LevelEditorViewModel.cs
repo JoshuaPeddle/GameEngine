@@ -13,7 +13,7 @@ namespace GameEngine.Editor.ViewModels
 {
     public class LevelEditorViewModel : ViewModelBase
     {
-        public AssetEditorViewModel AssetEditorViewModel;
+        public AssetEditorViewModel AssetEditorViewModel { get; }
 
         public LevelEditorViewModel(AssetEditorViewModel assetEditorViewModel)
         {
@@ -24,7 +24,11 @@ namespace GameEngine.Editor.ViewModels
             Level = new LevelDocumentViewModel(() => ProjectPath, Status);
             SceneCatalog = new SceneCatalogViewModel(() => ProjectPath, Status, () => Inspector.Select(null));
 
-            SceneCatalog.SceneSelected += type => SceneSelected?.Invoke(type);
+            SceneCatalog.SceneSelected += type =>
+            {
+                _previewingLevel = false;
+                SceneSelected?.Invoke(type);
+            };
             SceneCatalog.ScenesReloading += () => ScenesReloading?.Invoke();
 
             EntitySelectedCommand = ReactiveCommand.Create<EntitySnapshot>(SelectEntity);
@@ -36,6 +40,13 @@ namespace GameEngine.Editor.ViewModels
             Level.DocumentChanged += () =>
             {
                 if (!IsEngineRunning && _previewingLevel)
+                    PreviewLevel();
+            };
+
+            // Someone else's change is worth seeing even while the preview runs.
+            Level.HighlightsChanged += () =>
+            {
+                if (_previewingLevel && Level.HighlightedIds.Count > 0)
                     PreviewLevel();
             };
         }
@@ -109,6 +120,12 @@ namespace GameEngine.Editor.ViewModels
         public event Action? ScenesReloading;
         public event Action<LevelDocumentScene>? PreviewLevelRequested;
 
+        /// <summary>The virtual size to preview a level at, when the game declares one.</summary>
+        public Func<(int Width, int Height)?>? PreviewSize { get; set; }
+
+        /// <summary>The document entry behind a runtime entity of the level being previewed.</summary>
+        public Guid? DocumentIdOf(int runtimeId) => _previewingLevel ? _previewScene?.DocumentIdOf(runtimeId) : null;
+
         private bool _previewingLevel;
         private LevelDocumentScene? _previewScene;
 
@@ -141,7 +158,8 @@ namespace GameEngine.Editor.ViewModels
             var scene = new LevelDocumentScene(
                 level,
                 documentIds,
-                () => new Assets("assets.json", Controls.EngineView.CreateProjectAssetSource(projectFolder)));
+                () => new Assets("assets.json", Controls.EngineView.CreateProjectAssetSource(projectFolder)),
+                PreviewSize?.Invoke());
 
             _previewScene = scene;
             _previewingLevel = true;

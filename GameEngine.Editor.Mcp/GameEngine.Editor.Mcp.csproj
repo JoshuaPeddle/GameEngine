@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GameEngine.Editor.Operations\GameEngine.Editor.Operations.csproj" />
+  </ItemGroup>
+  <!-- New projects are given these packages. They carry a version of their own, taken from the
+       time of the build, because NuGet caches by version: with a fixed one, a game made after
+       an engine change would silently get the engine from before it. -->
+  <PropertyGroup>
+    <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(VersionPrefix)-local.$([System.DateTime]::UtcNow.ToString(yyyyMMddHHmmss))</EnginePackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <EnginePackageProject Include="..\GameEngine.Core\GameEngine.Core.csproj" />
+    <EnginePackageProject Include="..\GameEngine.Audio.Sdl\GameEngine.Audio.Sdl.csproj" />
+    <EnginePackageProject Include="..\GameEngine.UI.Avalonia\GameEngine.UI.Avalonia.csproj" />
+    <EnginePackageProject Include="..\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia.csproj" />
+    <EnginePackageProject Include="..\templates\GameEngine.Templates.csproj" />
+  </ItemGroup>
+  <!-- Skia's Windows symbols are 270 MB that nobody installing an editor tool will use. -->
+  <Target Name="LeaveOutNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="IncludeEnginePackages" AfterTargets="Publish">
+    <PropertyGroup>
+      <EnginePackagesFolder>$([System.IO.Path]::GetFullPath('$(PublishDir)'))engine-packages</EnginePackagesFolder>
+    </PropertyGroup>
+    <RemoveDir Directories="$(EnginePackagesFolder)" />
+    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -o &quot;$(EnginePackagesFolder)&quot;" />
+  </Target>
+</Project>

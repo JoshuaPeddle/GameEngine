@@ -423,8 +423,8 @@ IDs start at GE-200 to avoid clashes with work on other branches. See
 | GE-207 | S2 | Every scene change decodes the whole manifest again (part of GE-95) | `Engine.cs`, `Scene.LoadAssets` | benchmark, GameViewLifetimeTests | fixed for scenes using `LoadAssets`; the engine owns and releases them |
 | GE-208 | S3 | A scene is never told it is being left (part of GE-95) | `Scene.Unload` | SceneAuthoringTests | fixed |
 | GE-209 | S3 | Scenes cache `Initialize` arguments in fields | `Scene.cs` | 20 fields in 9 files | `Entities`, `Input`, `Audio`, `ChangeScene` added |
-| GE-210 | S1 | `SceneProjectCompiler.UpdateSceneAsync` always fails with CS8055, so the editor reopens the project to reload | `SceneProjectCompiler.cs` | `tools/SceneReloadBenchmark` | open |
-| GE-211 | S1 | The scene compiler cannot load a project that references another project, including the demo | `SceneProjectCompiler.cs` | `tools/SceneReloadBenchmark` without its extra reference | open |
+| GE-210 | S1 | `SceneProjectCompiler.UpdateSceneAsync` always fails with CS8055, so the editor reopens the project to reload | `SceneProjectCompiler.cs` | `SceneProjectCompilerTests` | fixed; reloading still reopens the project |
+| GE-211 | S1 | The scene compiler cannot load a project that references another project, including the demo | `SceneProjectCompiler.cs` | `SceneProjectCompilerTests` | fixed |
 | GE-212 | S3 | Actions pressed in one frame run in hash table order | `InputManager.DoActions` | code inspection | open |
 
 ---
