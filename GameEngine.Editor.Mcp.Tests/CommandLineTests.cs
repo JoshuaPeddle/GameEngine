@@ -101,6 +101,8 @@ public class CommandLineTests
 
         Assert.Multiple(() =>
         {
+            var check = Run("Broken", "release_check", """{ "platforms": ["android"] }""");
+            Assert.That((check.ExitCode, check.Answer["ready"]!.GetValue<bool>()), Is.EqualTo((1, false)), "a script goes on to release otherwise");
             foreach (var (operation, (code, answer)) in results)
                 Assert.That((code, answer["succeeded"]?.GetValue<bool>()), Is.EqualTo((1, (bool?)false)), $"{operation}: {answer.ToJsonString()}");
         });

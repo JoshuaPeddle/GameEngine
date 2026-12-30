@@ -155,19 +155,10 @@ static Operation Find(IReadOnlyList<Operation> operations, string name) =>
     operations.FirstOrDefault(operation => operation.Name == name)
     ?? throw new OperationException($"There is no operation '{name}'. Operations: {string.Join(", ", operations.Select(operation => operation.Name))}.");
 
-static string List(string? name)
+static string List(string? name) => OperationCatalog.Describe(operations =>
 {
-    var nowhere = Directory.CreateTempSubdirectory("gameengine-");
-    try
-    {
-        var operations = OperationCatalog.For(new EditorSession(new EditorSessionOptions { ProjectsFolder = nowhere.FullName, StateFolder = nowhere.FullName }));
-        object listed = name == null
-            ? operations.Select(operation => new { operation.Name, operation.Facts.Title, operation.Facts.ReadOnly, operation.Facts.Destructive })
-            : new { name, Find(operations, name).Description, arguments = Find(operations, name).Schema };
-        return JsonSerializer.Serialize(listed, new JsonSerializerOptions(OperationJson.Options) { WriteIndented = true });
-    }
-    finally
-    {
-        nowhere.Delete(recursive: true);
-    }
-}
+    object listed = name == null
+        ? operations.Select(operation => new { operation.Name, operation.Facts.Title, operation.Facts.ReadOnly, operation.Facts.Destructive })
+        : new { name, Find(operations, name).Description, arguments = Find(operations, name).Schema };
+    return JsonSerializer.Serialize(listed, new JsonSerializerOptions(OperationJson.Options) { WriteIndented = true });
+});

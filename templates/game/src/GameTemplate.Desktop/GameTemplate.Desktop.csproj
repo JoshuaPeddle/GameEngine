@@ -8,6 +8,7 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Skia" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+    <PackageReference Include="GameEngine.Audio.Sdl" />
     <PackageReference Include="GameEngine.Runner.Avalonia" />
   </ItemGroup>
   <ItemGroup>

@@ -12,7 +12,12 @@ blockMovement means solid:
 
 There is no bounce or friction. To bounce, set the velocity yourself in Update from VelocityA or VelocityB.
 
-CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall. To jump, set a negative Y velocity while standing on something, which shows as a contact with the ground that tick.
+CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall. To jump, set a negative Y velocity while standing on something. A contact does not say from which side it came, so compare the boxes, which have been pushed apart by the time Update runs:
+
+  bool standing = false;
+  foreach (var contact in systems.Get<PhysicsSystem>().CollisionEvents)
+      if (contact.TryGetOther(player, out var other) && other.Tag == "ground")
+          standing |= body.Position.Y + playerHeight <= other.GetComponent<CTransform>().Position.Y + 1;
 
 Fast bodies are swept, so they do not pass through thin walls. Boxes never rotate and are not affected by CTransform.Scale.
 

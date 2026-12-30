@@ -22,6 +22,12 @@
       "replaces": "ENGINE_VERSION",
       "description": "Version of the GameEngine NuGet packages to reference."
     },
+    "empty": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Start with an empty scene instead of the small sample game."
+    },
     "skipRestore": {
       "type": "parameter",
       "datatype": "bool",
@@ -33,9 +39,24 @@
     {
       "modifiers": [
         {
-          "exclude": [ "**/bin/**", "**/obj/**", "**/.vs/**", "**/*.user" ]
+          "exclude": [ "**/bin/**", "**/obj/**", "**/.vs/**", "**/*.user", "empty-start/**" ]
+        },
+        {
+          "condition": "(empty)",
+          "exclude": [
+            "src/GameTemplate/MainScene.cs",
+            "src/GameTemplate/assets.json",
+            "src/GameTemplate/assets/**",
+            "src/GameTemplate/levels/**",
+            "tests/GameTemplate.Tests/MainSceneTests.cs"
+          ]
         }
       ]
+    },
+    {
+      "source": "./empty-start/",
+      "target": "./",
+      "condition": "(empty)"
     }
   ],
   "postActions": [

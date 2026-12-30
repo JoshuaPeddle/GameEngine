@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using GameEngine.Editor.Operations.Building;
+using GameEngine.Editor.Operations.Catalog;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Reference;
 using GameEngine.Editor.Operations.Packaging;
@@ -9,12 +10,13 @@ namespace GameEngine.Editor.Operations.Surface;
 internal sealed class ProjectOperations(EditorSession session)
 {
     [Operation("project_create", "Create a game project", OpenWorld = false)]
-    [Description("Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want.")]
+    [Description("Makes a new 2D game in the projects folder and opens it. It starts as a small working game (one scene, one level, a movable player, passing tests) with desktop, browser, Android and iOS versions, and carries its own copy of the engine packages. Replace its scene, level and tests with the game you want, or start empty.")]
     public async Task<OperationResult> Create(
         [Description("Project and C# namespace name: letters, digits, underscores and dots, starting with a letter. Example: SpaceJelly.")] string name,
         [Description("Name players see. Defaults to the project name.")] string? displayName = null,
         [Description("Store identifier like com.mystudio.spacejelly, the same on Android and iOS. Without one the project keeps a placeholder that stores reject.")] string? applicationId = null,
         [Description("Which way a phone is held. Defaults to any.")] GameOrientation? orientation = null,
+        [Description("Start with an empty scene, without the sample's level, pictures, sound and tests. Better for a game that is nothing like the sample. Defaults to false.")] bool? empty = null,
         CancellationToken cancellation = default)
     {
         // Everything that can be refused is refused before there is a project to clean up.
@@ -28,7 +30,7 @@ internal sealed class ProjectOperations(EditorSession session)
         var packages = session.Packages ?? throw new OperationException(
             "New projects need the engine's NuGet packages, which were not found beside this server. The doctor operation says how to add them.");
 
-        var created = await ProjectCreator.CreateAsync(session.Projects.Root, name, packages, session.Options.StateFolder, cancellation);
+        var created = await ProjectCreator.CreateAsync(session.Projects.Root, name, packages, session.Options.StateFolder, cancellation, empty == true);
         if (!created.Success)
             throw new OperationException(created.Message.Replace(session.Projects.Root + Path.DirectorySeparatorChar, string.Empty));
 
@@ -60,7 +62,8 @@ internal sealed class ProjectOperations(EditorSession session)
         }
 
         var project = await session.OpenAsync(name);
-        return OperationResult.Of($"Opened {project.Game.Name}.", Describe(project));
+        var standing = BuildMemory.Of(project);
+        return OperationResult.Of($"Opened {project.Game.Name}.{(standing == null ? string.Empty : " " + standing.Says)}", Describe(project, standing));
     }
 
     [Operation("project_inspect", "Look over the open project", ReadOnly = true, Idempotent = true)]
@@ -111,16 +114,37 @@ internal sealed class ProjectOperations(EditorSession session)
         [.. settings.Where(change => icon.All(other => other.Path != change.Path)), .. icon];
 
     [Operation("engine_reference", "Look up the engine", ReadOnly = true, Idempotent = true)]
-    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members. Ask for everything you need at once.")]
+    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.")]
     public OperationResult Reference(
-        [Description("Topics and type names, like [\"overview\", \"input\", \"CText\"].")] string[] topics)
+        [Also("topic", "types", "names", "type")] [Description("Topics and type names, like [\"overview\", \"input\", \"CText\"].")] string[] topics)
     {
         if (topics.Length == 0)
             throw new OperationException($"Name at least one topic or type. Topics: {string.Join(", ", EngineReference.Topics)}.");
 
-        return OperationResult.Of($"Reference: {string.Join(", ", topics)}.",
-            new { text = string.Join("\n\n", topics.Distinct().Select(topic => $"# {topic}\n{EngineReference.Read(topic)}")) });
+        var found = new List<string>();
+        var unknown = new List<string>();
+        foreach (var topic in topics.Distinct())
+        {
+            try
+            {
+                found.Add($"# {topic}\n{EngineReference.Read(topic)}");
+            }
+            catch (OperationException problem)
+            {
+                unknown.Add(InTheProject(topic) is { } file ? $"{topic} is not part of the engine. It is in this project: {file}." : problem.Message);
+            }
+        }
+
+        if (found.Count == 0)
+            throw new OperationException(string.Join("\n", unknown));
+
+        return OperationResult.Of(unknown.Count == 0 ? $"Reference: {string.Join(", ", topics)}." : $"Reference, without {unknown.Count} of {topics.Distinct().Count()} that were not found.",
+            new { notFound = unknown.Count > 0 ? unknown : null, text = string.Join("\n\n", found) });
     }
+
+    private string? InTheProject(string type) => session.Current is { } project
+        ? project.Files.Files().FirstOrDefault(file => Path.GetFileName(file).Equals(type + ".cs", StringComparison.OrdinalIgnoreCase)) is { } full ? project.Files.Relative(full) : null
+        : null;
 
     [Operation("doctor", "Check what this machine can do", ReadOnly = true, Idempotent = true, OpenWorld = true)]
     [Description("Tries out what building, playing, testing and packaging need on this machine (SDKs, workloads, rendering, fonts, network, disk) and says how to fix each gap. Its only network use is one request to nuget.org.")]
@@ -150,7 +174,7 @@ internal sealed class ProjectOperations(EditorSession session)
 
     private static int? NotShown(int count) => count > MaxNames ? count - MaxNames : null;
 
-    internal static object Describe(OpenProject project)
+    internal static object Describe(OpenProject project, BuildStanding? standing = null)
     {
         var game = project.Game;
         var settings = new ProjectSettings(project);
@@ -176,6 +200,7 @@ internal sealed class ProjectOperations(EditorSession session)
 
         return new
         {
+            build = standing == null ? null : new { changes = standing.ChangesSinceItLastDid, standing.Errors },
             name = game.Name,
             gameFolder = game.RelativeFolder.TrimEnd('/'),
             startScene = game.StartScene(),
