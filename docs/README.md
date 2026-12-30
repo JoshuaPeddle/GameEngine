@@ -40,6 +40,7 @@ They describe the engine at the time they were written.
 | [`17-visual-logic.md`](17-visual-logic.md) | A Blueprint style view of scene logic derived from C#: approaches compared, the prototype, its limits and the editor hookup. |
 | [`19-script-reports.md`](19-script-reports.md) | Script reports: what a slow frame spent its time on, the JSON shape, limits for tests, and what measuring costs. |
 | [`20-analyzer.md`](20-analyzer.md) | The compiler warnings shipped with the engine: each rule, how to turn it off, and how the editor can show them. |
+| [`21-world-check.md`](21-world-check.md) | Measuring a game world against its sources, its drawing and independent evidence of the real place: causes, ranking, formats, limits and the MCP hookup. |
 
 ## How these fit together
 
