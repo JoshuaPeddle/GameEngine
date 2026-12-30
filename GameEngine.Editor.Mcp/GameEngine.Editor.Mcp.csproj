@@ -26,7 +26,10 @@
   <Import Project="../artifacts/packaging/tool/Tool.props" Condition="Exists('../artifacts/packaging/tool/Tool.props')" />
   <ItemGroup>
     <AssemblyMetadata Include="Command" Value="$(ToolCommandName)" />
-    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" Condition="!Exists('../artifacts/packaging/tool/Tool.props')" />
+  </ItemGroup>
+  <!-- Tool.props brings its own readme and licence files. -->
+  <ItemGroup Condition="!Exists('../artifacts/packaging/tool/Tool.props')">
+    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
