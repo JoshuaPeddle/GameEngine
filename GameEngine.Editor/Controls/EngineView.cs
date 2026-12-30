@@ -24,6 +24,9 @@ namespace GameEngine.Editor.Controls
         private bool _isOnScreen;
         private LevelEditorViewModel? _vm;
 
+        /// <summary>There is an engine behind the picture, and it was started.</summary>
+        public bool IsRunningAScene => _gameEngine is { IsDisposed: false } && _started;
+
         // Coalesce pending invalidations
         private int _invalidationsPending = 0;
 
@@ -179,6 +182,8 @@ namespace GameEngine.Editor.Controls
                 _vm.PreviewLevelRequested += OnPreviewLevelRequested;
                 _vm.PropertyChanged += VmOnPropertyChanged;
                 _vm.Level.HighlightsChanged += QueueInvalidate;
+                if (_isOnScreen)
+                    _vm.OnCanvasOpened();
             }
         }
 

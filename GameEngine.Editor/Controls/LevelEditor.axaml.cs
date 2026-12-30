@@ -9,7 +9,10 @@ namespace GameEngine.Editor.Controls
 {
     public partial class LevelEditor : UserControl
     {
+        private const double SmallestList = 130;
+
         private bool _isOnScreen;
+        private GridLength _listWidth;
         private double? _lastRightWidth; // remembers width before collapse
         private const double CollapseThreshold = 40; // px threshold after drag
 
@@ -32,6 +35,11 @@ namespace GameEngine.Editor.Controls
             if (DataContext is LevelEditorViewModel vm)
             {
                 vm.Level.HighlightsChanged += () => ShowLatestChange(vm);
+                vm.PropertyChanged += (_, change) =>
+                {
+                    if (change.PropertyName == nameof(LevelEditorViewModel.Showing))
+                        ArrangeFor(vm.IsShowingGame);
+                };
                 if (vm.AssetEditorViewModel?.ProjectEditor is { } project)
                     project.PropertyChanged += (_, change) =>
                     {
@@ -51,6 +59,20 @@ namespace GameEngine.Editor.Controls
                 vm.RefreshLevelFileOptions();
             vm.OpenChosenLevel();
             await vm.EnsureScenesLoadedAsync();
+        }
+
+        // A running game gets the room of the list of entities, which is about the level.
+        private void ArrangeFor(bool game)
+        {
+            var list = WorkspaceGrid.ColumnDefinitions[0];
+            if (game == !LeftPanel.IsVisible)
+                return;
+
+            LeftPanel.IsVisible = LeftSplitter.IsVisible = !game;
+            if (game)
+                _listWidth = list.Width;
+            list.MinWidth = game ? 0 : SmallestList;
+            list.Width = game ? new GridLength(0) : _listWidth;
         }
 
         private void HideAgentPicture(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>

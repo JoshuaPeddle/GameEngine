@@ -15,7 +15,7 @@
   </Design.DataContext>
 
   <DockPanel>
-    <Border DockPanel.Dock="Top" Classes="Toolbar">
+    <Border DockPanel.Dock="Top" Classes="Toolbar" IsVisible="{Binding !IsShowingGame}">
       <WrapPanel ItemSpacing="6" LineSpacing="6">
         <ComboBox x:Name="LevelFiles" Width="190"
                   ItemsSource="{Binding Level.LevelFileOptions}"
@@ -72,7 +72,7 @@
         <ColumnDefinition Width="300" MaxWidth="460" theme:Remember.Size="level.components"/>
       </Grid.ColumnDefinitions>
 
-      <DockPanel Background="{DynamicResource RaisedBrush}">
+      <DockPanel x:Name="LeftPanel" Background="{DynamicResource RaisedBrush}">
         <Border DockPanel.Dock="Top" Classes="PaneHead">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -100,7 +100,7 @@
         </Panel>
       </DockPanel>
 
-      <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between entities and picture"/>
+      <GridSplitter x:Name="LeftSplitter" Grid.Column="1" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between entities and picture"/>
 
       <DockPanel Grid.Column="2">
         <Border DockPanel.Dock="Top" Classes="PaneHead" Background="{DynamicResource PaneBrush}">
@@ -144,144 +144,157 @@
                     DoubleTapped="ViewportSplitter_DoubleTapped"
                     DragCompleted="ViewportSplitter_DragCompleted"/>
 
-      <DockPanel x:Name="RightPanel" Grid.Column="4" Background="{DynamicResource RaisedBrush}" MinWidth="0">
-        <Border DockPanel.Dock="Top" Classes="PaneHead">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-              <Button Classes="IconOnly Plain" Command="{Binding Level.AddComponentCommand}" ToolTip.Tip="Add a component to this entity" AutomationProperties.Name="Add component">
-                <theme:Icon Kind="Add" Width="14" Height="14"/>
-              </Button>
-              <Button Classes="IconOnly Plain" Command="{Binding Level.RemoveComponentCommand}" ToolTip.Tip="Remove the selected component" AutomationProperties.Name="Remove component">
-                <theme:Icon Kind="Remove" Width="14" Height="14"/>
-              </Button>
-            </StackPanel>
-            <TextBlock Classes="Head" Text="Components"/>
-          </DockPanel>
-        </Border>
-        <Expander DockPanel.Dock="Bottom" Header="Running entity" HorizontalAlignment="Stretch" IsVisible="{Binding IsShowingGame}"
-                  IsExpanded="{Binding Inspector.HasEntitySelection, Mode=OneWay}">
+      <Panel x:Name="RightPanel" Grid.Column="4" Background="{DynamicResource RaisedBrush}" MinWidth="0">
+        <DockPanel IsVisible="{Binding !IsShowingGame}">
+          <Border DockPanel.Dock="Top" Classes="PaneHead">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Classes="IconOnly Plain" Command="{Binding Level.AddComponentCommand}" ToolTip.Tip="Add a component to this entity" AutomationProperties.Name="Add component">
+                  <theme:Icon Kind="Add" Width="14" Height="14"/>
+                </Button>
+                <Button Classes="IconOnly Plain" Command="{Binding Level.RemoveComponentCommand}" ToolTip.Tip="Remove the selected component" AutomationProperties.Name="Remove component">
+                  <theme:Icon Kind="Remove" Width="14" Height="14"/>
+                </Button>
+              </StackPanel>
+              <TextBlock Classes="Head" Text="Components"/>
+            </DockPanel>
+          </Border>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="84,*" Margin="12,2,10,8" IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Classes="Quiet" Text="Entity" VerticalAlignment="Center"/>
+            <TextBox Grid.Column="1" Text="{Binding Level.SelectedLevelEntity.Tag, Mode=TwoWay}" ToolTip.Tip="The name the game's code finds this entity by" AutomationProperties.Name="Entity tag"/>
+          </Grid>
           <Panel>
-            <TextBlock Classes="Quiet" Text="Click something in the picture to see what it holds." TextWrapping="Wrap"
-                       IsVisible="{Binding !Inspector.HasEntitySelection}"/>
-            <StackPanel Spacing="4" IsVisible="{Binding Inspector.HasEntitySelection}">
-              <TextBlock><Run Text="ID: "/><Run Text="{Binding Inspector.SelectedEntityId}"/></TextBlock>
-              <TextBlock><Run Text="Tag: "/><Run Text="{Binding Inspector.SelectedEntityTag}"/></TextBlock>
-              <TextBlock><Run Text="Active: "/><Run Text="{Binding Inspector.SelectedEntityActive}"/></TextBlock>
-              <ItemsControl ItemsSource="{Binding Inspector.SelectedEntityComponents}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding}"/>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
+            <theme:EmptyState Title="Nothing selected" Text="Choose an entity in the list or in the picture to see what it is made of."
+                              IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNull}}"/>
+            <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AutomationProperties.Name="Components of the selected entity">
+              <ListBox.Styles>
+                <!-- A form to fill in: the selected one gets an outline, so that its text keeps its colours. -->
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="0"/>
+                  <Setter Property="Margin" Value="2,0,2,8"/>
+                  <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+                </Style>
+                <Style Selector="ListBoxItem Border.Form">
+                  <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+                  <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}"/>
+                  <Setter Property="BorderThickness" Value="1"/>
+                  <Setter Property="CornerRadius" Value="7"/>
+                </Style>
+                <Style Selector="ListBoxItem:selected Border.Form">
+                  <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="Form">
+                  <StackPanel Spacing="8" Margin="10,10,10,4">
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{x:Static vm:LevelDocumentViewModel.ComponentTypes}"
+                              SelectedItem="{Binding Type, Mode=TwoWay}"
+                              FontWeight="SemiBold"
+                              AutomationProperties.Name="Component type"/>
+                    <StackPanel IsVisible="{Binding IsTransform}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Classes="Quiet" Text="Position" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PosX, Mode=TwoWay}" AutomationProperties.Name="Position X">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding PosY, Mode=TwoWay}" AutomationProperties.Name="Position Y">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBlock Grid.Row="1" Classes="Quiet" Text="Scale" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ScaleX, Mode=TwoWay}" AutomationProperties.Name="Scale X">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ScaleY, Mode=TwoWay}" AutomationProperties.Name="Scale Y">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBlock Grid.Row="2" Classes="Quiet" Text="Velocity" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding VelX, Mode=TwoWay}" AutomationProperties.Name="Velocity X">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding VelY, Mode=TwoWay}" AutomationProperties.Name="Velocity Y">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBlock Grid.Row="3" Classes="Quiet" Text="Rotation" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Rotation, Mode=TwoWay}" AutomationProperties.Name="Rotation"/>
+                        <TextBlock Grid.Row="4" Classes="Quiet" Text="Layer" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Layer, Mode=TwoWay}" AutomationProperties.Name="Layer"/>
+                      </Grid>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsAnimation}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*" ColumnSpacing="6">
+                        <TextBlock Classes="Quiet" Text="Name" VerticalAlignment="Center"/>
+                        <TextBox Grid.Column="1" Text="{Binding AnimationName, Mode=TwoWay}" AutomationProperties.Name="Animation name"/>
+                      </Grid>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsBoundingBox}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto">
+                        <TextBlock Grid.Row="0" Classes="Quiet" Text="Size" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Width, Mode=TwoWay}" AutomationProperties.Name="Box width">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="W"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding Height, Mode=TwoWay}" AutomationProperties.Name="Box height">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="H"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                      </Grid>
+                      <CheckBox Content="Blocks movement" IsChecked="{Binding BlockMovement, Mode=TwoWay}"/>
+                      <CheckBox Content="Blocks vision" IsChecked="{Binding BlockVision, Mode=TwoWay}"/>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsMovement}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Classes="Quiet" Text="Speed" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Speed, Mode=TwoWay}" AutomationProperties.Name="Speed"/>
+                        <TextBlock Grid.Row="1" Classes="Quiet" Text="Top speed" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding MaxSpeed, Mode=TwoWay}" AutomationProperties.Name="Maximum speed"/>
+                      </Grid>
+                    </StackPanel>
+                    <TextBlock Classes="Quiet" Text="Nothing to set." IsVisible="{Binding IsInput}"/>
+                    <TextBlock Classes="Quiet" Text="This component is edited as JSON." IsVisible="{Binding IsJsonOnly}" TextWrapping="Wrap"/>
+                    <Expander Header="JSON" IsExpanded="False" HorizontalAlignment="Stretch" Margin="-10,0,-6,0">
+                      <TextBox Text="{Binding RawJson, Mode=TwoWay}" AutomationProperties.Name="Component JSON" AcceptsReturn="True"
+                               FontFamily="{DynamicResource CodeFont}" FontSize="12" MinHeight="120" TextWrapping="NoWrap"/>
+                    </Expander>
+                  </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
           </Panel>
-        </Expander>
-        <Grid DockPanel.Dock="Top" ColumnDefinitions="84,*" Margin="12,2,10,8" IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNotNull}}">
-          <TextBlock Classes="Quiet" Text="Entity" VerticalAlignment="Center"/>
-          <TextBox Grid.Column="1" Text="{Binding Level.SelectedLevelEntity.Tag, Mode=TwoWay}" ToolTip.Tip="The name the game's code finds this entity by" AutomationProperties.Name="Entity tag"/>
-        </Grid>
-        <Panel>
-          <theme:EmptyState Title="Nothing selected" Text="Choose an entity in the list or in the picture to see what it is made of."
-                            IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNull}}"/>
-          <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                   AutomationProperties.Name="Components of the selected entity">
-            <ListBox.Styles>
-              <!-- A form to fill in: the selected one gets an outline, so that its text keeps its colours. -->
-              <Style Selector="ListBoxItem">
-                <Setter Property="Padding" Value="0"/>
-                <Setter Property="Margin" Value="2,0,2,8"/>
-                <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
-              </Style>
-              <Style Selector="ListBoxItem Border.Form">
-                <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="7"/>
-              </Style>
-              <Style Selector="ListBoxItem:selected Border.Form">
-                <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
-              </Style>
-            </ListBox.Styles>
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <Border Classes="Form">
-                <StackPanel Spacing="8" Margin="10,10,10,4">
-                  <ComboBox HorizontalAlignment="Stretch"
-                            ItemsSource="{x:Static vm:LevelDocumentViewModel.ComponentTypes}"
-                            SelectedItem="{Binding Type, Mode=TwoWay}"
-                            FontWeight="SemiBold"
-                            AutomationProperties.Name="Component type"/>
-                  <StackPanel IsVisible="{Binding IsTransform}" Spacing="6">
-                    <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-                      <TextBlock Grid.Row="0" Classes="Quiet" Text="Position" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PosX, Mode=TwoWay}" AutomationProperties.Name="Position X">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding PosY, Mode=TwoWay}" AutomationProperties.Name="Position Y">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBlock Grid.Row="1" Classes="Quiet" Text="Scale" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ScaleX, Mode=TwoWay}" AutomationProperties.Name="Scale X">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ScaleY, Mode=TwoWay}" AutomationProperties.Name="Scale Y">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBlock Grid.Row="2" Classes="Quiet" Text="Velocity" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding VelX, Mode=TwoWay}" AutomationProperties.Name="Velocity X">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding VelY, Mode=TwoWay}" AutomationProperties.Name="Velocity Y">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBlock Grid.Row="3" Classes="Quiet" Text="Rotation" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Rotation, Mode=TwoWay}" AutomationProperties.Name="Rotation"/>
-                      <TextBlock Grid.Row="4" Classes="Quiet" Text="Layer" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Layer, Mode=TwoWay}" AutomationProperties.Name="Layer"/>
-                    </Grid>
-                  </StackPanel>
-                  <StackPanel IsVisible="{Binding IsAnimation}" Spacing="6">
-                    <Grid ColumnDefinitions="72,*" ColumnSpacing="6">
-                      <TextBlock Classes="Quiet" Text="Name" VerticalAlignment="Center"/>
-                      <TextBox Grid.Column="1" Text="{Binding AnimationName, Mode=TwoWay}" AutomationProperties.Name="Animation name"/>
-                    </Grid>
-                  </StackPanel>
-                  <StackPanel IsVisible="{Binding IsBoundingBox}" Spacing="6">
-                    <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto">
-                      <TextBlock Grid.Row="0" Classes="Quiet" Text="Size" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Width, Mode=TwoWay}" AutomationProperties.Name="Box width">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="W"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                      <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding Height, Mode=TwoWay}" AutomationProperties.Name="Box height">
-                        <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="H"/></TextBox.InnerLeftContent>
-                      </TextBox>
-                    </Grid>
-                    <CheckBox Content="Blocks movement" IsChecked="{Binding BlockMovement, Mode=TwoWay}"/>
-                    <CheckBox Content="Blocks vision" IsChecked="{Binding BlockVision, Mode=TwoWay}"/>
-                  </StackPanel>
-                  <StackPanel IsVisible="{Binding IsMovement}" Spacing="6">
-                    <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto,Auto">
-                      <TextBlock Grid.Row="0" Classes="Quiet" Text="Speed" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Speed, Mode=TwoWay}" AutomationProperties.Name="Speed"/>
-                      <TextBlock Grid.Row="1" Classes="Quiet" Text="Top speed" VerticalAlignment="Center"/>
-                      <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding MaxSpeed, Mode=TwoWay}" AutomationProperties.Name="Maximum speed"/>
-                    </Grid>
-                  </StackPanel>
-                  <TextBlock Classes="Quiet" Text="Nothing to set." IsVisible="{Binding IsInput}"/>
-                  <TextBlock Classes="Quiet" Text="This component is edited as JSON." IsVisible="{Binding IsJsonOnly}" TextWrapping="Wrap"/>
-                  <Expander Header="JSON" IsExpanded="False" HorizontalAlignment="Stretch" Margin="-10,0,-6,0">
-                    <TextBox Text="{Binding RawJson, Mode=TwoWay}" AutomationProperties.Name="Component JSON" AcceptsReturn="True"
-                             FontFamily="{DynamicResource CodeFont}" FontSize="12" MinHeight="120" TextWrapping="NoWrap"/>
-                  </Expander>
-                </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-        </Panel>
-      </DockPanel>
+        </DockPanel>
+
+        <!-- While the game runs, the level's own entities have nothing to do with the picture. -->
+        <DockPanel IsVisible="{Binding IsShowingGame}">
+          <Border DockPanel.Dock="Top" Classes="PaneHead">
+            <TextBlock Classes="Head" Text="Running entity"/>
+          </Border>
+          <Panel>
+            <theme:EmptyState Title="Nothing selected" Text="Click something in the picture to see what it holds." IsVisible="{Binding !Inspector.HasEntitySelection}"/>
+            <ScrollViewer IsVisible="{Binding Inspector.HasEntitySelection}">
+              <StackPanel Spacing="8" Margin="12,4,12,12">
+                <Grid ColumnDefinitions="84,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+                  <TextBlock Classes="Quiet" Text="Entity"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Inspector.SelectedEntityTag}"/>
+                  <TextBlock Grid.Row="1" Classes="Quiet" Text="Number"/>
+                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Inspector.SelectedEntityId}"/>
+                  <TextBlock Grid.Row="2" Classes="Quiet" Text="Active"/>
+                  <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Inspector.SelectedEntityActive}"/>
+                </Grid>
+                <TextBlock Text="Components" FontWeight="SemiBold" Margin="0,6,0,0"/>
+                <ItemsControl ItemsSource="{Binding Inspector.SelectedEntityComponents}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding}" Margin="0,2"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </Panel>
+        </DockPanel>
+      </Panel>
     </Grid>
   </DockPanel>
 </UserControl>

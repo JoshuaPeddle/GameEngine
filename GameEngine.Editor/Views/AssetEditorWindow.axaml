@@ -56,19 +56,19 @@
           <uc:ProjectEditor DataContext="{Binding ProjectEditor}"/>
         </theme:RailItem>
         <theme:RailItem Header="Level" Kind="Level">
-          <uc:LevelEditor DataContext="{Binding LevelEditor}"/>
+          <theme:Later><Template><uc:LevelEditor DataContext="{Binding LevelEditor}"/></Template></theme:Later>
         </theme:RailItem>
         <theme:RailItem Header="Code" Kind="Code">
-          <uc:CodeAndGraph x:Name="CodeView"/>
+          <theme:Later x:Name="CodeView"><Template><uc:CodeAndGraph/></Template></theme:Later>
         </theme:RailItem>
         <theme:RailItem Header="Textures" Kind="Texture">
-          <uc:TextureEditor DataContext="{Binding TextureEditor}"/>
+          <theme:Later><Template><uc:TextureEditor DataContext="{Binding TextureEditor}"/></Template></theme:Later>
         </theme:RailItem>
         <theme:RailItem Header="Animations" Kind="Animation">
-          <uc:AnimationEditor DataContext="{Binding AnimationEditor}"/>
+          <theme:Later><Template><uc:AnimationEditor DataContext="{Binding AnimationEditor}"/></Template></theme:Later>
         </theme:RailItem>
         <theme:RailItem Header="Images" Kind="Generate" ToolTip.Tip="Make pictures from a description">
-          <uc:ImageGeneratorControl/>
+          <theme:Later><Template><uc:ImageGeneratorControl/></Template></theme:Later>
         </theme:RailItem>
       </TabControl>
 

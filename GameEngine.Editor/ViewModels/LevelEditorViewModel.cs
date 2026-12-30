@@ -311,7 +311,10 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>The canvas came on screen, and shows what it can.</summary>
         public void OnCanvasOpened()
         {
-            if (Showing == LevelViewContent.Level || Level.LevelFilePath != null)
+            // Play was pressed in another view, and the canvas is only here now.
+            if (Showing == LevelViewContent.Game && SceneCatalog.SelectedType is { } type)
+                SceneSelected?.Invoke(type);
+            else if (Showing == LevelViewContent.Level || Level.LevelFilePath != null)
                 ShowLevel();
         }
 

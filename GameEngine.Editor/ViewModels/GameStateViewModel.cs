@@ -87,7 +87,13 @@ namespace GameEngine.Editor.ViewModels
 
         public ReactiveCommand<Unit, Unit> BuildCommand { get; }
 
-        private Task BuildAsync() => Scenes.LoadScenesAsync(forceReload: true);
+        // Whoever asks for a build wants to know what is wrong with it.
+        private async Task BuildAsync()
+        {
+            await Scenes.LoadScenesAsync(forceReload: true);
+            if (Scenes.HasErrors || Scenes.LoadProblem != null)
+                _editor.ShowProblems();
+        }
 
         private async Task PlayOrPauseAsync()
         {

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using GameEngine.Editor.Controls;
 using GameEngine.Editor.Services;
 using GameEngine.Editor.Theme;
 using GameEngine.Editor.ViewModels;
@@ -26,6 +27,11 @@ public partial class AssetEditorWindow : Window
         InitializeComponent();
         _editor = new AssetEditorViewModel(new FilePickerService(this));
         DataContext = _editor;
+        CodeView.Made += made =>
+        {
+            if (made is CodeAndGraph code && EditorSettings.Current.Get(CodeShareSetting) is { } share)
+                code.CodeShare = share;
+        };
         RestoreSize();
         NameWindow();
         _editor.ProjectEditor.PropertyChanged += (_, _) => NameWindow();
@@ -54,8 +60,6 @@ public partial class AssetEditorWindow : Window
 
     private void RestoreSize()
     {
-        if (EditorSettings.Current.Get(CodeShareSetting) is { } share)
-            CodeView.CodeShare = share;
         if (EditorSettings.Current.Get(WidthSetting) is { } width && EditorSettings.Current.Get(HeightSetting) is { } height)
             (Width, Height) = (Math.Max(MinWidth, width), Math.Max(MinHeight, height));
         if (EditorSettings.Current.Get(MaximizedSetting) == 1)
@@ -64,7 +68,8 @@ public partial class AssetEditorWindow : Window
 
     private void KeepSize()
     {
-        EditorSettings.Current.Set(CodeShareSetting, CodeView.CodeShare);
+        if (CodeView.Child is CodeAndGraph code)
+            EditorSettings.Current.Set(CodeShareSetting, code.CodeShare);
         EditorSettings.Current.Set(MaximizedSetting, WindowState == WindowState.Maximized ? 1 : 0);
         if (WindowState != WindowState.Normal)
             return;
