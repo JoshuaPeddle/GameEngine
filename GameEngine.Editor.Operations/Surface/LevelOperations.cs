@@ -110,6 +110,7 @@ internal sealed class LevelOperations(EditorSession session)
             path,
             revision = dryRun == true ? null : ChangeJournal.RevisionOf(full),
             entities = after.Entities.Count,
+            notes = LevelEditing.Notes(changes) is { Count: > 0 } notes ? notes : null,
             warnings = warnings.Length > 0 ? warnings : null
         });
     }

@@ -13,6 +13,7 @@ using GameEngine.Core.Utils;
 using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
+using ReactiveUI.Binding;
 using Unit = ReactiveUI.Primitives.RxVoid;
 
 namespace GameEngine.Editor.ViewModels

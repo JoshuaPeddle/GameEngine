@@ -50,6 +50,33 @@ public class PlayTests
         Assert.That(Directory.Exists(game.Folder), Is.False);
     }
 
+    // Forty million characters and no line break, on both streams, and then the game goes on.
+    [Test]
+    public async Task OutputWithoutEndDoesNotFillTheEditorsMemory()
+    {
+        using var game = await Start("""
+            var line = new byte[1 << 20]; System.Array.Fill(line, (byte)'x');
+            var output = System.Console.OpenStandardOutput(); var errors = System.Console.OpenStandardError();
+            for (int i = 0; i < 40; i++) { output.Write(line); errors.Write(line); }
+            output.Flush(); errors.Flush(); told = "yes";
+            """);
+        long before = GC.GetTotalAllocatedBytes(), held = GC.GetTotalMemory(forceFullCollection: true), most = 0;
+        using (new Timer(_ => most = Math.Max(most, GC.GetTotalMemory(false)), null, 0, 5))
+            for (int i = 0; i < 3; i++) Assert.That(Told(await Tick(game)), Is.EqualTo("yes"), "an answer is found behind whatever the game wrote");
+
+        TestContext.Out.WriteLine($"held {held / 1048576} MB before, {most / 1048576} MB at most, allocated {(GC.GetTotalAllocatedBytes() - before) / 1048576} MB");
+        Assert.That(most - held, Is.LessThan(60 << 20));
+    }
+
+    [Test]
+    public async Task AnOverflowNamesTheMethodAndShowsNoStackLines()
+    {
+        using var game = await Start("Deeper(1);", "private int Deeper(int by) => Deeper(by + 1) + 1;");
+        await Tick(game);
+
+        Assert.That(game.Problem, Does.Contain("Deeper").And.Contain("calls itself").And.Not.Contain("   at ").And.Not.Contain("----"));
+    }
+
     // What the panel tells people on Windows. Should this ever fail, Play can be offered there.
     [Test, Platform("Win")]
     public async Task OnWindowsPlayRefusesByItself()
@@ -103,7 +130,7 @@ public class PlayTests
         using var game = await Start(body, members);
 
         Assert.That(await Tick(game), Is.Null);
-        Assert.That(game.Problem, Does.StartWith("The game closed by itself"));
+        Assert.That(game.Problem, Does.StartWith("The game closed by itself").Or.StartWith("The game overflowed its stack"));
         Assert.That(await Tick(game), Is.Null);
     }
 

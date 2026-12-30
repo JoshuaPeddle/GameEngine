@@ -58,7 +58,7 @@ internal sealed partial class AssetOperations(EditorSession session)
             return new
             {
                 name = animation.Name,
-                file = file == null ? null : $"assets/{file}",
+                file = file == null ? null : InProject(project, file),
                 frameSize = codec == null ? null : $"{codec.Info.Width / animation.Frames}x{codec.Info.Height}",
                 animation.Frames,
                 frameDelayMs = animation.Frames > 1 ? animation.FrameDelayMs : (float?)null,
@@ -75,7 +75,7 @@ internal sealed partial class AssetOperations(EditorSession session)
         return OperationResult.Of($"{animations.Length} animations and {manifest.Sounds.Count} sounds.", new
         {
             animations,
-            sounds = manifest.Sounds.Select(sound => new { sound.Name, file = $"assets/{sound.Path}" }),
+            sounds = manifest.Sounds.Select(sound => new { sound.Name, file = InProject(project, sound.Path) }),
             filesNothingNames = unnamed.Length > 0 ? unnamed : null,
             withoutCredit = AssetSources.WithoutCredit(project, Names(manifest)) is { Count: > 0 } unsourced ? unsourced : null,
             problems = ContentCheck.Run(project)
@@ -126,12 +126,13 @@ internal sealed partial class AssetOperations(EditorSession session)
         if (tones != null)
             return AddSoundAsync(project, name, ToneMaker.ToWav(tones), replace == true, new AssetSource("made from tones", Credit: credit), cancellation);
 
-        if ((pixels?.Draw() ?? shapes?.Draw()) is { } drawn)
+        var notes = new List<string>();
+        if ((pixels?.Draw() ?? shapes?.Draw(notes)) is { } drawn)
         {
             using var image = drawn.Image;
             using var data = image.Encode(SKEncodedImageFormat.Png, 100);
             return AddImageAsync(project, name, data.ToArray(), drawn.Frames, frameDelayMs, replace == true,
-                new AssetSource(pixels != null ? "drawn from pixels" : "drawn from shapes", Credit: credit), cancellation);
+                new AssetSource(pixels != null ? "drawn from pixels" : "drawn from shapes", Credit: credit), cancellation, notes);
         }
 
         var content = file != null ? ReadImport(project, file) : Decode(base64!);
@@ -142,7 +143,8 @@ internal sealed partial class AssetOperations(EditorSession session)
     }
 
     private static async Task<OperationResult> AddImageAsync(
-        OpenProject project, string name, byte[] content, int frames, int? frameDelayMs, bool replace, AssetSource source, CancellationToken cancellation)
+        OpenProject project, string name, byte[] content, int frames, int? frameDelayMs, bool replace, AssetSource source, CancellationToken cancellation,
+        IReadOnlyList<string>? notes = null)
     {
         var (type, size) = CheckImage(content);
         if (frames < 1 || size.Width % frames != 0)
@@ -170,9 +172,9 @@ internal sealed partial class AssetOperations(EditorSession session)
             return Changes(project, manifest, path, content, picture?.Path, animation, source);
         }, cancellation);
 
-        return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}", new
+        return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}{string.Concat((notes ?? []).Take(5).Select(note => " " + note))}", new
         {
-            animation, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, looks = PictureInWords.Of(content), changed
+            animation, file = InProject(project, path), frameWidth = size.Width / frames, frameHeight = size.Height, frames, looks = PictureInWords.Of(content), changed
         }, content.Length <= 1024 * 1024 ? [new OperationImage(animation, content, type == ".png" ? "image/png" : "image/jpeg")] : []);
     }
 
@@ -192,8 +194,11 @@ internal sealed partial class AssetOperations(EditorSession session)
             return Changes(project, manifest, path, content, existing?.Path, sound, source);
         }, cancellation);
 
-        return OperationResult.Of($"Added sound {sound}, {content.Length / 1024.0:0} KB.{Unsourced(source)}", new { sound, file = $"assets/{path}", changed });
+        return OperationResult.Of($"Added sound {sound}, {content.Length / 1024.0:0} KB.{Unsourced(source)}", new { sound, file = InProject(project, path), changed });
     }
+
+    // As the other operations take it, so that it can be passed on.
+    private static string InProject(OpenProject project, string path) => project.Files.Relative(Path.Combine(project.Game.AssetsFolder, path));
 
     private static string Unsourced(AssetSource source) => source.Origin == AssetSources.Imported && source.Credit == null
         ? " If someone else made it, add it again with replace and a credit that names them and the licence."

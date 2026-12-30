@@ -67,9 +67,10 @@ public static partial class ReleaseCheck
                 new ReleaseFinding(FindingKind.Blocker, $"This machine cannot build it: {check.Name}: {check.Detail}", check.Fix ?? "See doctor.", platform)));
         }
 
-        if (platforms.Contains(GamePlatform.Desktop))
-            findings.Add(new ReleaseFinding(FindingKind.Warning,
-                "The desktop window shows the engine's title and icon, which a game cannot change yet.", "None in the project.", GamePlatform.Desktop));
+        if (platforms.Contains(GamePlatform.Desktop) && project.Game.Heads.TryGetValue(GamePlatform.Desktop, out var desktop)
+            && !project.Files.Files(Path.GetDirectoryName(desktop)!).Any(file => file.EndsWith(".cs", StringComparison.Ordinal) && File.ReadAllText(file).Contains("WindowTitle")))
+            findings.Add(new ReleaseFinding(FindingKind.Warning, "The desktop window shows the engine's title.",
+                "Set App.WindowTitle in the desktop project's Program.cs, as new games do. Its icon is icon.png in that project, which project_configure makes; an older project also has to copy it to its output.", GamePlatform.Desktop));
 
         AddPersonalSteps(platforms, findings);
         return [.. findings.OrderBy(finding => finding.Kind)];

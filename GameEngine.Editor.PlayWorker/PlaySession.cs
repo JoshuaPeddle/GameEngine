@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -37,6 +38,9 @@ internal sealed class PlaySession
         _releaseSnapshot = typeof(Engine).GetMethod("ReleaseRenderSnapshot", Type.EmptyTypes)?.CreateDelegate<Action>(engine);
     }
 
+    // For the answer to the first request only.
+    private string? _note;
+
     public static PlaySession Start(string gameAssembly, PlayRequest request, PlayLog log)
     {
         var folder = Path.GetDirectoryName(gameAssembly)!;
@@ -45,7 +49,7 @@ internal sealed class PlaySession
             ? new LevelPreviewScene(request.Level, request.Width ?? 1600, request.Height ?? 1600)
             : CreateScene(context.LoadFromAssemblyPath(gameAssembly), request.Scene);
 
-        ApplySeed(scene, request.Seed);
+        var seedNote = ApplySeed(scene, request.Seed);
 
         var sounds = new SoundRecorder();
         AudioBackends.Factory = () => sounds;
@@ -57,7 +61,7 @@ internal sealed class PlaySession
         engine.Tick(0);
         engine.NotifyFirstPresent();
 
-        return new PlaySession(engine, scene, log, sounds, request.TickRate);
+        return new PlaySession(engine, scene, log, sounds, request.TickRate) { _note = seedNote };
     }
 
     public PlayResponse Handle(PlayRequest request)
@@ -65,23 +69,35 @@ internal sealed class PlaySession
         _tickMilliseconds.Clear();
         _allocatedBytes = 0;
         var images = new List<PlayImage>();
+        var notes = new JsonArray();
+        if (_note != null)
+            notes.Add(_note);
+        _note = null;
 
+        var left = PlayRequest.MostScreenshots;
+        var lastTaken = false;
         for (var index = 0; index < request.Steps.Length; index++)
         {
             var next = index + 1 < request.Steps.Length ? request.Steps[index + 1] : null;
             Run(request.Steps[index], next);
 
-            if (request.Steps[index].Screenshot == true)
+            lastTaken = request.Steps[index].Screenshot == true && left-- > 0;
+            if (lastTaken)
                 images.Add(Capture(request.View));
         }
 
-        if (request.FinalScreenshot && request.Steps.LastOrDefault()?.Screenshot != true)
+        if (left < 0)
+            notes.Add($"Only the first {PlayRequest.MostScreenshots} of {PlayRequest.MostScreenshots - left} screenshots were taken, which is all one call takes. For the others, go on with play_step.");
+
+        if (request.FinalScreenshot && !lastTaken)
             images.Add(Capture(request.View));
 
         var describe = new PlayDescription(_engine, CurrentScene, request.View);
         var state = describe.ToJson(_tick, _tick * _tickSeconds, _problem);
         PlayDescription.AddTimings(state, _tickMilliseconds, _allocatedBytes, images.Count > 0 ? _drawMilliseconds : null);
         PlayDescription.AddLogs(state, _log, _sounds);
+        if (notes.Count > 0)
+            state["notes"] = notes;
 
         return new PlayResponse { Id = request.Id, State = state, Images = [.. images] };
     }
@@ -217,17 +233,18 @@ internal sealed class PlaySession
             : $"This game has no scene called '{name}'. Scenes in this game: {known}.");
     }
 
-    private static void ApplySeed(Scene scene, int? seed)
+    private static string? ApplySeed(Scene scene, int? seed)
     {
         if (seed == null)
-            return;
+            return null;
 
         var property = scene.GetType().GetProperty("Seed", BindingFlags.Instance | BindingFlags.Public);
         if (property is not { CanWrite: true } || property.PropertyType != typeof(int))
-            throw new PlayException(
-                $"{scene.GetType().Name} takes no seed. Give it 'public int Seed {{ get; set; }}' and build its Random from that.");
+            return $"{scene.GetType().Name} takes no seed, so it was played without one, and chance may turn out differently next time. "
+                + "To change that, give it 'public int Seed { get; set; }' and build its Random from that.";
 
         property.SetValue(scene, seed.Value);
+        return null;
     }
 }
 

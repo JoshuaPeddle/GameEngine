@@ -234,6 +234,7 @@ internal sealed class FileOperations(EditorSession session)
 
         var files = new Dictionary<string, (string Path, byte[] Bytes, string Text)>();
         var problems = new List<string>();
+        var levels = project.Game.Levels();
         for (var index = 0; index < edits.Length; index++)
         {
             var file = edits[index].Path ?? path ?? throw new OperationException($"edits[{index}] does not say which file. Give 'path'.");
@@ -254,7 +255,7 @@ internal sealed class FileOperations(EditorSession session)
             if (find.Length == 0)
                 problems.Add($"edits[{index}].find is empty.");
             else if (count == 0)
-                problems.Add($"edits[{index}].find does not occur in {file}. {NearestText.To(find, state.Text)}");
+                problems.Add($"edits[{index}].find does not occur in {file}. {NearestText.To(find, state.Text)}{(levels.Contains(file) ? " For a level, level_edit is easier: it changes entities by number or tag, and whole maps at once, without any text to match." : string.Empty)}");
             else if (edits[index].Times is { } times && times != count)
                 problems.Add($"edits[{index}].find occurs {count} times in {file}, not {times}.");
             else if (count > 1 && edits[index].All != true && edits[index].Times == null)

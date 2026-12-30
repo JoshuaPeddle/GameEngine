@@ -161,6 +161,7 @@ for code you do not trust.** The panel says so beside the button, before the fir
   macOS. **Play is not available on Windows yet:** .NET there does not take these folders from the
   environment. The button is off and says why, and the worker refuses as well, as checked on a Windows machine.
 - **A clean environment.** Keys and tokens in the editor's environment are not passed on.
+- **What it costs to start.** The project's whole content is copied for each Play, 23 MB for the demo.
 - **What still gets out.** A game that writes to a full path, or uses the network, does that for real.
 - **Counting changes nothing.** The tracer may do two things: put a counting statement between the
   game's statements, and pass a finished value through a method that hands back the same value. It

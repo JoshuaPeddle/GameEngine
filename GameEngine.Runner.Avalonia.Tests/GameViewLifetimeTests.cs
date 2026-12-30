@@ -204,6 +204,33 @@ public class GameViewLifetimeTests
         });
     }
 
+    // An engine's loop runs on a thread of its own and may ask for one more frame after its view is
+    // gone. Whoever first asks Avalonia for the UI thread's dispatcher becomes that thread.
+    [Test]
+    public async Task AnEngineThatIsLateDoesNotTakeOverTheNextApplication()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessAppBuilder));
+        var ask = await session.Dispatch(() =>
+        {
+            using var engine = new Engine(null, audioEnabled: false, new DelegateAssetSource(_ => Stream.Null));
+            var window = WindowWith(new GameView { Engine = engine });
+            var action = engine.InvalidateAction!;
+            window.Content = null;
+            return action;
+        }, CancellationToken.None);
+
+        Dispatcher? owned = null;
+        var loop = new Thread(() =>
+        {
+            ask();
+            owned = Dispatcher.FromThread(Thread.CurrentThread);
+        });
+        loop.Start();
+        loop.Join();
+
+        Assert.That(owned, Is.Null);
+    }
+
     [AvaloniaTest]
     public void TwoViewsRunSideBySideAndReleaseOnlyTheirOwnEngine()
     {

@@ -248,6 +248,10 @@ public class LogicPanelTests
         Assert.That(play.IsEnabled, Is.False);
         Assert.That(Said(), Does.Contain("Play is not available on Windows yet").And.Not.Contain("sandbox"));
 
+        // However it is started.
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+        Assert.That((panel.IsPlaying, panel.Status), Is.EqualTo((false, "Play is not available on Windows yet: the game would use your real saves instead of a temporary folder.")));
+
         panel.AllowRealSaves = true;
         Assert.That(play.IsEnabled, Is.True);
         Assert.That(Said(), Does.Contain("not a sandbox"));
