@@ -63,7 +63,7 @@ namespace GameEngine.Demo
             score.AddComponent(new CBoundingBox(new Vec2(200, 50), false, false));
             score.AddComponent(new CText("Score: 0", 32));
 
-            AddFood(entityManager);
+            AddFood(entityManager, cSnake);
             CreateBoundingEntities(entityManager);
             _resetScene = ResetScene;
         }
@@ -168,7 +168,7 @@ namespace GameEngine.Demo
                 scoreText.Text = $"Score: {cSnake.Score}";
             }
 
-            AddFood(entityManager);
+            AddFood(entityManager, cSnake);
         }
   
         private void GrowSnake(EntityManager entityManager, CSnake cSnake)
@@ -184,16 +184,32 @@ namespace GameEngine.Demo
             cSnake.Segments.Add(bodySegment);
         }
 
-        private void AddFood(EntityManager entityManager)
+        private void AddFood(EntityManager entityManager, CSnake cSnake)
         {
-            var random = new Random();
-            var x = random.Next(1, _width-1) * 40;
-            var y = random.Next(1, _height-1) * 40;
+            var snake = new List<Vec2>();
+            foreach (var segment in cSnake.Segments)
+                snake.Add(segment.GetComponent<CTransform>().Position);
+
+            if (PlaceForFood(new Random(), snake, _width, _height) is not { } place)
+                return;
 
             var food = entityManager.CreateEntity("Food");
-            food.AddComponent(new CTransform(new Vec2(x, y)));
+            food.AddComponent(new CTransform(place));
             food.AddComponent(new CBoundingBox(new Vec2(40, 40), false, false));
             food.AddComponent(new CAnimation(Assets.GetAnimation("SnakeFood")));
+        }
+
+        // Never under the snake, where it could not be seen and reaching it would end the game.
+        // Nothing when the snake fills the whole field.
+        public static Vec2? PlaceForFood(Random random, List<Vec2> snake, int width, int height)
+        {
+            var free = new List<Vec2>();
+            for (int x = 1; x < width - 1; x++)
+                for (int y = 1; y < height - 1; y++)
+                    if (!snake.Contains(new Vec2(x * 40, y * 40)))
+                        free.Add(new Vec2(x * 40, y * 40));
+
+            return free.Count == 0 ? null : free[random.Next(free.Count)];
         }
 
         private static void UpdateSnakeHeadRotation(Vec2 direction, CTransform headTransform)

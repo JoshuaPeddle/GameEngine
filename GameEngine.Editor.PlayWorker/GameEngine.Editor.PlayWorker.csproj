@@ -1,8 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- The program that ships it is packed once per platform; this is the same for all of them. -->
+    <!-- One build for every platform. Otherwise publishing the editor or the tool for one platform
+         builds this twice, with and without it, and fails on the two copies. -->
     <IsRidAgnostic>true</IsRidAgnostic>
+    <!-- dotnet starts its assembly, so it needs no program file of its own. -->
     <UseAppHost>false</UseAppHost>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

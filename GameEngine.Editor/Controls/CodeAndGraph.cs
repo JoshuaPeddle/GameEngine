@@ -35,7 +35,7 @@ namespace GameEngine.Editor.Controls
         private const double RoomForBoth = 1000;
 
         private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,5,*"), RowDefinitions = new RowDefinitions("*,Auto") };
-        private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#333"), ResizeDirection = GridResizeDirection.Columns };
+        private readonly GridSplitter _splitter = new() { Background = Brush.Parse("#4A5060"), ResizeDirection = GridResizeDirection.Columns };
         private readonly ToggleButton _toggle = new() { Content = "Graph", IsChecked = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 12, 4), Padding = new Thickness(12, 2) };
         private readonly DispatcherTimer _clock;
         private readonly Dictionary<string, CodeEditorViewModel> _opened = new();
@@ -77,6 +77,8 @@ namespace GameEngine.Editor.Controls
                 PointAt(0);
             };
 
+            ToolTip.SetTip(_splitter, "Drag to give the code or the graph more room");
+            AutomationProperties.SetName(_splitter, "Border between code and graph");
             Grid.SetColumn(_splitter, 1);
             Grid.SetColumn(Graph, 2);
             Grid.SetRow(_toggle, 1);
@@ -319,6 +321,10 @@ namespace GameEngine.Editor.Controls
                 Graph.Tell(problem!);
                 return;
             }
+
+            // In a small window the code is behind the graph, and going to a line means seeing it.
+            if (!_code.IsVisible)
+                _toggle.IsChecked = false;
 
             // The code panel shows a file's text a moment after it was read.
             Dispatcher.UIThread.Post(() =>
