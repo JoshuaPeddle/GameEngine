@@ -607,6 +607,8 @@ public class LogicGraphTests
             Shown(true);
             with.Add(Type(20));
             keysWith.Add(keyPress);
+            // Or the last graph would land in a round that is meant to be without one.
+            Wait(() => _panel.IsSettled, 60);
             Shown(false);
             without.Add(Type(20));
             keysWithout.Add(keyPress);
