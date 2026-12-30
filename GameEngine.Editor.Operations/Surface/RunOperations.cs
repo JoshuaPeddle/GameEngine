@@ -146,7 +146,9 @@ internal sealed class RunOperations(EditorSession session)
                 failures = outcome.Failures.Count > 0 ? outcome.Failures : null,
                 failuresNotShown = NotShown(outcome.Failed, outcome.Failures.Count),
                 errors = outcome.Errors.Count > 0 ? outcome.Errors.Take(MaxDiagnostics) : null,
-                errorsNotShown = NotShown(outcome.Errors.Count, MaxDiagnostics)
+                errorsNotShown = NotShown(outcome.Errors.Count, MaxDiagnostics),
+                warnings = outcome.Warnings.Count > 0 ? outcome.Warnings.Take(MaxDiagnostics) : null,
+                warningsNotShown = NotShown(outcome.Warnings.Count, MaxDiagnostics)
             });
         }, cancellation);
     }

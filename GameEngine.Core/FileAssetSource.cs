@@ -25,6 +25,11 @@ namespace GameEngine.Core
         public Stream Open(string path)
         {
             ArgumentException.ThrowIfNullOrEmpty(path);
+            return ScriptStats.Read(path, OpenFile);
+        }
+
+        private Stream OpenFile(string path)
+        {
             var file = Locate(path);
 
             if (ConfinedToBase && !RealPath.IsInside(RealPath.Of(baseDirectory), RealPath.Of(file)))

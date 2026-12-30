@@ -11,7 +11,7 @@ public sealed record TestFailure(string Name, string Message, string? Where);
 
 public sealed record TestOutcome(
     bool Succeeded, int Passed, int Failed, int Skipped, double Seconds,
-    IReadOnlyList<TestFailure> Failures, IReadOnlyList<BuildDiagnostic> Errors);
+    IReadOnlyList<TestFailure> Failures, IReadOnlyList<BuildDiagnostic> Errors, IReadOnlyList<BuildDiagnostic> Warnings);
 
 public static partial class TestRunner
 {
@@ -41,7 +41,8 @@ public static partial class TestRunner
             outcomes.Sum(outcome => outcome.Skipped),
             Math.Round(outcomes.Sum(outcome => outcome.Seconds), 1),
             [.. outcomes.SelectMany(outcome => outcome.Failures)],
-            [.. outcomes.SelectMany(outcome => outcome.Errors)]);
+            [.. outcomes.SelectMany(outcome => outcome.Errors)],
+            [.. outcomes.SelectMany(outcome => outcome.Warnings).Distinct()]);
     }
 
     private static async Task<TestOutcome> RunOneAsync(
@@ -59,13 +60,20 @@ public static partial class TestRunner
             var outcome = await ProcessRunner.RunAsync(ProcessRunner.DotNet, arguments, project.Files.Root, timeout, cancellation,
                 line => progress.Latest = line, project.PassedEnvironment);
 
+            var found = BuildDiagnostic.Parse(outcome.Output, project.Files);
+            IReadOnlyList<BuildDiagnostic> warnings =
+            [
+                .. KeptWarnings.In(project, project.Game.Folder, found),
+                .. KeptWarnings.In(project, Path.GetDirectoryName(Path.Combine(project.Files.Root, tests))!, found)
+            ];
+
             var file = Path.Combine(results, "results.trx");
             if (File.Exists(file))
-                return Read(file, outcome, project.Files);
+                return Read(file, outcome, project.Files) with { Warnings = warnings };
 
-            var errors = BuildDiagnostic.Parse(outcome.Output, project.Files).Where(diagnostic => diagnostic.IsError).ToArray();
+            var errors = found.Where(diagnostic => diagnostic.IsError).ToArray();
             if (errors.Length > 0)
-                return new TestOutcome(false, 0, 0, 0, outcome.Duration.TotalSeconds, [], errors);
+                return new TestOutcome(false, 0, 0, 0, outcome.Duration.TotalSeconds, [], errors, warnings);
 
             throw new OperationException(outcome.ExitCode == 0 && filter != null
                 ? $"No test name contains '{filter}'."
@@ -97,7 +105,7 @@ public static partial class TestRunner
 
         var failed = Count("Failed");
         return new TestOutcome(outcome.ExitCode == 0 && failed == 0, Count("Passed"), failed,
-            results.Count - Count("Passed") - failed, outcome.Duration.TotalSeconds, failures, []);
+            results.Count - Count("Passed") - failed, outcome.Duration.TotalSeconds, failures, [], []);
     }
 
     private static string? Where(string? stack, ConfinedFolder files)

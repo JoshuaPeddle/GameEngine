@@ -81,9 +81,17 @@ namespace GameEngine.Core
             SKSamplingOptions sampling = isDownscaling
                 ? new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)
                 : new SKSamplingOptions(SKCubicResampler.Mitchell);
-            var scaledBitmap = texture.Resize(
-                new SKImageInfo((int)_scaleSize.X, (int)_scaleSize.Y),
-                sampling);
+            var stats = ScriptStats.Current;
+            var began = stats?.Begin() ?? default;
+            SKBitmap scaledBitmap;
+            try
+            {
+                scaledBitmap = texture.Resize(
+                    new SKImageInfo((int)_scaleSize.X, (int)_scaleSize.Y),
+                    sampling);
+            }
+            finally { stats?.End(began, ScriptOperation.AssetDecode, detail: null); }
+
             texture = scaledBitmap;
             frameWidth = texture.Width / frames;
             frameHeight = texture.Height;

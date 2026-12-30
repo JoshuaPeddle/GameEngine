@@ -1,5 +1,6 @@
 using GameEngine.Core.Systems;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace GameEngine.Core
 {
@@ -33,6 +34,13 @@ namespace GameEngine.Core
         /// </summary>
         protected Assets LoadAssets(string manifestPath = AssetManifest.DefaultFileName) =>
             Running.LoadAssets(manifestPath);
+
+        /// <summary>
+        /// Names the rest of the enclosing block in a script report, after the method it is in:
+        /// <c>using var _ = Measure();</c> It does nothing until the engine keeps script stats.
+        /// </summary>
+        protected ScriptMeasurement Measure([CallerMemberName] string name = "") =>
+            Engine?.ScriptStats?.Measure(name) ?? default;
 
         /// <summary>
         /// Moves the game to another scene before the next frame. Does nothing once this scene is

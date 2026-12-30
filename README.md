@@ -367,6 +367,11 @@ reset — plus per-scene checks on what each demo exists to show.
 deterministically without starting a thread, and both run loops are built on it,
 so the harness exercises the same path the runners do.
 
+When a frame is slow, `engine.StartScriptStats()` measures game logic and
+`engine.StopScriptStats()` returns a report that names what was slow and who asked for it. See
+[docs/19-script-reports.md](docs/19-script-reports.md). The compiler warns about common mistakes as
+`GAME001` to `GAME007`; see [docs/20-analyzer.md](docs/20-analyzer.md).
+
 ## Known limitations
 
 - Audio backends are available for iOS (AVFoundation), Android
