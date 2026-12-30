@@ -1,0 +1,8 @@
+Half a kilometre square of Stratford, Ontario, in metres around latitude 43.3700, longitude -80.9900 (NAD83(CSRS), CGVD2013).
+
+ground.u16.gz    Bare ground heights at 1 m, only within 34 m of a street. value * 0.01 - 100, 0 = no data. 501 x 501, row 0 north.
+                 HRDEM lidar, ON-Upper_Thames_Grand_River_2025-1m, Natural Resources Canada, cut out and resampled.
+                 Contains information licensed under the Open Government Licence - Canada.
+                 https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995
+streets.geojson  Street lines without names; widths are assumed. (c) OpenStreetMap contributors, Open Database License 1.0.
+                 https://www.openstreetmap.org/copyright  This file stays under the ODbL.

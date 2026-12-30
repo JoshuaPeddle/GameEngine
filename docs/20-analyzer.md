@@ -27,9 +27,16 @@ It needs the .NET 10 SDK or later. Nothing is added to the built game.
 | GAME001, GAME003, GAME005 | Fail the build |
 | GAME002, GAME004, GAME006, GAME007 | Stay warnings |
 
-The second group has only met this repository's games and one other. They stay warnings, wherever
-the engine is used, until they have proved themselves on more. `GameEngine.Core.targets` lists them
-in `WarningsNotAsErrors`.
+The second group has only met this repository's games and one other. A project that treats warnings
+as errors does not fail on them unasked, wherever the engine is used, until they have proved
+themselves on more. `GameEngine.Core.targets` sees to that, whatever `WarningsNotAsErrors` is set to.
+
+- **To make one fail the build**, set `dotnet_diagnostic.GAME002.severity = error` in `.editorconfig`, or
+  name it in `WarningsAsErrors`. Set for some files only, the rule fails in those and is not shown
+  in the rest.
+- **`dotnet build -warnaserror` fails on all of them.** MSBuild applies that switch after the
+  compiler has finished, and does not tell a project about it. Add `-p:GameEngineSoftRules=false`,
+  which leaves the four as suggestions that are not printed.
 
 Turn any rule off with `<NoWarn>$(NoWarn);GAME004</NoWarn>`, with
 `dotnet_diagnostic.GAME004.severity = none` in `.editorconfig`, or for one place with
@@ -90,16 +97,18 @@ Not a fault, but a sign of one: it is the form that turns into GAME003 when the 
 Reported only when the callback leaves its component alone and nothing in the project removes such a
 component, since that would end the binding. The two differ in one more way: `OnPressed` throws when
 no key is mapped to the action yet. The fix is therefore offered only after a `MapKeys` for the same
-action that certainly runs first.
+action that certainly runs first, with no `RemoveAction` in between.
 
 ### GAME005
 
 `Active = false` and `Destroy()` remove an entity for good at the end of the frame. Setting `Active`
 back to true after that does nothing. Create a new entity, or hide this one with `ShouldDraw`.
 
-Within the same frame it does take the removal back, so it is not reported where the same method, or
-one it has called, may have removed an entity first. A removal and its undoing in two methods that do
-not call each other is still reported; suppress it there.
+Within the same frame it does take the removal back, and on an entity just created it is harmless. It
+is not reported where the same class may have done either first: in the method, in one it calls, or
+in one that calls it. Nor is it reported for an entity handed to a method that other classes can
+call. One doubt is left: an entity that a system of the game removes earlier in the frame. Suppress
+the rule at a line that relies on that, with `#pragma warning disable GAME005`.
 
 ### GAME006
 
@@ -111,7 +120,7 @@ to another scene.
 ### GAME007
 
 `GetEntities()` walked in every frame with a filter that `GetEntitiesWithTag` or
-`GetEntitiesWithComponents<T>` answers from a cache. A walk inside a loop is not reported, because
+`GetEntitiesWithComponents<T>` answers from a cache, in a `foreach`, a `for` over the index or a LINQ call. A walk inside a loop is not reported, because
 the game may need every pair; the script report counts those.
 
 ### What counts as every frame
