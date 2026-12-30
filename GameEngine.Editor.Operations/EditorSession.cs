@@ -11,8 +11,8 @@ public sealed record EditorSessionOptions
     /// <summary>Extra folders that files may be imported from, never written to.</summary>
     public string[] ImportFolders { get; init; } = [];
 
-    /// <summary>The only environment variables that a caller may name as holding a signing key or password.</summary>
-    public string[] SigningVariables { get; init; } = [];
+    /// <summary>The user's signing files, each naming a keystore and its passwords. Callers choose one by its name.</summary>
+    public string[] SigningFiles { get; init; } = [];
 
     /// <summary>Environment variables to share with builds, tests and running games, which otherwise see only the usual ones.</summary>
     public string[] PassEnvironment { get; init; } = [];
@@ -39,11 +39,8 @@ public sealed class EditorSession : IAsyncDisposable
             throw new OperationException(
                 $"'{options.ProjectsFolder}' is too broad to be the projects folder. Choose a folder that holds only games.");
 
-        if (options.SigningVariables.Intersect(options.PassEnvironment).FirstOrDefault() is { } both)
-            throw new OperationException($"{both} is declared for signing and also shared with builds, which must not see it. Choose one.");
-
-        Secrets = new Secrets(options.SigningVariables);
-        Jobs = new JobBoard(Secrets);
+        Signing = new SigningFiles(options.SigningFiles, Projects);
+        Jobs = new JobBoard(Signing);
         Packages = EnginePackages.Find(options.EnginePackages);
         _ = Task.Run(() => SessionFolders.DeleteAbandoned(options.StateFolder));
     }
@@ -56,7 +53,7 @@ public sealed class EditorSession : IAsyncDisposable
 
     public EnginePackages? Packages { get; }
 
-    public Secrets Secrets { get; }
+    public SigningFiles Signing { get; }
 
     public JobBoard Jobs { get; }
 

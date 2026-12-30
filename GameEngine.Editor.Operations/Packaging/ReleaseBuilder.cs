@@ -13,16 +13,23 @@ public sealed record ReleasePackage(string Path, long Bytes, string Sha256, stri
 
 public sealed record ReleaseOutcome(ReleasePackage? Package, IReadOnlyList<BuildDiagnostic> Diagnostics, double Seconds, string Log);
 
-public sealed record ReleaseOrder(GamePlatform Platform, string? Runtime, bool AppBundle, AndroidSigning? Android, IosSigning? Ios);
+public sealed record ReleaseOrder(GamePlatform Platform, string? Runtime, bool AppBundle, string? AndroidKey, IosSigning? Ios);
 
-public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
+public sealed class ReleaseBuilder(OpenProject project, SigningFiles signing)
 {
     public static readonly string[] DesktopRuntimes = ["osx-arm64", "osx-x64", "win-x64", "win-arm64", "linux-x64", "linux-arm64"];
 
     private const string OutputFolder = "artifacts";
 
+
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(40);
     private static readonly TimeSpan LockPatience = TimeSpan.FromMinutes(10);
+
+    // Everything a release build makes on the way, some hundred megabytes, goes here and not into
+    // the project's own bin and obj. It belongs to the session, which deletes it, or the next
+    // session does if this one is killed. Nothing in the project has to be told apart from the
+    // user's own files.
+    private string _intermediate = string.Empty;
 
     private string PackageName => $"{project.Game.Name}-{new ProjectSettings(project).Read().Version ?? "1.0"}";
 
@@ -31,8 +38,8 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         using var held = await project.State.LockAsync("build", LockPatience, cancellation);
         var temporary = Path.Combine(project.SessionFolder, "release-" + Guid.NewGuid().ToString("n")[..6]);
         var work = Path.Combine(temporary, "out");
+        _intermediate = Path.Combine(temporary, "build");
         Directory.CreateDirectory(temporary);
-        var alreadyThere = BuildFolders().Where(Directory.Exists).ToHashSet();
         try
         {
             return order.Platform switch
@@ -46,17 +53,8 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         finally
         {
             Directory.Delete(temporary, recursive: true);
-
-            // Hundreds of megabytes per platform that nothing needs once there is a package.
-            foreach (var folder in BuildFolders().Where(folder => !alreadyThere.Contains(folder) && Directory.Exists(folder)))
-                Directory.Delete(folder, recursive: true);
         }
     }
-
-    private IEnumerable<string> BuildFolders() => project.Game.Heads.Values
-        .Select(head => Path.GetDirectoryName(Path.Combine(project.Files.Root, head))!).Append(project.Game.Folder).Distinct()
-        .SelectMany(folder => new[] { Path.Combine(folder, "bin", "Release"), Path.Combine(folder, "obj", "Release") })
-        .Where(project.Files.Contains);
 
     private async Task<ReleaseOutcome> DesktopAsync(ReleaseOrder order, string work, JobBoard.Progress progress, CancellationToken cancellation)
     {
@@ -108,7 +106,7 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         var signer = new PackageSigner(JavaKit.Find()!.Value.Folder, Doctor.AndroidSdkFolder(), temporary);
 
         progress.Latest = "Looking at the key.";
-        var wanted = order.Android == null ? null : await signer.FindKeyAsync(order.Android, secrets, cancellation);
+        var wanted = order.AndroidKey == null ? null : await signer.FindKeyAsync(signing.Open(order.AndroidKey), cancellation);
 
         var outcome = await RunAsync(
         [
@@ -124,15 +122,21 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
         var package = Path.Combine(temporary, "package" + extension);
         File.Move(built, package);
         progress.Latest = "Signing it.";
+        var alias = string.Empty;
         if (wanted != null)
-            await signer.SignAsync(package, order.Android!, secrets, wanted, cancellation);
+        {
+            var key = signing.Open(order.AndroidKey!);
+            alias = key.Alias;
+            await signer.SignAsync(package, key, wanted, cancellation);
+        }
 
         // What is said about the signature is what the finished file says, never what was asked for.
         var signature = await signer.ReadAsync(package, cancellation) switch
         {
             null => "unsigned: phones and Google Play refuse it",
             { IsDebugKey: true } => "debug key: installs on a phone for testing; Google Play refuses it",
-            { } by when by == wanted => $"release key '{order.Android!.KeyAlias}' of {by.Owner}, certificate SHA-256 {by.Sha256}",
+            { } by when by.Sha256 == wanted?.Signs.Sha256 => $"release key '{alias}' of {wanted.Signs.Owner}, valid until {wanted.Expires:yyyy-MM-dd}, certificate SHA-256 {by.Sha256}"
+                + (!wanted.EndsTooEarlyForGooglePlay ? string.Empty : ". GOOGLE PLAY REFUSES THIS KEY: it has to be valid until after 22 October 2033"),
             { } by => $"the key of {by.Owner}, which was not asked for here; certificate SHA-256 {by.Sha256}"
         };
 
@@ -188,7 +192,7 @@ public sealed class ReleaseBuilder(OpenProject project, Secrets secrets)
     private async Task<ProcessOutcome> RunAsync(IReadOnlyList<string> arguments, JobBoard.Progress progress, CancellationToken cancellation)
     {
         progress.Latest = "Building.";
-        return await ProcessRunner.RunAsync(ProcessRunner.DotNet, [.. arguments, "-nologo", "-v", "minimal"], project.Files.Root, Patience, cancellation,
+        return await ProcessRunner.RunAsync(ProcessRunner.DotNet, [.. arguments, "-p:UseArtifactsOutput=true", $"-p:ArtifactsPath={_intermediate}", "-nologo", "-v", "minimal"], project.Files.Root, Patience, cancellation,
             line => progress.Latest = line.Trim(), project.PassedEnvironment);
     }
 

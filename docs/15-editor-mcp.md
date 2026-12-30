@@ -254,22 +254,32 @@ Names, arguments and descriptions come from the code; this is the map.
 | iOS | `.ipa` when signed, a simulator app otherwise | Not built: the iOS workload here needs Xcode 26.6 and this Mac has 27.2, which `doctor` reports |
 
 Without a signing key an Android package gets a debug key, which installs on a phone and which
-Google Play refuses. To sign, put the keystore's path and passwords in environment variables where
-the client starts the server, declare each with `--signing-variable NAME`, and give `release_build`
-the *names*. No other variable can be named.
+Google Play refuses. To sign, the user makes a file in the form of Google's `keystore.properties`,
+outside the projects folder, runs `chmod 600` on it, and starts the server with `--signing-file` and
+its path. `release_build` then takes the file's name, such as `"androidSigning": "upload"`:
 
-- The key is looked up before the build, so a wrong password or alias is reported in a second, in
-  plain words.
-- Signing is a separate step after the build, done by the tools of Java and Android. The project's
-  own build never sees a password: its targets can run anything, and hiding a value in what they
-  print would not stop one that encodes it first.
+```properties
+storeFile=upload.keystore
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+- The key is looked up before the build, so a wrong password, a wrong alias or a key that has run out
+  is reported in a second, in plain words. A key that ends before 22 October 2033, which is too early
+  for Google Play, still signs, and the answer says so.
+- Signing is a separate step after the build. Passwords are read from the file for that step only, and
+  are in no environment while a project is being built.
+- **A build can still get at them.** It runs with your rights, so it can read what you can read, the
+  signing file included. Build a project you do not trust in the container (`mcp.Dockerfile`), with no
+  keys in it.
 - `signing` in the answer is read back from the finished file. A package that does not carry the
   key that was asked for is not kept.
-- Should a declared value turn up in an answer, an error, the activity log or a stored job result
-  all the same, it is replaced by its variable's name.
+- Should a password turn up in an answer, an error, the activity log or a stored job result all the
+  same, it is masked. A build that disguises one gets past that.
 
-A release build deletes its temporary files and the `Release` folders under `bin` and `obj` that it
-made, which come to hundreds of megabytes. The next release build takes as long as the first.
+A release build works in the session's own folder and adds nothing to the project but the package. It
+starts from nothing each time, so the second one takes as long as the first.
 
 ### What the editor can do, and with what
 

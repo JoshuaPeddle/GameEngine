@@ -48,7 +48,7 @@ public sealed class Operation
         try
         {
             var result = await RunAsync(Bind(arguments, cancellation), cancellation);
-            _session.Secrets.Hide(result.Data);
+            _session.Signing.Hide(result.Data);
 
             // A job is worth one line, saying how it ended, whenever that is.
             if (result.Data["status"]?.GetValue<string>() == "running" && !Facts.ReadOnly)
@@ -62,16 +62,16 @@ public sealed class Operation
         catch (OperationException problem)
         {
             Record(false, problem.Message, []);
-            var hidden = _session.Secrets.Hide(problem.Message);
+            var hidden = _session.Signing.Hide(problem.Message);
             if (hidden == problem.Message)
                 throw;
             throw new OperationException(hidden);
         }
         catch (Exception problem) when (problem is not OperationCanceledException)
         {
-            var message = _session.Secrets.Hide($"{Name} failed unexpectedly: {problem.GetType().Name}: {problem.Message}");
+            var message = _session.Signing.Hide($"{Name} failed unexpectedly: {problem.GetType().Name}: {problem.Message}");
             Record(false, message, []);
-            throw new UnexpectedException(message, _session.Secrets.Hide(problem.ToString()));
+            throw new UnexpectedException(message, _session.Signing.Hide(problem.ToString()));
         }
     }
 
@@ -138,7 +138,7 @@ public sealed class Operation
     private void Record(bool succeeded, string summary, IReadOnlyList<string> files)
     {
         if (!Facts.ReadOnly)
-            _session.Current?.Activity.Record(Name, succeeded, _session.Secrets.Hide(summary), files);
+            _session.Current?.Activity.Record(Name, succeeded, _session.Signing.Hide(summary), files);
     }
 
     private static string[] Changed(OperationResult result) =>

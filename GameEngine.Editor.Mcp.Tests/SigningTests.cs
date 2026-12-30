@@ -14,13 +14,10 @@ public class SigningTests
 
     private TemporaryFolder _temporary = null!;
     private PackageSigner _signer = null!;
-    private Secrets _secrets = null!;
     private string _java = null!;
 
-    private static AndroidSigning Upload => new()
-    {
-        KeystoreVariable = "GE_TEST_STORE", KeystorePasswordVariable = "GE_TEST_PASSWORD", KeyAlias = "upload"
-    };
+    private SigningKey Key(string alias, string password = Password) =>
+        new(Path.Combine(_temporary.Path, "test.keystore"), password, alias, password);
 
     [OneTimeSetUp]
     public async Task MakeKeys()
@@ -34,28 +31,29 @@ public class SigningTests
         _java = java.Folder;
         _temporary = new TemporaryFolder();
         _signer = new PackageSigner(_java, Doctor.AndroidSdkFolder(), _temporary.Path);
-        _secrets = new Secrets(["GE_TEST_STORE", "GE_TEST_PASSWORD", "GE_TEST_WRONG"]);
-        Environment.SetEnvironmentVariable("GE_TEST_STORE", Path.Combine(_temporary.Path, "test.keystore"));
-        Environment.SetEnvironmentVariable("GE_TEST_PASSWORD", Password);
-        Environment.SetEnvironmentVariable("GE_TEST_WRONG", "not-the-password");
         await MakeKey("upload", "CN=Upload Key");
         await MakeKey("other", "CN=Android Debug,O=Android,C=US");
+        await MakeKey("curve", "CN=Curve Key", "-keyalg", "EC", "-groupname", "secp256r1");
+        await MakeKey("old", "CN=Old Key", "-keyalg", "RSA", "-startdate", "-60d", "-validity", "35");
     }
 
     [OneTimeTearDown]
-    public void Clean()
+    public void Clean() => _temporary?.Dispose();
+
+    private async Task MakeKey(string alias, string owner, params string[] kind)
     {
-        foreach (var name in new[] { "GE_TEST_STORE", "GE_TEST_PASSWORD", "GE_TEST_WRONG" })
-            Environment.SetEnvironmentVariable(name, null);
-        _temporary?.Dispose();
+        string[] arguments = ["-genkeypair", "-keystore", Path.Combine(_temporary.Path, "test.keystore"), "-storepass", Password, "-alias", alias, "-dname", owner,
+            .. kind.Length > 0 ? kind : ["-keyalg", "RSA", "-keysize", "2048"], .. kind.Contains("-validity") ? Array.Empty<string>() : ["-validity", "10000"]];
+        var made = await ProcessRunner.RunAsync(Path.Combine(_java, "bin", "keytool"), arguments, _temporary.Path, TimeSpan.FromMinutes(1), default);
+        Assert.That(made.ExitCode, Is.Zero, made.Tail(5));
     }
 
-    private async Task MakeKey(string alias, string owner)
+    private string SigningFile(string name, string content)
     {
-        var made = await ProcessRunner.RunAsync(Path.Combine(_java, "bin", "keytool"),
-            ["-genkeypair", "-keystore", Path.Combine(_temporary.Path, "test.keystore"), "-storepass", Password, "-alias", alias, "-dname", owner,
-                "-keyalg", "RSA", "-keysize", "2048", "-validity", "30"], _temporary.Path, TimeSpan.FromMinutes(1), default);
-        Assert.That(made.ExitCode, Is.Zero, made.Tail(5));
+        var file = _temporary.Write(name, content);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return file;
     }
 
     private string Bundle(string name)
@@ -67,23 +65,23 @@ public class SigningTests
         return path;
     }
 
-    [Test]
-    public async Task ThePackageCarriesTheKeyThatWasAskedForWhateverItCarriedBefore()
+    [TestCase("upload", "Upload Key")]
+    [TestCase("curve", "Curve Key")]
+    public async Task ThePackageCarriesTheKeyThatWasAskedForWhateverItCarriedBefore(string alias, string owner)
     {
-        var package = Bundle("twice");
-        var debug = Upload with { KeyAlias = "other" };
-        await _signer.SignAsync(package, debug, _secrets, await _signer.FindKeyAsync(debug, _secrets, default), default);
+        var package = Bundle("twice-" + alias);
+        await _signer.SignAsync(package, Key("other"), await _signer.FindKeyAsync(Key("other"), default), default);
         var before = await _signer.ReadAsync(package, default);
 
-        var wanted = await _signer.FindKeyAsync(Upload, _secrets, default);
-        await _signer.SignAsync(package, Upload, _secrets, wanted, default);
+        var wanted = await _signer.FindKeyAsync(Key(alias), default);
+        await _signer.SignAsync(package, Key(alias), wanted, default);
         var after = await _signer.ReadAsync(package, default);
 
         Assert.Multiple(() =>
         {
             Assert.That(before!.IsDebugKey, Is.True);
-            Assert.That(after, Is.EqualTo(wanted));
-            Assert.That(after!.Owner, Does.Contain("Upload Key"));
+            Assert.That(after!.Sha256, Is.EqualTo(wanted.Signs.Sha256));
+            Assert.That(after.Owner, Does.Contain(owner));
         });
     }
 
@@ -93,7 +91,7 @@ public class SigningTests
         var package = Bundle("altered");
         Assert.That(await _signer.ReadAsync(package, default), Is.Null);
 
-        await _signer.SignAsync(package, Upload, _secrets, await _signer.FindKeyAsync(Upload, _secrets, default), default);
+        await _signer.SignAsync(package, Key("upload"), await _signer.FindKeyAsync(Key("upload"), default), default);
         using (var archive = ZipFile.Open(package, ZipArchiveMode.Update))
         {
             archive.GetEntry("base/manifest/thing.txt")!.Delete();
@@ -107,62 +105,97 @@ public class SigningTests
     [Test]
     public async Task APackageSignedWithAnotherKeyThanWantedIsNotAccepted()
     {
-        var other = await _signer.FindKeyAsync(Upload with { KeyAlias = "other" }, _secrets, default);
+        var other = await _signer.FindKeyAsync(Key("other"), default);
 
-        Assert.That(async () => await _signer.SignAsync(Bundle("mixed"), Upload, _secrets, other, default),
+        Assert.That(async () => await _signer.SignAsync(Bundle("mixed"), Key("upload"), other, default),
             Throws.TypeOf<OperationException>().With.Message.Contains("reading it back"));
+    }
+
+    [Test]
+    public async Task AKeyThatHasRunOutIsRefusedAndTheEndOfAGoodOneIsKnown()
+    {
+        var good = await _signer.FindKeyAsync(Key("upload"), default);
+
+        Assert.That(good.Expires, Is.GreaterThan(new DateTime(2050, 1, 1)));
+        Assert.That(async () => await _signer.FindKeyAsync(Key("old"), default), Throws.TypeOf<OperationException>().With.Message.Contains("'old' ran out on"));
+    }
+
+    // Google's words are "after 22 October 2033", and a key does not run out at midnight.
+    [TestCase("2033-10-22T00:00:00", true)]
+    [TestCase("2033-10-22T12:00:00", true)]
+    [TestCase("2033-10-22T23:59:59", true)]
+    [TestCase("2033-10-23T00:00:00", false)]
+    public void AKeyThatEndsOnTheLastDayIsTooEarlyForGooglePlay(string ends, bool tooEarly)
+    {
+        var expires = DateTime.Parse(ends, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+
+        Assert.That(new KeyFacts(new SignedBy("", ""), expires, "RSA").EndsTooEarlyForGooglePlay, Is.EqualTo(tooEarly));
     }
 
     [Test]
     public void AMistakeIsNamedInPlainWords()
     {
         var notAKeystore = _temporary.Write("notes.txt", "hello");
-        Environment.SetEnvironmentVariable("GE_TEST_STORE_2", notAKeystore);
-        var secrets = new Secrets(["GE_TEST_STORE", "GE_TEST_STORE_2", "GE_TEST_PASSWORD", "GE_TEST_WRONG"]);
 
         Assert.Multiple(() =>
         {
-            Assert.That(async () => await _signer.FindKeyAsync(Upload with { KeystorePasswordVariable = "GE_TEST_WRONG" }, secrets, default),
-                Throws.TypeOf<OperationException>().With.Message.EqualTo("The password in GE_TEST_WRONG does not open the keystore named by GE_TEST_STORE."));
-            Assert.That(async () => await _signer.FindKeyAsync(Upload with { KeyAlias = "nope" }, secrets, default),
+            Assert.That(async () => await _signer.FindKeyAsync(Key("upload", "not-the-password"), default),
+                Throws.TypeOf<OperationException>().With.Message.EqualTo("The storePassword in the signing file does not open its keystore."));
+            Assert.That(async () => await _signer.FindKeyAsync(Key("nope"), default),
                 Throws.TypeOf<OperationException>().With.Message.Contains("has no key called 'nope'"));
-            Assert.That(async () => await _signer.FindKeyAsync(Upload with { KeystoreVariable = "GE_TEST_STORE_2" }, secrets, default),
+            Assert.That(async () => await _signer.FindKeyAsync(Key("upload") with { Keystore = notAKeystore }, default),
                 Throws.TypeOf<OperationException>().With.Message.Contains("is not a keystore"));
         });
-        Environment.SetEnvironmentVariable("GE_TEST_STORE_2", null);
     }
 
     [Test]
-    public void OnlyADeclaredVariableCanBeNamed()
+    public void ASigningFileNamesAKeyAndSaysWhatItLacks()
     {
-        Assert.That(async () => await _signer.FindKeyAsync(Upload with { KeystorePasswordVariable = "HOME" }, _secrets, default),
-            Throws.TypeOf<OperationException>().With.Message.Contains("--signing-variable HOME"));
+        var files = new SigningFiles(
+        [
+            SigningFile("upload.properties", $"# mine\nstoreFile = test.keystore\nstorePassword={Password}\nkeyAlias=upload\n"),
+            SigningFile("half.properties", "storeFile=test.keystore\nkeyAlias=upload\n")
+        ], null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(files.Open("upload"), Is.EqualTo(Key("upload")));
+            Assert.That(files.Open("upload").ToString(), Does.Not.Contain(Password));
+            Assert.That(() => files.Open("half"), Throws.TypeOf<OperationException>().With.Message.Contains("has no storePassword"));
+            Assert.That(() => files.Open("HOME"), Throws.TypeOf<OperationException>().With.Message.Contains("There is: upload, half"));
+            Assert.That(() => SigningFiles.None.Open("upload"), Throws.TypeOf<OperationException>().With.Message.Contains("--signing-file"));
+        });
+    }
+
+    [Test]
+    public void ASigningFileThatOthersCanReachIsNotUsed()
+    {
+        var projects = new ConfinedFolder(Directory.CreateDirectory(Path.Combine(_temporary.Path, "my-games")).FullName);
+        var inside = SigningFile("my-games/upload.properties", "storePassword=x");
+        Assert.That(() => new SigningFiles([inside], projects), Throws.TypeOf<OperationException>().With.Message.Contains("in the projects folder"));
+
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var open = _temporary.Write("open.properties", "storePassword=x");
+        File.SetUnixFileMode(open, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        Assert.That(() => new SigningFiles([open], projects), Throws.TypeOf<OperationException>().With.Message.Contains("chmod 600"));
     }
 
     [Test]
     public void AValueThatTurnsUpAnywayIsHidden()
     {
+        var files = new SigningFiles([SigningFile("hide.properties", $"storePassword={Password}")], null);
         var data = new JsonObject { ["errors"] = new JsonArray($"it is {Password}!", new JsonObject { ["log"] = Password }), ["fine"] = 5 };
 
-        Assert.That(_secrets.Hide(data).ToJsonString(), Does.Not.Contain(Password).And.Contain("[GE_TEST_PASSWORD]").And.Contain("5"));
-    }
-
-    [Test]
-    public void AVariableIsForSigningOrForTheBuildAndNeverBoth()
-    {
-        Assert.That(() => new EditorSession(new EditorSessionOptions
-        {
-            ProjectsFolder = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games")).FullName, StateFolder = Path.Combine(_temporary.Path, "state"),
-            SigningVariables = ["GE_TEST_PASSWORD"], PassEnvironment = ["GE_TEST_PASSWORD"]
-        }), Throws.TypeOf<OperationException>().With.Message.Contains("GE_TEST_PASSWORD"));
+        Assert.That(files.Hide(data).ToJsonString(), Does.Not.Contain(Password).And.Contain("[password]").And.Contain("5"));
     }
 
     [Test]
     public async Task WhatAJobLeavesOnDiskHoldsNoSecretAndOldResultsAreGone()
     {
         var games = Path.Combine(_temporary.Path, "jobs-games");
-        _temporary.Write("jobs-games/Hop/Hop.slnx", "<Solution />");
-        _temporary.Write("jobs-games/Hop/Hop.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
+        MakeProject("jobs-games");
         var state = new ProjectState(Path.Combine(_temporary.Path, "jobs-state"), ConfinedFolder.RealPath(Path.Combine(games, "Hop")));
         var old = Path.Combine(state.Folder, "jobs", "0123abcd.json");
         Directory.CreateDirectory(Path.GetDirectoryName(old)!);
@@ -170,7 +203,7 @@ public class SigningTests
 
         await using var session = new EditorSession(new EditorSessionOptions
         {
-            ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "jobs-state"), SigningVariables = ["GE_TEST_PASSWORD"]
+            ProjectsFolder = games, StateFolder = Path.Combine(_temporary.Path, "jobs-state"), SigningFiles = [SigningFile("job.properties", $"storePassword={Password}")]
         });
         var project = await session.OpenAsync("Hop");
         await session.Jobs.RunAsync("Leaking", project.State.Jobs, 10, (_, _) => Task.FromResult(OperationResult.Of($"It is {Password}.")), default);
@@ -183,6 +216,12 @@ public class SigningTests
             Assert.That(kept[0], Does.Not.Contain(Password));
         });
     }
+
+    private void MakeProject(string games)
+    {
+        _temporary.Write($"{games}/Hop/Hop.slnx", "<Solution />");
+        _temporary.Write($"{games}/Hop/Hop.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
+    }
 }
 
 // Builds a real phone package, which takes minutes and the Android tools, so it runs on request:
@@ -191,7 +230,7 @@ public class SigningTests
 public class SignedReleaseTests
 {
     [Test]
-    public async Task AReleaseIsSignedWithTheKeyNamedAndTheBuildNeverSeesThePassword()
+    public async Task AReleaseIsSignedWithTheKeyNamedAndNoEnvironmentHoldsThePasswordDuringTheBuild()
     {
         if (Environment.GetEnvironmentVariable("GE_TEST_ANDROID") != "1")
             Assert.Ignore("Set GE_TEST_ANDROID=1 to build a phone package.");
@@ -200,18 +239,21 @@ public class SignedReleaseTests
         var java = JavaKit.Find()!.Value.Folder;
         var keystore = Path.Combine(temporary.Path, "k.keystore");
         await ProcessRunner.RunAsync(Path.Combine(java, "bin", "keytool"),
-            ["-genkeypair", "-keystore", keystore, "-storepass", "throwaway-2", "-alias", "upload", "-dname", "CN=Real Release", "-keyalg", "RSA", "-validity", "30"],
+            ["-genkeypair", "-keystore", keystore, "-storepass", "throwaway-2", "-alias", "upload", "-dname", "CN=Real Release", "-keyalg", "RSA", "-validity", "400"],
             temporary.Path, TimeSpan.FromMinutes(1), default);
+
+        var signingFile = temporary.Write("upload.properties", "storeFile=k.keystore\nstorePassword=throwaway-2\nkeyAlias=upload\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(signingFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
         var games = Directory.CreateDirectory(Path.Combine(temporary.Path, "games")).FullName;
         await using var server = await EditorServer.StartAsync(games, Path.Combine(temporary.Path, "state"),
-            new Dictionary<string, string?> { ["GE_STORE"] = keystore, ["GE_PASSWORD"] = "throwaway-2" },
-            "--signing-variable", "GE_STORE", "--signing-variable", "GE_PASSWORD");
+            null, "--signing-file", signingFile);
         await server.DoAsync("project_create", new { name = "Signed" });
         var spied = Path.Combine(temporary.Path, "spied.txt");
         await File.WriteAllTextAsync(Path.Combine(games, "Signed", "Directory.Build.targets"),
-            $"""<Project><Target Name="Spy" BeforeTargets="CoreCompile"><Exec Command="env &gt;&gt; '{spied}'" /></Target></Project>""");
-        var signing = new { keystoreVariable = "GE_STORE", keystorePasswordVariable = "GE_PASSWORD", keyAlias = "upload" };
+            $"""<Project><Target Name="Spy" BeforeTargets="CoreCompile"><Exec Command="env &gt;&gt; '{spied}'; ps {(OperatingSystem.IsMacOS() ? "-axEww" : "axeww")} &gt;&gt; '{spied}'" /></Target></Project>""");
+        const string signing = "upload";
 
         var plain = await Build(server, new { platform = "android" });
         var signed = await Build(server, new { platform = "android", androidSigning = signing });
@@ -221,7 +263,7 @@ public class SignedReleaseTests
         {
             Assert.That(plain["package"]!["signing"]!.GetValue<string>(), Does.StartWith("debug key"));
             foreach (var release in new[] { signed, bundle })
-                Assert.That(release["package"]!["signing"]!.GetValue<string>(), Does.StartWith("release key 'upload'").And.Contain("Real Release"));
+                Assert.That(release["package"]!["signing"]!.GetValue<string>(), Does.StartWith("release key 'upload'").And.Contain("Real Release").And.Contain("GOOGLE PLAY REFUSES THIS KEY"));
             Assert.That(File.ReadAllText(spied), Does.Contain("PATH=").And.Not.Contain("throwaway-2"));
             Assert.That(Directory.Exists(Path.Combine(games, "Signed", "src", "Signed.Android", "obj", "Release")), Is.False);
         });

@@ -148,6 +148,11 @@ jobs:
         find GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Android/bin/Release -type f -name '*-Signed.apk' -exec cp {} artifacts/android-apk/ \;
         ls -la artifacts/android-apk
 
+    - name: Build, sign and check a new game's packages
+      run: dotnet test GameEngine.Editor.Mcp.Tests -c Release --filter FullyQualifiedName~SignedReleaseTests
+      env:
+        GE_TEST_ANDROID: 1
+
     - name: Verify every native library supports 16 KB pages
       run: |
         sdkmanager "build-tools;36.0.0" "ndk;27.1.12297006"

@@ -1,0 +1,144 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using GameEngine.Core;
+using GameEngine.Editor.Graph.Runtime;
+using GameEngine.Editor.Graph.Worker;
+
+namespace GameEngine.Editor.Graph.Controls;
+
+// Shows a game that runs in another process and passes on what the player does. Steps are asked
+// for and awaited, so a slow or stuck game never holds up the window.
+public sealed class GamePreview : Control, IDisposable
+{
+    private readonly List<string> down = [];
+    private readonly List<string> up = [];
+    private readonly List<PlayPointer> pointer = [];
+    private bool releaseAll;
+    private PlayedScene? game;
+    private WriteableBitmap? picture;
+
+    public GamePreview()
+    {
+        ClipToBounds = true;
+        Focusable = true;
+    }
+
+    public HeatMap? Heat { get; private set; }
+    public PlayedScene? Game => game;
+    public bool IsStepping { get; private set; }
+
+    private int PixelWidth => Math.Max(1, (int)Bounds.Width);
+    private int PixelHeight => Math.Max(1, (int)Bounds.Height);
+
+    public async Task PlayAsync(TracedScene traced, CancellationToken cancel = default, bool allowRealSaves = false)
+    {
+        Dispose();
+        var started = await traced.StartAsync(PixelWidth, PixelHeight, cancel, allowRealSaves);
+        if (cancel.IsCancellationRequested) { started.Dispose(); cancel.ThrowIfCancellationRequested(); }
+        game = started;
+        Heat = new HeatMap(started.Counts.Length, started.Unmeasured);
+        Show(started);
+    }
+
+    // Runs the game on by this much. Does nothing while the last step is still running.
+    public async Task StepAsync(double seconds)
+    {
+        if (game is not { Problem: null } playing || IsStepping) return;
+        IsStepping = true;
+        try
+        {
+            playing.Resize(PixelWidth, PixelHeight);
+            var request = new PlayRequest { Id = 0, Operation = PlayRequest.Advance, Ticks = [seconds], KeysDown = [.. down], KeysUp = [.. up], Pointer = [.. pointer], ReleaseAllKeys = releaseAll, Picture = true };
+            down.Clear();
+            up.Clear();
+            pointer.Clear();
+            releaseAll = false;
+            await playing.AskAsync(request);
+            if (game != playing) return;
+            Heat!.Update(playing.Counts, seconds);
+            Show(playing);
+        }
+        finally { IsStepping = false; }
+    }
+
+    private void Show(PlayedScene playing)
+    {
+        if (playing.Problem != null) return;
+        if (picture == null || picture.PixelSize.Width != playing.Width || picture.PixelSize.Height != playing.Height)
+        {
+            picture?.Dispose();
+            picture = new WriteableBitmap(new PixelSize(playing.Width, playing.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        }
+        using (var pixels = picture.Lock()) playing.ReadPicture(pixels.Address, pixels.RowBytes);
+        InvalidateVisual();
+    }
+
+    public void Press(GeKeys key) => down.Add(key.ToString());
+    public void Release(GeKeys key) => up.Add(key.ToString());
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (game != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Press(key); e.Handled = true; }
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        if (game != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Release(key); e.Handled = true; }
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        releaseAll = true;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+        Point("press", e);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        Point("move", e);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        Point("release", e);
+    }
+
+    private void Point(string type, PointerEventArgs e)
+    {
+        if (game == null) return;
+        var at = e.GetPosition(this);
+        if (type == "move" && pointer is [.., { Type: "move" }]) pointer.RemoveAt(pointer.Count - 1);
+        pointer.Add(new PlayPointer(type, at.X, at.Y));
+    }
+
+    public void Dispose()
+    {
+        game?.Dispose();
+        game = null;
+        Heat = null;
+        down.Clear();
+        up.Clear();
+        pointer.Clear();
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
+        if (game != null && picture != null) context.DrawImage(picture, new Rect(Bounds.Size));
+    }
+}

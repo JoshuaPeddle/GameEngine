@@ -92,11 +92,18 @@ public class ReleaseTests
     [Test]
     public async Task ADesktopPackageHasEverythingAndStaysRunnable()
     {
+        // As it is in life: built for playing before, and with something of the user's own in the way.
+        await _server.DoAsync("game_build", new { });
+        var own = Path.Combine(Game, "src", "Shipped.Desktop", "obj", "Release", "notes.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+        await File.WriteAllTextAsync(own, "mine");
+        var before = Directory.EnumerateFiles(Path.Combine(Game, "src"), "*", SearchOption.AllDirectories).Order().ToArray();
+
         var built = await _server.DoAsync("release_build", new { platform = "desktop" });
         Assert.That(built["succeeded"]!.GetValue<bool>(), Is.True, built.ToJsonString());
 
         Assert.That(Directory.EnumerateDirectories(Path.Combine(_temporary.Path, "state"), "release-*", SearchOption.AllDirectories), Is.Empty);
-        Assert.That(Directory.Exists(Path.Combine(Game, "src", "Shipped.Desktop", "obj", "Release")), Is.False, "nothing big is left behind");
+        Assert.That(Directory.EnumerateFiles(Path.Combine(Game, "src"), "*", SearchOption.AllDirectories).Order(), Is.EqualTo(before), "nothing is added to the project or taken from it");
 
         var package = Path.Combine(Game, built["package"]!["path"]!.GetValue<string>());
         if (OperatingSystem.IsWindows())
