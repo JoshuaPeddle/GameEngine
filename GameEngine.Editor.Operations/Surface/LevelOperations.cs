@@ -56,7 +56,8 @@ internal sealed class LevelOperations(EditorSession session)
         });
     }
 
-    [Operation("level_edit", "Edit or create a level", Destructive = true)]
+    [Operation("level_edit", "Edit or create a level", Destructive = true,
+        Example = """{"level":"level2","create":true,"changes":[{"action":"map","map":{"tileSize":32,"rows":["########","#..o...#","########"],"legend":{"#":{"tag":"wall","components":[{"type":"CAnimation","animationName":"Block"},{"type":"CBoundingBox","size":{"x":32,"y":32},"blockMovement":true}]},"o":{"tag":"pickup","components":[{"type":"CAnimation","animationName":"Pickup"},{"type":"CBoundingBox","size":{"x":16,"y":16}}]}}}},{"action":"add","tag":"sign","components":[{"type":"CTransform","position":{"x":48,"y":48}}]}]}""")]
     [Description("Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked *: {components}. Vectors are { \"x\": 0, \"y\": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box.")]
     public async Task<OperationResult> Edit(
         [Description("Path like src/MyGame/levels/level1.json, or just level1.")] string level,

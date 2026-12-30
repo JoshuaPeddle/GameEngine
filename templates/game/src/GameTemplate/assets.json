@@ -10,5 +10,7 @@
     "Block": { "texture": "TexBlock", "frames": 1, "frameDelayMs": 0 },
     "Pickup": { "texture": "TexPickup", "frames": 1, "frameDelayMs": 0 }
   },
-  "sounds": {}
+  "sounds": {
+    "Pickup": "sounds/pickup.wav"
+  }
 }

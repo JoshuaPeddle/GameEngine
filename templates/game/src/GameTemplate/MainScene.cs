@@ -53,6 +53,7 @@ public class MainScene : Scene
 
             pickup.Destroy();
             Collected++;
+            Audio?.Play("Pickup", SoundType.SoundEffect);
             score.Text = $"Collected {Collected}";
         }
     }

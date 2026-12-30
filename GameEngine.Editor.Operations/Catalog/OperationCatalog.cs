@@ -17,6 +17,7 @@ public sealed class Operation
     private readonly MethodInfo _method;
     private readonly object _owner;
     private readonly ParameterInfo[] _arguments;
+    private readonly MethodInfo? _tidy;
 
     internal Operation(EditorSession session, object owner, MethodInfo method, OperationAttribute facts)
     {
@@ -25,7 +26,9 @@ public sealed class Operation
         _method = method;
         _arguments = [.. method.GetParameters().Where(parameter => parameter.ParameterType != typeof(CancellationToken))];
         Facts = facts;
-        Description = method.GetCustomAttribute<DescriptionAttribute>()!.Description.Replace("{components}", Components);
+        _tidy = method.DeclaringType!.GetMethod("Tidy" + method.Name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        Description = method.GetCustomAttribute<DescriptionAttribute>()!.Description.Replace("{components}", Components)
+            + (facts.Example == null ? string.Empty : $" Example: {facts.Example}");
         Schema = OperationSchema.For(_arguments);
     }
 
@@ -76,15 +79,17 @@ public sealed class Operation
 
     private object?[] Bind(IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken cancellation)
     {
-        var given = JsonSerializer.SerializeToElement(arguments);
-        OperationSchema.CheckObject(Schema, Schema["properties"]!.AsObject(), given, $"{Name} (arguments)");
+        var given = JsonSerializer.SerializeToElement(ArgumentReader.Read(_arguments, arguments, _tidy));
+        var problems = OperationSchema.Problems(Schema, given, $"{Name} (arguments)");
+        if (problems.Count > 0)
+            throw new OperationException(Explain(problems));
 
         return [.. _method.GetParameters().Select(parameter =>
         {
             if (parameter.ParameterType == typeof(CancellationToken))
                 return cancellation;
 
-            if (!arguments.TryGetValue(parameter.Name!, out var value) || value.ValueKind == JsonValueKind.Null)
+            if (!given.TryGetProperty(parameter.Name!, out var value) || value.ValueKind == JsonValueKind.Null)
                 return parameter.DefaultValue;
 
             try
@@ -96,6 +101,14 @@ public sealed class Operation
                 throw new OperationException($"{parameter.Name} could not be read: {problem.Message}");
             }
         })];
+    }
+
+    private string Explain(IReadOnlyList<string> problems)
+    {
+        const int most = 8;
+        var text = problems.Count == 1 ? problems[0]
+            : $"{problems.Count} things are wrong with this call:\n- {string.Join("\n- ", problems.Take(most))}{(problems.Count > most ? $"\n- and {problems.Count - most} more" : string.Empty)}";
+        return Facts.Example == null ? text : $"{text}\nA complete call looks like {Facts.Example}";
     }
 
     private async Task<OperationResult> RunAsync(object?[] arguments, CancellationToken cancellation)
@@ -145,6 +158,20 @@ public sealed class Operation
 // or behind buttons. Adding one here adds it to all of them.
 public static class OperationCatalog
 {
+    /// <summary>Uses the catalogue to say what there is, where no project is needed or named.</summary>
+    public static T Describe<T>(Func<IReadOnlyList<Operation>, T> say)
+    {
+        var nowhere = Directory.CreateTempSubdirectory("gameengine-");
+        try
+        {
+            return say(For(new EditorSession(new EditorSessionOptions { ProjectsFolder = nowhere.FullName, StateFolder = nowhere.FullName })));
+        }
+        finally
+        {
+            nowhere.Delete(recursive: true);
+        }
+    }
+
     public static IReadOnlyList<Operation> For(EditorSession session)
     {
         object[] surfaces =

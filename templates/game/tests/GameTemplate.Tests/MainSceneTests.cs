@@ -28,6 +28,15 @@ public class MainSceneTests
         });
     }
 
+    [Test]
+    public void NothingIsCollectedBeforeThePlayerMoves()
+    {
+        var scene = new MainScene();
+        SceneHarness.Load(scene).Run(60);
+
+        Assert.That(scene.Collected, Is.Zero, "a pickup under the player would hide the opening text");
+    }
+
     [TestCase(GeKeys.D)]
     [TestCase(GeKeys.Right)]
     public void HoldingRightMovesThePlayerRight(GeKeys key)

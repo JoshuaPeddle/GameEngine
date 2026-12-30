@@ -1,13 +1,17 @@
 using System.ComponentModel;
+using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Catalog;
 using SkiaSharp;
 
 namespace GameEngine.Editor.Operations.Art;
 
-public sealed record PixelArt
+public sealed record PixelArt : ITidied
 {
+    [Also("colors", "colours", "legend")]
     [Description("Colour of each character used in the frames, like { \"#\": \"#1d2b53\", \"o\": \"#ffa300\" }. A dot or a space is transparent.")]
     public required Dictionary<string, string> Palette { get; init; }
 
+    [Also("rows", "grid", "pixels", "data")]
     [Description("One list of rows per animation frame, one character per pixel. Every row and frame is the same size. Example: [[\".##.\",\"#oo#\",\".##.\"]].")]
     public required string[][] Frames { get; init; }
 
@@ -15,6 +19,22 @@ public sealed record PixelArt
     public int? Scale { get; init; }
 
     private const int MaxSide = 128;
+
+    public static void Tidy(JsonObject given)
+    {
+        static JsonArray Rows(string picture) => new([.. picture.Trim('\n').Split('\n').Select(row => JsonValue.Create(row.TrimEnd('\r')))]);
+
+        if (given["frames"] is JsonValue one && one.TryGetValue<string>(out var picture))
+            given["frames"] = new JsonArray(Rows(picture));
+        else if (given["frames"] is JsonArray { Count: > 0 } frames && frames.All(frame => frame is JsonValue value && value.TryGetValue<string>(out _)))
+        {
+            // Either the rows of one frame, or whole frames with line breaks in them.
+            var texts = frames.Select(frame => frame!.GetValue<string>()).ToArray();
+            given["frames"] = texts.Any(text => text.Contains('\n'))
+                ? new JsonArray([.. texts.Select(Rows)])
+                : new JsonArray(new JsonArray([.. texts.Select(text => JsonValue.Create(text))]));
+        }
+    }
     private const int MaxStrip = 8192;
 
     public (SKBitmap Image, int Frames) Draw()

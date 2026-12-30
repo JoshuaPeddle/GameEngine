@@ -73,7 +73,6 @@ public sealed class EditorSession : IAsyncDisposable
         var opened = new OpenProject(folder, Options.StateFolder, Id, Options.PassEnvironment);
         if (_current != null)
             await _current.DisposeAsync();
-        _ = Task.Run(() => new Packaging.ReleaseBuilder(opened, Signing).DeleteAbandonedAsync());
 
         return _current = opened;
     }

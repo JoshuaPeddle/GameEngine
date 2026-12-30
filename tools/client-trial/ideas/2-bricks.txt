@@ -1,0 +1,1 @@
+"Brick Garden" (project BrickGarden). A brick breaker, landscape. The paddle follows arrow keys or drags. The ball leaves the paddle at an angle that depends on where it hit. Three layouts of bricks, some of which take two hits and show it. Three lives. Clearing the last layout wins.

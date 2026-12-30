@@ -1,130 +1,135 @@
+using System.Collections.Concurrent;
 using GameEngine.Core.Systems;
 using static SDL2.SDL;
-using static SDL2.SDL_mixer;
 
 namespace GameEngine.Audio.Sdl
 {
     /// <summary>
-    /// SDL2_mixer. Construct one on a desktop head and register it:
+    /// Desktop sound: SDL2 opens the device, and the decoding and mixing happen here, so a game
+    /// needs no library its player would have to install. Register it on a desktop head:
     /// <c>AudioBackends.Factory = SdlAudioBackend.Create;</c>. It never throws on a machine
-    /// without a device or without the native mixer — it reports itself unavailable and the
-    /// game runs silently.
+    /// without a sound device. It says that it is unavailable and the game runs silently.
     /// </summary>
     public sealed class SdlAudioBackend : IAudioBackend
     {
-        private const int LoopForever = -1;
-        private const int SfxChannels = 31;
+        private const int Voices = 32;
+        private const ushort FramesPerCallback = 512;
 
-        private readonly Dictionary<string, IntPtr> _chunks = [];
+        private readonly ConcurrentDictionary<string, Task<SoundClip?>> _clips = new();
+        private readonly SoundMixer _mixer = new(Voices);
         private readonly string _assetRoot;
+        private readonly SDL_AudioCallback _callback;
         private readonly string? _unavailableReason;
+        private volatile string? _problem;
+        private uint _device;
         private bool _disposed;
 
+        /// <param name="assetRoot">Where sound paths start. Relative to the program, not to the folder it was started from.</param>
         public SdlAudioBackend(string assetRoot = "assets")
         {
-            _assetRoot = assetRoot;
+            _assetRoot = Path.Combine(AppContext.BaseDirectory, assetRoot);
+            _callback = Fill;
             _unavailableReason = TryOpenDevice();
         }
 
-        /// <summary>Always returns a backend; an unusable one carries the reason.</summary>
-        public static IAudioBackend Create()
-        {
-            if (!IsSupportedPlatform)
-                return new UnavailableAudioBackend(
-                    "SDL2_mixer",
-                    "SDL2_mixer has no native binary for this platform.");
-
-            return new SdlAudioBackend();
-        }
+        /// <summary>Always returns a backend. An unusable one carries the reason.</summary>
+        public static IAudioBackend Create() => IsSupportedPlatform
+            ? new SdlAudioBackend()
+            : new UnavailableAudioBackend("SDL2", "SDL2 is the desktop's sound. This platform has a backend of its own.");
 
         public static bool IsSupportedPlatform =>
             !OperatingSystem.IsBrowser()
             && !OperatingSystem.IsAndroid()
             && !OperatingSystem.IsIOS();
 
-        public string Name => "SDL2_mixer";
+        public string Name => "SDL2";
 
         public bool IsAvailable => !_disposed && _unavailableReason == null;
 
+        /// <summary>Why there is no sound at all, or else what went wrong with the latest file.</summary>
         public string? UnavailableReason => _disposed
             ? "The SDL audio backend has been disposed."
-            : _unavailableReason;
+            : _unavailableReason ?? _problem;
 
         private string? TryOpenDevice()
         {
             try
             {
-                if (SDL_Init(SDL_INIT_AUDIO) != 0)
+                if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
                     return $"SDL could not start its audio subsystem: {SDL_GetError()}";
 
-                if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 1024) != 0)
-                    return $"SDL_mixer could not open an audio device: {Mix_GetError()}";
+                var wanted = new SDL_AudioSpec
+                {
+                    freq = SoundClip.Rate, format = AUDIO_S16SYS, channels = SoundClip.Channels, samples = FramesPerCallback, callback = _callback
+                };
 
-                if (Mix_AllocateChannels(1 + SfxChannels) != 1 + SfxChannels)
-                    return $"SDL_mixer could not allocate mixing channels: {Mix_GetError()}";
+                // No changes allowed: SDL converts to whatever the device really wants.
+                _device = SDL_OpenAudioDevice(IntPtr.Zero, 0, ref wanted, out _, 0);
+                if (_device == 0)
+                {
+                    var reason = $"SDL could not open an audio device: {SDL_GetError()}";
+                    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+                    return reason;
+                }
 
+                SDL_PauseAudioDevice(_device, 0);
                 return null;
             }
             catch (DllNotFoundException exception)
             {
-                return $"The SDL2_mixer native library is not present: {exception.Message}";
+                return $"The SDL2 native library is not present: {exception.Message}";
             }
             catch (Exception exception)
             {
-                return $"SDL2_mixer failed to start: {exception.Message}";
+                return $"SDL2 audio failed to start: {exception.Message}";
+            }
+        }
+
+        // Called on SDL's own thread. An exception must not cross into native code.
+        private unsafe void Fill(IntPtr user, IntPtr stream, int bytes)
+        {
+            var output = new Span<short>((void*)stream, bytes / sizeof(short));
+            try
+            {
+                _mixer.Render(output);
+            }
+            catch (Exception exception)
+            {
+                output.Clear();
+                _problem = $"Mixing failed: {exception.Message}";
             }
         }
 
         public void Preload(string soundName, string path, SoundType soundType)
         {
             if (IsAvailable)
-                GetOrDecode(soundName, path);
+                Load(path);
         }
 
-        public bool TryPlay(int voice, string soundName, string path, SoundType soundType, float volume, int priority)
+        public bool TryPlay(int voice, string soundName, string path, SoundType soundType, float volume, int priority) =>
+            IsAvailable && _mixer.Play(voice, Load(path), volume, loops: soundType == SoundType.BGM);
+
+        public bool IsPlaying(int voice) => IsAvailable && _mixer.IsPlaying(voice);
+
+        public void SetVolume(int voice, float volume) => _mixer.SetVolume(voice, volume);
+
+        public void StopVoice(int voice) => _mixer.Stop(voice);
+
+        public void StopAll() => _mixer.StopAll();
+
+        // Decoded once per file, away from the game's thread: a song takes long enough to drop frames.
+        private Task<SoundClip?> Load(string path) => _clips.GetOrAdd(path, wanted => Task.Run(() =>
         {
-            if (!IsAvailable || voice < 0 || voice > SfxChannels)
-                return false;
-            var chunk = GetOrDecode(soundName, path);
-            if (chunk == IntPtr.Zero)
-                return false;
-            Mix_Volume(voice, (int)(volume * MIX_MAX_VOLUME));
-            return Mix_PlayChannel(voice, chunk, soundType == SoundType.BGM ? LoopForever : 0) >= 0;
-        }
-
-        public bool IsPlaying(int voice) => IsAvailable && Mix_Playing(voice) != 0;
-
-        public void SetVolume(int voice, float volume)
-        {
-            if (IsAvailable)
-                Mix_Volume(voice, (int)(volume * MIX_MAX_VOLUME));
-        }
-
-        public void StopVoice(int voice)
-        {
-            if (IsAvailable)
-                Mix_HaltChannel(voice);
-        }
-
-        // Decoded once per sound and reused. Freeing a chunk while a channel is still playing
-        // it would be a use-after-free, so nothing is released until StopAll has run.
-        private IntPtr GetOrDecode(string soundName, string path)
-        {
-            if (_chunks.TryGetValue(soundName, out var cached))
-                return cached;
-
-            var chunk = Mix_LoadWAV(Path.Combine(_assetRoot, path));
-            _chunks[soundName] = chunk;
-            return chunk;
-        }
-
-        public void StopAll()
-        {
-            if (_disposed || _unavailableReason != null)
-                return;
-
-            Mix_HaltChannel(-1);
-        }
+            try
+            {
+                return SoundClip.Decode(File.ReadAllBytes(Path.Combine(_assetRoot, wanted)));
+            }
+            catch (Exception exception)
+            {
+                _problem = $"{wanted} cannot be played: {exception.Message}";
+                return null;
+            }
+        }));
 
         public void Dispose()
         {
@@ -132,20 +137,14 @@ namespace GameEngine.Audio.Sdl
                 return;
             _disposed = true;
 
+            _mixer.StopAll();
             if (_unavailableReason != null)
                 return;
 
-            Mix_HaltChannel(-1);
-
-            foreach (var chunk in _chunks.Values)
-            {
-                if (chunk != IntPtr.Zero)
-                    Mix_FreeChunk(chunk);
-            }
-            _chunks.Clear();
-
-            Mix_CloseAudio();
+            // Returns only when the callback is no longer running.
+            SDL_CloseAudioDevice(_device);
             SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            _clips.Clear();
         }
     }
 }

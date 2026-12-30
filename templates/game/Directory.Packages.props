@@ -4,6 +4,7 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup Label="Engine">
+    <PackageVersion Include="GameEngine.Audio.Sdl" Version="ENGINE_VERSION" />
     <PackageVersion Include="GameEngine.Core" Version="ENGINE_VERSION" />
     <PackageVersion Include="GameEngine.Runner.Avalonia" Version="ENGINE_VERSION" />
   </ItemGroup>

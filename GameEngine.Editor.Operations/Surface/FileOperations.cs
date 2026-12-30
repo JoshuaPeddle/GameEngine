@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.IO.Enumeration;
 using System.Text;
+using System.Text.Json.Nodes;
 using GameEngine.Editor.Operations.Projects;
+using GameEngine.Editor.Operations.Catalog;
 using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.PlayWorker;
 using SkiaSharp;
@@ -10,14 +12,31 @@ namespace GameEngine.Editor.Operations.Surface;
 
 public sealed record TextReplacement
 {
+    [Description("Only to change another file than 'path' in the same call.")]
+    [Also("file_path", "file", "filename")]
+    public string? Path { get; init; }
+
+    [Also(OldText)]
     [Description("Exact text to find, including indentation. It has to occur exactly once unless 'all' is true.")]
     public required string Find { get; init; }
 
+    [Also(NewText)]
     [Description("Text to put in its place. Empty deletes it.")]
     public required string Replace { get; init; }
 
+    [Also(Everywhere)]
     [Description("Replace every occurrence.")]
     public bool? All { get; init; }
+
+    [Also(HowOften)]
+    [Description("Refuse unless it occurs exactly this often, and replace all of them.")]
+    public int? Times { get; init; }
+
+    // Only words that cannot mean anything else. 'from' and 'to' would also fit a range of lines.
+    internal const string OldText = "old_string old old_text old_str search original";
+    internal const string NewText = "new_string new new_text new_str replacement with";
+    internal const string Everywhere = "replace_all global";
+    internal const string HowOften = "expected_replacements count";
 }
 
 internal sealed class FileOperations(EditorSession session)
@@ -79,7 +98,7 @@ internal sealed class FileOperations(EditorSession session)
     [Operation("files_read", "Read a file", ReadOnly = true, Idempotent = true)]
     [Description("Reads a text file, or shows an image. 'complete' says whether the end of the file was reached; if not, go on from 'nextLine', and from 'nextCharacter' when a very long line was cut. The 'revision' can be given when changing the file, to be sure nobody else did in between.")]
     public OperationResult Read(
-        [Description("Path relative to the project, like src/MyGame/MainScene.cs.")] string path,
+        [Description("Path relative to the project, like src/MyGame/MainScene.cs.")] [Also("file_path", "file", "filename")] string path,
         [Description("First line to return, from 1.")] int? fromLine = null,
         [Description("Most lines to return. Defaults to 400.")] int? lines = null,
         [Description("Where in the first line to start, from 1. Only for a line that was cut before.")] int? fromCharacter = null)
@@ -155,7 +174,7 @@ internal sealed class FileOperations(EditorSession session)
     [Operation("files_write", "Create or replace a file", Destructive = true)]
     [Description("Writes a whole text file. A file that already exists is only replaced if this session has read or written it as it now is, so nobody else's change is lost. Level files and assets.json are checked by the engine's own rules first and refused with the reason. Undoable.")]
     public async Task<OperationResult> Write(
-        [Description("Path relative to the project. Missing folders are made.")] string path,
+        [Description("Path relative to the project. Missing folders are made.")] [Also("file_path", "file", "filename")] string path,
         [Description("The complete new content.")] string content,
         [Description("Refuse if the file is no longer at this revision.")] string? revision = null,
         CancellationToken cancellation = default)
@@ -173,45 +192,93 @@ internal sealed class FileOperations(EditorSession session)
         return Written(project, full, changed.Count == 0 ? $"{path} already had that content." : $"{(exists ? "Replaced" : "Created")} {path}.");
     }
 
-    [Operation("files_edit", "Change part of a file", Destructive = true)]
-    [Description("Replaces exact pieces of text in a file. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable.")]
+    // Other tools take one edit, with its parts beside the path. That is an edit too.
+    internal static void TidyEdit(JsonObject given)
+    {
+        if (given.ContainsKey("edits"))
+            return;
+
+        var edit = new JsonObject();
+        foreach (var name in given.Select(property => property.Key).ToArray())
+        {
+            if (!ArgumentReader.Means(name, "find " + TextReplacement.OldText, "replace " + TextReplacement.NewText,
+                    "all " + TextReplacement.Everywhere, "times " + TextReplacement.HowOften))
+                continue;
+
+            var value = given[name];
+            given.Remove(name);
+            edit[name] = value;
+        }
+
+        if (edit.Count == 0)
+            return;
+
+        // The name of the only kind of edit there is says nothing more.
+        if (given["command"] is JsonValue command && command.TryGetValue<string>(out var kind) && kind is "str_replace" or "replace")
+            given.Remove("command");
+        given["edits"] = new JsonArray(edit);
+    }
+
+    [Operation("files_edit", "Change part of a file", Destructive = true,
+        Example = """{"path":"src/MyGame/MainScene.cs","edits":[{"find":"int lives = 3;","replace":"int lives = 5;"}]}""")]
+    [Description("Replaces exact pieces of text in one file or several. All replacements are made or none. Level files and assets.json are checked before they are saved. Undoable.")]
     public async Task<OperationResult> Edit(
-        [Description("Path relative to the project.")] string path,
-        [Description("Replacements, made in order.")] TextReplacement[] edits,
-        [Description("Refuse if the file is no longer at this revision.")] string? revision = null,
+        [Description("Replacements, made in order.")] [Also("changes", "replacements")] TextReplacement[] edits,
+        [Description("File to change, relative to the project.")] [Also("file_path", "file", "filename")] string? path = null,
+        [Description("Refuse if the file is no longer at this revision. Only when one file is changed.")] string? revision = null,
         CancellationToken cancellation = default)
     {
         var project = session.Require();
-        var full = Existing(project, path);
-        var bytes = await File.ReadAllBytesAsync(full, cancellation);
-        var content = TryDecode(bytes) ?? throw new OperationException($"{path} is not a text file.");
         if (edits.Length == 0)
             throw new OperationException("Give at least one edit.");
 
-        // Editors on Windows leave CRLF behind; a caller who read the text as lines should not
-        // have to know that to match it.
-        var windowsLines = content.Contains("\r\n");
+        var files = new Dictionary<string, (string Path, byte[] Bytes, string Text)>();
+        var problems = new List<string>();
         for (var index = 0; index < edits.Length; index++)
         {
+            var file = edits[index].Path ?? path ?? throw new OperationException($"edits[{index}] does not say which file. Give 'path'.");
+            var full = Existing(project, file);
+            if (!files.TryGetValue(full, out var state))
+            {
+                var bytes = await File.ReadAllBytesAsync(full, cancellation);
+                state = (file, bytes, TryDecode(bytes) ?? throw new OperationException($"{file} is not a text file."));
+            }
+
+            // Editors on Windows leave CRLF behind; a caller who read the text as lines should not
+            // have to know that to match it.
+            var windowsLines = state.Text.Contains("\r\n");
             var find = windowsLines ? ToWindowsLines(edits[index].Find) : edits[index].Find;
             var replace = windowsLines ? ToWindowsLines(edits[index].Replace) : edits[index].Replace;
+            var count = find.Length == 0 ? 0 : state.Text.Split(find).Length - 1;
+
             if (find.Length == 0)
-                throw new OperationException($"edits[{index}].find is empty.");
-
-            var count = content.Split(find).Length - 1;
-            if (count == 0)
-                throw new OperationException($"edits[{index}].find does not occur in {path}. Read the file again and copy the text exactly. Nothing was written.");
-            if (count > 1 && edits[index].All != true)
-                throw new OperationException($"edits[{index}].find occurs {count} times in {path}. Include more of the text around it, or set all to true. Nothing was written.");
-
-            content = content.Replace(find, replace);
+                problems.Add($"edits[{index}].find is empty.");
+            else if (count == 0)
+                problems.Add($"edits[{index}].find does not occur in {file}. {NearestText.To(find, state.Text)}");
+            else if (edits[index].Times is { } times && times != count)
+                problems.Add($"edits[{index}].find occurs {count} times in {file}, not {times}.");
+            else if (count > 1 && edits[index].All != true && edits[index].Times == null)
+                problems.Add($"edits[{index}].find occurs {count} times in {file}. Include more of the text around it, or set all to true.");
+            else
+                state.Text = state.Text.Replace(find, replace);
+            files[full] = state;
         }
 
-        ContentCheck.RequireValid(project, path, content);
-        var changed = await project.Journal.CommitAsync(
-            $"edit {path}", [new FileChange(path, StrictUtf8.GetBytes(content), revision ?? ChangeJournal.RevisionOf(bytes))], cancellation);
+        if (problems.Count > 0)
+            throw new OperationException($"{string.Join("\n", problems)}\nNothing was written, so every edit of this call has to be sent again.");
+        if (revision != null && files.Count > 1)
+            throw new OperationException("revision is about one file, but this call changes several.");
 
-        return Written(project, full, changed.Count == 0 ? $"{path} did not change." : $"Edited {path}.");
+        foreach (var (file, _, text) in files.Values)
+            ContentCheck.RequireValid(project, file, text);
+
+        var changes = files.Values.Select(file => new FileChange(file.Path, StrictUtf8.GetBytes(file.Text), revision ?? ChangeJournal.RevisionOf(file.Bytes))).ToArray();
+        var names = string.Join(", ", files.Values.Select(file => file.Path));
+        var changed = await project.Journal.CommitAsync($"edit {names}", changes, cancellation);
+        if (files.Count == 1)
+            return Written(project, files.Keys.Single(), changed.Count == 0 ? $"{names} did not change." : $"Edited {names}.");
+
+        return OperationResult.Of($"Edited {names}.", new { changed });
     }
 
     [Operation("files_delete", "Delete files", Destructive = true)]

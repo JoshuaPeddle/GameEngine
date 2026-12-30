@@ -14,7 +14,7 @@ public static class ProjectCreator
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
 
     public static string InstallHint =>
-        $"Install the template first: dotnet new install {TemplatePackageId}";
+        "The project template is missing. It comes with the engine packages beside this program; the doctor operation says what is there.";
 
     public static string? Validate(string? name)
     {
@@ -45,7 +45,7 @@ public static class ProjectCreator
     /// </summary>
     public static async Task<NewProjectResult> CreateAsync(
         string parentFolder, string name, EnginePackages? packages = null, string? stateFolder = null,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, bool empty = false)
     {
         if (Validate(name) is { } invalid)
             return new NewProjectResult(false, invalid);
@@ -63,6 +63,8 @@ public static class ProjectCreator
         try
         {
             string[] arguments = ["new", TemplateShortName, "-n", name, "-o", building];
+            if (empty)
+                arguments = [.. arguments, "--empty"];
             if (packages != null)
                 arguments = [.. arguments, "--engine-version", packages.Version, "--no-restore", "--no-update-check",
                     "--debug:custom-hive", await InstallTemplateAsync(packages, stateFolder ?? ProjectState.DefaultFolder(), cancellation)];

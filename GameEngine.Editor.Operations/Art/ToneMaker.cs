@@ -1,32 +1,50 @@
 using System.ComponentModel;
+using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations.Catalog;
 
 namespace GameEngine.Editor.Operations.Art;
 
 public enum Wave
 {
+    [Also("sin")]
     Sine,
     Square,
     Triangle,
+    [Also("sawtooth")]
     Saw,
     Noise
 }
 
-public sealed record Tone
+public sealed record Tone : ITidied
 {
-    [Description("sine is soft, square and saw are retro, noise is for hits and explosions.")]
-    public required Wave Wave { get; init; }
+    [Also("type", "waveform", "shape")]
+    [Description("sine is soft, square and saw are retro, noise is for hits and explosions. Defaults to square.")]
+    public Wave? Wave { get; init; }
 
+    [Also("freq", "hz", "pitch", "startFrequency", "from")]
     [Description("Pitch in hertz, 20 to 12000. 440 is a middle A. For noise, how bright it is.")]
     public required double Frequency { get; init; }
 
+    [Also("endFrequency", "slideTo", "to", "end")]
     [Description("Pitch to slide to: up for a jump or pickup, down for a shot or a fall.")]
     public double? ToFrequency { get; init; }
 
+    [Also("duration", "length")]
     [Description("Length, 0.01 to 5 seconds.")]
     public required double Seconds { get; init; }
 
+    [Also("gain", "amplitude")]
     [Description("0 to 1. Defaults to 0.5.")]
     public double? Volume { get; init; }
+
+    public static void Tidy(JsonObject given)
+    {
+        if (given.Number("ms", "durationMs", "milliseconds") is { } milliseconds)
+            given.Default("seconds", milliseconds / 1000);
+        given.Drop("ms", "durationMs", "milliseconds");
+        if (given.Word("wave") == "noise")
+            given.Default("frequency", 1000);
+    }
 }
 
 // Small sound effects, computed. Fifteen lines of arithmetic cover what most small games
@@ -85,7 +103,7 @@ public static class ToneMaker
                 held = random.NextDouble() * 2 - 1;
             }
 
-            var shape = tone.Wave switch
+            var shape = (tone.Wave ?? Wave.Square) switch
             {
                 Wave.Sine => Math.Sin(phase * Math.Tau),
                 Wave.Square => phase < 0.5 ? 0.6 : -0.6,

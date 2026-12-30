@@ -5,6 +5,7 @@ using GameEngine.Core;
 using GameEngine.Core.Utils;
 using GameEngine.Editor.ImageGen;
 using GameEngine.Editor.Operations.Art;
+using GameEngine.Editor.Operations.Catalog;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
 using SkiaSharp;
@@ -81,15 +82,16 @@ internal sealed partial class AssetOperations(EditorSession session)
         });
     }
 
-    [Operation("asset_add", "Add or replace a picture or sound", OpenWorld = true)]
+    [Operation("asset_add", "Add or replace a picture or sound", OpenWorld = true,
+        Example = """{"name":"Coin","shapes":{"width":32,"height":32,"frames":[[{"kind":"circle","cx":16,"cy":16,"r":14,"fill":"#ffcc00","stroke":"#805000"}]]}} or {"name":"Pickup","tones":[{"wave":"square","frequency":660,"seconds":0.07},{"wave":"square","frequency":990,"seconds":0.12}]} or {"name":"Hero","pixels":{"palette":{"#":"#1d2b53"},"frames":[[".##.","####"]]}}""")]
     [Description("Adds a picture or a sound to the game and names it in assets.json. Give exactly one source: a file, inline base64, pixels (pixel art as text), shapes (vector drawing), tones (a sound effect) or generate (an image from ComfyUI, when the user runs it). A picture becomes an animation called 'name', ready for CAnimation and GetAnimation(name); pictures are shown back. Undoable.")]
     public Task<OperationResult> Add(
         [Description("Name the game uses: letters, digits and underscores, like Player or CoinPickup.")] string name,
         [Description("Path in the project, or a full path inside the projects folder or a folder the server was started with --import-from. PNG, JPEG, WAV, OGG or MP3.")] string? file = null,
         [Description("The file itself as base64, up to 5 MB.")] string? base64 = null,
-        PixelArt? pixels = null,
-        ShapeArt? shapes = null,
-        [Description("Tones played one after another. A pickup: square 660 for 0.07 s, then square 990 for 0.12 s.")] Tone[]? tones = null,
+        [Description("Pixel art: a palette, and rows of characters for each frame.")] PixelArt? pixels = null,
+        [Description("A vector drawing: a size, and a list of shapes for each frame.")] ShapeArt? shapes = null,
+        [Also("sound", "notes")] [Description("Tones played one after another. A pickup: square 660 for 0.07 s, then square 990 for 0.12 s.")] Tone[]? tones = null,
         ImagePrompt? generate = null,
         [Description("For an imported picture that is a strip: how many frames it holds, left to right.")] int? frames = null,
         [Description("Milliseconds each frame shows. Defaults to 120.")] int? frameDelayMs = null,
@@ -152,9 +154,12 @@ internal sealed partial class AssetOperations(EditorSession session)
             var manifest = ReadManifest(project);
             var existing = manifest.Animations.FirstOrDefault(entry => Same(entry.Name, name));
             animation = existing?.Name ?? name;
-            var texture = existing?.Texture ?? "Tex" + name;
-            if (existing != null && manifest.Animations.Any(entry => entry != existing && Same(entry.Texture, texture)))
-                texture = "Tex" + animation + "Own";
+
+            // A texture that another animation shows as well is not this one's to change.
+            bool Shared(string texture) => manifest.Animations.Any(entry => entry != existing && Same(entry.Texture, texture));
+            var texture = existing?.Texture ?? "Tex" + animation;
+            for (var number = 2; Shared(texture); number++)
+                texture = $"Tex{animation}{number}";
 
             var picture = manifest.Textures.FirstOrDefault(entry => Same(entry.Name, texture));
             CheckFree(existing?.Name ?? picture?.Name, name, replace);
@@ -167,7 +172,7 @@ internal sealed partial class AssetOperations(EditorSession session)
 
         return OperationResult.Of($"Added {animation}, {frames} {(frames == 1 ? "frame" : "frames")} of {size.Width / frames}x{size.Height}.{Unsourced(source)}", new
         {
-            animation, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, changed
+            animation, file = $"assets/{path}", frameWidth = size.Width / frames, frameHeight = size.Height, frames, looks = PictureInWords.Of(content), changed
         }, content.Length <= 1024 * 1024 ? [new OperationImage(animation, content, type == ".png" ? "image/png" : "image/jpeg")] : []);
     }
 
