@@ -434,6 +434,8 @@ namespace GameEngine.Runner.Avalonia
 
     class CustomDrawOp : ICustomDrawOperation
     {
+        private static int _toldAboutProcessor;
+
         public Rect Bounds { get; set; }
         private readonly Engine _engine;
         private readonly Action _reportFirstPresent;
@@ -465,6 +467,9 @@ namespace GameEngine.Runner.Avalonia
                 return;
 
             using var lease = leaseFeature.Lease();
+            // Once, so that whoever reports a slow game can be told why.
+            if (lease.GrContext == null && Interlocked.Exchange(ref _toldAboutProcessor, 1) == 0)
+                Console.Error.WriteLine("Drawing on the processor, because no way of using the graphics chip worked. The game may be slow.");
             var canvas = lease.SkCanvas;
             _drawBoundary?.Invoke(canvas, true);
             // The control's full bounds, not the canvas clip: a partial redraw must not refit the scene.

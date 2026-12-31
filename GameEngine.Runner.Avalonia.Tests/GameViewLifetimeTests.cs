@@ -38,6 +38,34 @@ public class GameViewLifetimeTests
         new() { AudioEnabled = false, AssetSource = new DelegateAssetSource(_ => Stream.Null), SceneFactory = () => new CountingScene() };
 
     [AvaloniaTest]
+    public void WithoutAGraphicsChipItSaysSoOnce()
+    {
+        var before = Console.Error;
+        var said = new StringWriter();
+        Console.SetError(said);
+        // Another test may have been the first to draw.
+        typeof(GameView).Assembly.GetType("GameEngine.Runner.Avalonia.CustomDrawOp")!
+            .GetField("_toldAboutProcessor", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.SetValue(null, 0);
+        var window = WindowWith(OwnedView());
+        try
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                window.CaptureRenderedFrame()?.Dispose();
+                Dispatcher.UIThread.RunJobs();
+                GameView.Current?.RequestFrame();
+            }
+        }
+        finally
+        {
+            window.Close();
+            Console.SetError(before);
+        }
+
+        Assert.That(said.ToString().Split('\n').Count(line => line.StartsWith("Drawing on the processor", StringComparison.Ordinal)), Is.EqualTo(1));
+    }
+
+    [AvaloniaTest]
     public void AHostCanUseCssInputDimensionsOnAHighDpiSurface()
     {
         var previous = App.InputViewportSize;
