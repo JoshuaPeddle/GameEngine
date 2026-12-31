@@ -57,6 +57,7 @@ elif what == "older":
     client.do("tests_run")
     client.do("play_start", steps=[{"hold": ["Right"], "ticks": 30, "screenshot": True}, {"tap": {"x": 100, "y": 100}}])
     assert client.do("project_configure", updateEngine=True)["engine"] != older
+    client.do("tests_run")
     client.do("play_start", steps=[{"hold": ["Right"], "ticks": 30}])
 else:
     opened = client.do("project_open", name="Tried")

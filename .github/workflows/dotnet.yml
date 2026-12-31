@@ -81,6 +81,8 @@ jobs:
     - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
+    - name: The release refuses to publish without protection
+      run: tools/check-release-protection.py --self-test
     # Two that differ in their numbers, because .NET compares only those between a game and the tool.
     - name: Pack two versions
       run: |

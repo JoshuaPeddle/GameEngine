@@ -638,13 +638,22 @@ public class EditorServerTests
             File.Move(package, package.Replace(ours, old));
         File.Delete(Path.Combine(folder, "engine-packages", $"GameEngine.Audio.Sdl.{old}.nupkg"));
         var versions = Path.Combine(folder, "Directory.Packages.props");
+        var fresh = await File.ReadAllTextAsync(versions);
         await File.WriteAllLinesAsync(versions, (await File.ReadAllLinesAsync(versions)).Where(line => !line.Contains("Audio.Sdl")).Select(line => line.Replace(ours, old)));
+
+        // SkiaSharp from before its last update, which the game uses too, and Avalonia ahead of the engine.
+        await File.WriteAllTextAsync(versions, System.Text.RegularExpressions.Regex.Replace(await File.ReadAllTextAsync(versions), "(SkiaSharp[^\"]*\" Version=\")[^\"]+", "${1}4.151.1")
+            .Replace("Include=\"Avalonia.iOS\" Version=\"", "Include=\"Avalonia.iOS\" Version=\"9"));
+        var older = await File.ReadAllTextAsync(versions);
+        await File.WriteAllTextAsync(Path.Combine(folder, "src", "Older", "UsesSkia.cs"), "public static class UsesSkia { public static GameEngine.Core.Animation Dot() => new(new SkiaSharp.SKBitmap(1, 1), 1, 0); }");
 
         var opened = await server.DoAsync("project_open", new { name = "Older" });
         var tooOld = await server.FailAsync("play_start", new { });
         var moved = await server.DoAsync("project_configure", new { updateEngine = true });
+        var after = await File.ReadAllTextAsync(versions);
         var tested = await server.DoAsync("tests_run", new { });
         await server.DoAsync("undo", new { });
+        var undone = await File.ReadAllTextAsync(versions);
         var back = await server.DoAsync("project_open", new { name = "Older" });
 
         // And one that is ahead of this server.
@@ -664,6 +673,11 @@ public class EditorServerTests
             Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));
             Assert.That(backwards["summary"]!.GetValue<string>(), Does.StartWith("Warning: the game went back from engine 99.0.0"));
             Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain("With it went SkiaSharp 4.151.1 to "));
+            Assert.That(after, Does.Contain("Include=\"Avalonia.iOS\" Version=\"9"), "what is ahead stays");
+            Assert.That(after.Split('\n'), Has.Length.EqualTo(older.Split('\n').Length), "no line that the game did not have");
+            Assert.That(after, Does.Contain(fresh.Split('\n').Single(line => line.Contains("Include=\"SkiaSharp\"")).Trim()));
+            Assert.That(undone, Is.EqualTo(older));
             Assert.That(back["engine"]!.GetValue<string>(), Is.EqualTo(old), "undo takes it back");
         });
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -16,7 +17,7 @@ internal static class SettingsFile
 
     private sealed record Entry(int Start, int End);
 
-    private sealed record Found(int RootOpen, bool RootEmpty, int? ServersOpen, bool ServersEmpty, Entry? Own, int OwnValue);
+    private sealed record Found(int RootOpen, bool RootEmpty, int? ServersOpen, bool ServersEmpty, Entry? Own, int OwnValue, Entry? Servers);
 
     /// <summary>Where a file keeps its servers: under the usual name, or under "servers" when it does so already.</summary>
     public static string KeyIn(string text)
@@ -30,8 +31,12 @@ internal static class SettingsFile
             && servers.All(server => server.Value is JsonObject one && (one.ContainsKey("command") || one.ContainsKey("url"))) ? other : UsualKey;
     }
 
-    public static bool Has(string text, string key, string name) =>
-        !string.IsNullOrWhiteSpace(text) && Find(Encoding.UTF8.GetBytes(text), key, name).Own != null;
+    public static bool HasKey(string text, string key) =>
+        !string.IsNullOrWhiteSpace(text) && Find(Encoding.UTF8.GetBytes(text), key, string.Empty).ServersOpen != null;
+
+    /// <summary>What a file has under a name, or null.</summary>
+    public static JsonNode? Read(string text, string key, string name) =>
+        string.IsNullOrWhiteSpace(text) ? null : ((JsonNode.Parse(text, documentOptions: Documents) as JsonObject)?[key] as JsonObject)?[name];
 
     /// <summary>The text with the entry in it, or null when it is there already.</summary>
     public static string? With(string text, string key, string name, JsonObject entry)
@@ -103,7 +108,8 @@ internal static class SettingsFile
     }
 
     /// <summary>The text without the entry, or null when it has none.</summary>
-    public static string? Without(string text, string key, string name)
+    /// <param name="keyToo">Whether to take the list of servers out as well when nothing is left in it.</param>
+    public static string? Without(string text, string key, string name, bool keyToo = false)
     {
         if (string.IsNullOrWhiteSpace(text))
             return null;
@@ -112,8 +118,21 @@ internal static class SettingsFile
         if (Find(bytes, key, name).Own is not { } own)
             return null;
 
-        // Its comma goes with it: the one after it, or before it when it is the last.
-        var (start, end) = (own.Start, own.End);
+        var changed = Checked(text, Cut(bytes, own), key, name, null);
+        if (!keyToo)
+            return changed;
+
+        bytes = Encoding.UTF8.GetBytes(changed);
+        var left = Find(bytes, key, name);
+        return left.Servers is { } servers && bytes.AsSpan(left.ServersOpen!.Value, servers.End - 1 - left.ServersOpen.Value).IndexOfAnyExcept(" \t\r\n"u8) < 0
+            ? Cut(bytes, servers)
+            : changed;
+    }
+
+    // Its comma goes with it: the one after it, or before it when it is the last.
+    private static string Cut(byte[] bytes, Entry part)
+    {
+        var (start, end) = (part.Start, part.End);
         var after = end;
         while (after < bytes.Length && char.IsWhiteSpace((char)bytes[after]))
             after++;
@@ -124,22 +143,43 @@ internal static class SettingsFile
             (start, end) = (before + 1, after + 1);
         else
             start = before >= 0 && bytes[before] == ',' ? before : before + 1;
-
-        return Checked(text, Splice(bytes, start, end, string.Empty), key, name, null);
+        return Splice(bytes, start, end, string.Empty);
     }
 
-    /// <summary>Replaces a file in one step, so that no other program ever reads half of it.</summary>
+    /// <summary>The file itself: settings are often a link into a folder that is kept under version control.</summary>
+    public static string Target(string file)
+    {
+        var full = Path.GetFullPath(file);
+        return new FileInfo(full).LinkTarget == null ? full : File.ResolveLinkTarget(full, returnFinalTarget: true)!.FullName;
+    }
+
+    /// <summary>
+    /// Writes a file in one step, so that no other program ever reads half of it, or makes a new one.
+    /// </summary>
     public static void Write(string file, string text, bool withMark)
     {
-        // Settings are often a link into a folder that is kept under version control.
-        var target = File.ResolveLinkTarget(file, returnFinalTarget: true)?.FullName ?? Path.GetFullPath(file);
+        var target = Target(file);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+
+        byte[] content = [.. withMark ? Encoding.UTF8.GetPreamble() : [], .. Encoding.UTF8.GetBytes(text)];
+        var exists = File.Exists(target);
+        if (exists && File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly))
+            throw new UnauthorizedAccessException("it is read-only");
+
+        // Another name for the same file would go on with the old content, so there it is written in place.
+        if (exists && HasOtherNames(target))
+        {
+            File.WriteAllBytes(target, content);
+            return;
+        }
+
         var fresh = $"{target}.{Guid.NewGuid():N}.new";
         try
         {
-            File.WriteAllText(fresh, text, new UTF8Encoding(withMark));
-            if (File.Exists(target) && !OperatingSystem.IsWindows())
-                File.SetUnixFileMode(fresh, File.GetUnixFileMode(target));
+            // A copy brings along who may read it, and on a Mac everything else the system keeps about it.
+            if (exists)
+                File.Copy(target, fresh);
+            File.WriteAllBytes(fresh, content);
             File.Move(fresh, target, overwrite: true);
         }
         finally
@@ -148,7 +188,24 @@ internal static class SettingsFile
         }
     }
 
-    public static JsonDocumentOptions Documents => new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    private static bool HasOtherNames(string file)
+    {
+        if (OperatingSystem.IsWindows())
+            return false;
+        try
+        {
+            using var find = Process.Start(new ProcessStartInfo("find", [file, "-links", "+1"]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+            var answer = find.StandardOutput.ReadToEnd();
+            find.WaitForExit();
+            return answer.Length > 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    public static JsonDocumentOptions Documents => new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, AllowDuplicateProperties = false };
 
     private static Found Find(byte[] bytes, string key, string name)
     {
@@ -160,10 +217,11 @@ internal static class SettingsFile
         var (rootEmpty, serversEmpty, ownValue) = (true, true, 0);
         int? serversOpen = null;
         Entry? own = null;
+        Entry? servers = null;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
             rootEmpty = false;
-            var isServers = reader.ValueTextEquals(key);
+            var (isServers, from) = (reader.ValueTextEquals(key), (int)reader.TokenStartIndex);
             reader.Read();
             if (!isServers)
             {
@@ -188,6 +246,8 @@ internal static class SettingsFile
                     throw new JsonException($"it has more than one \"{name}\"");
                 (own, ownValue) = (new Entry(start, (int)reader.BytesConsumed), value);
             }
+
+            servers = new Entry(from, (int)reader.BytesConsumed);
         }
 
         // Anything after the object is refused here.
@@ -195,7 +255,7 @@ internal static class SettingsFile
         {
         }
 
-        return new Found(rootOpen, rootEmpty, serversOpen, serversEmpty, own, ownValue);
+        return new Found(rootOpen, rootEmpty, serversOpen, serversEmpty, own, ownValue, servers);
     }
 
     // A remark behind an opening bracket belongs to it and stays there.
@@ -217,8 +277,12 @@ internal static class SettingsFile
         return place < bytes.Length && bytes[place] is not ((byte)'\r' or (byte)'\n');
     }
 
-    private static string Splice(byte[] bytes, int start, int end, string text) =>
-        Encoding.UTF8.GetString(bytes.AsSpan(0, start)) + text + Encoding.UTF8.GetString(bytes.AsSpan(end));
+    // What is put in has the line endings of the file; what is there keeps its own, even when they are mixed.
+    private static string Splice(byte[] bytes, int start, int end, string text)
+    {
+        var line = Array.IndexOf(bytes, (byte)'\n');
+        return Encoding.UTF8.GetString(bytes.AsSpan(0, start)) + text.ReplaceLineEndings(line > 0 && bytes[line - 1] == '\r' ? "\r\n" : "\n") + Encoding.UTF8.GetString(bytes.AsSpan(end));
+    }
 
     // Rather nothing than a file that its program no longer reads, or reads differently.
     private static string Checked(string before, string after, string key, string name, JsonObject? entry)
@@ -238,7 +302,7 @@ internal static class SettingsFile
 
         if (!JsonNode.DeepEquals(expected, JsonNode.Parse(after, documentOptions: Documents)) || (IsStrict(before) && !IsStrict(after)))
             throw new JsonException("its layout is too unusual to change safely");
-        return before.Contains("\r\n") ? after.ReplaceLineEndings("\r\n") : after;
+        return after;
     }
 
     private static bool IsStrict(string text)
