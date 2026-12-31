@@ -74,7 +74,8 @@ namespace GameEngine.Editor.ViewModels
             // A file with unsaved edits stays in the list even when someone deletes it, or there
             // would be no way back to them. Saving it makes the file again.
             var found = _find().ToList();
-            found.AddRange(Files.Where(file => !found.Contains(file) && _open.TryGetValue(file.Path, out var document) && document.IsDirty));
+            var there = found.ToHashSet();
+            found.AddRange(Files.Where(file => !there.Contains(file) && _open.TryGetValue(file.Path, out var document) && document.IsDirty));
             if (found.SequenceEqual(Files))
                 return;
 

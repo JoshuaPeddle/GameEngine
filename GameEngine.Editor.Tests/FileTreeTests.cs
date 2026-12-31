@@ -50,7 +50,8 @@ public class FileTreeTests
     {
         var coin = Node("Coin.cs");
         _code.Tree.Selected = coin;
-        Node("src/Hop").IsExpanded = false;
+        Node("tests/Hop.Tests").IsExpanded = true;
+        Node("tests/Hop.Tests").IsExpanded = false;
 
         _files.Add("src/Hop/Actors/Enemy.cs");
         _files.Remove("src/Hop/Actors/Player.cs");
@@ -61,8 +62,22 @@ public class FileTreeTests
             Assert.That(Outline(), Does.Contain("[Coin.cs Enemy.cs]"));
             Assert.That(Node("Coin.cs"), Is.SameAs(coin));
             Assert.That(_code.Tree.Selected, Is.SameAs(coin));
-            Assert.That(Node("src/Hop").IsExpanded, Is.False, "a folder that was shut by hand stays shut");
+            Assert.That(Node("tests/Hop.Tests").IsExpanded, Is.False, "a folder that was shut by hand stays shut");
         });
+    }
+
+    [Test]
+    public void AShutFolderStaysShutWhenFilesComeAlthoughTheOpenFileIsInIt()
+    {
+        _code.Tree.Selected = Node("Coin.cs");
+        Node("src/Hop").IsExpanded = false;
+
+        _files.Add("src/Hop/Actors/Enemy.cs");
+        _code.RefreshFiles();
+
+        Assert.That(Node("src/Hop").IsExpanded, Is.False);
+        Assert.That(_code.Tree.Selected, Is.SameAs(Node("src/Hop")));
+        Assert.That(_code.SelectedFile?.Name, Is.EqualTo("src/Hop/Actors/Coin.cs"));
     }
 
     [Test]

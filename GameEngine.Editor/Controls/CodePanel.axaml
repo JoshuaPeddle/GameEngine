@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:edit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+             xmlns:controls="clr-namespace:GameEngine.Editor.Controls"
              xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
              xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
              x:Class="GameEngine.Editor.Controls.CodePanel"
@@ -18,25 +19,29 @@
       </Border>
       <Panel>
         <theme:EmptyState Icon="Code" Title="No code here yet" Text="Open a game to see its files." IsVisible="{Binding !Files.Count}"/>
-        <TreeView x:Name="FileTree" ItemsSource="{Binding Tree.Roots}" SelectedItem="{Binding Tree.Selected, Mode=TwoWay}"
-                  AutomationProperties.Name="Source files">
-          <TreeView.Styles>
-            <Style Selector="TreeViewItem" x:DataType="vm:FileNode">
-              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+        <controls:FileList x:Name="FileTree" ItemsSource="{Binding Tree.Rows}" SelectedItem="{Binding Tree.Selected, Mode=TwoWay}"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Source files">
+          <ListBox.Styles>
+            <!-- An arrow is as high as a row, and folders and files are to be the same. -->
+            <Style Selector="ListBoxItem">
+              <Setter Property="Padding" Value="8,0"/>
             </Style>
-          </TreeView.Styles>
-          <TreeView.ItemTemplate>
-            <TreeDataTemplate x:DataType="vm:FileNode" ItemsSource="{Binding Children}">
-              <DockPanel>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:FileNode">
+              <DockPanel Background="Transparent">
+                <Border DockPanel.Dock="Left" Width="{Binding Indent}"/>
+                <ToggleButton DockPanel.Dock="Left" Theme="{StaticResource TreeArrow}" IsChecked="{Binding IsExpanded, Mode=TwoWay}" IsVisible="{Binding IsFolder}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Open or shut {0}'}"/>
                 <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Margin="6,0,2,0" Fill="{DynamicResource ChangedInkBrush}" IsVisible="{Binding IsUnsaved}"
                          ToolTip.Tip="Not saved yet"/>
                 <theme:Icon DockPanel.Dock="Left" Kind="File" Width="14" Height="14" Margin="0,0,6,0" IsVisible="{Binding !IsFolder}" Foreground="{DynamicResource QuietBrush}"/>
                 <TextBlock Text="{Binding Name}" Classes.Changed="{Binding IsChanged}" ToolTip.Tip="{Binding File.Name, FallbackValue={x:Null}}"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               </DockPanel>
-            </TreeDataTemplate>
-          </TreeView.ItemTemplate>
-        </TreeView>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </controls:FileList>
       </Panel>
     </DockPanel>
 

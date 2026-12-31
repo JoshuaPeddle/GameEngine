@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using Avalonia.Collections;
 using ReactiveUI;
 using ReactiveUI.Binding;
 
 namespace GameEngine.Editor.ViewModels
 {
     /// <summary>A folder, or a file when <see cref="File"/> is set.</summary>
-    public sealed class FileNode(string name, CodeFile? file, FileNode? parent) : ReactiveObject
+    public sealed class FileNode(string name, CodeFile? file, FileNode? parent, Action? toggled = null) : ReactiveObject
     {
         public string Name { get; } = name;
 
@@ -18,13 +19,23 @@ namespace GameEngine.Editor.ViewModels
 
         public bool IsFolder => File == null;
 
+        /// <summary>How far to the right it stands: one step for each folder around it.</summary>
+        public double Indent { get; } = parent == null ? 0 : parent.Indent + 12;
+
         public ObservableCollection<FileNode> Children { get; } = new();
 
         private bool _isExpanded;
         public bool IsExpanded
         {
             get => _isExpanded;
-            set => this.RaiseAndSetIfChanged(ref _isExpanded, value);
+            set
+            {
+                if (_isExpanded == value)
+                    return;
+
+                this.RaiseAndSetIfChanged(ref _isExpanded, value);
+                toggled?.Invoke();
+            }
         }
 
         private bool _isUnsaved;
@@ -63,12 +74,19 @@ namespace GameEngine.Editor.ViewModels
 
         public ObservableCollection<FileNode> Roots { get; } = new();
 
+        /// <summary>What can be seen, from top to bottom: everything that is in no shut folder.</summary>
+        public AvaloniaList<FileNode> Rows { get; } = new();
+
         private FileNode? _selected;
         public FileNode? Selected
         {
             get => _selected;
             set
             {
+                // The list lets go of a row that goes away. What becomes of it is decided in ShowRows.
+                if (_isChangingRows)
+                    return;
+
                 this.RaiseAndSetIfChanged(ref _selected, value);
                 if (value?.File is { } file && file != _code.SelectedFile)
                     _code.SelectedFile = file;
@@ -93,13 +111,60 @@ namespace GameEngine.Editor.ViewModels
             }
 
             Match(Roots, wanted, null);
+            ShowRows();
             if (_code.SelectedFile is { } selected)
             {
-                if (Selected?.File != selected)
+                // A folder can be chosen while a file is open, and stays so.
+                if (Selected == null)
                     Reveal(selected);
             }
             else if (isFirst && _shown.Count > 0)
                 Open(Find(_shown[0]));
+        }
+
+        private bool _isChangingRows;
+
+        // Only what differs is exchanged, so that the rest keeps its place on screen.
+        private void ShowRows()
+        {
+            var wanted = new List<FileNode>();
+            Collect(Roots, wanted);
+
+            var start = 0;
+            while (start < Rows.Count && start < wanted.Count && Rows[start] == wanted[start])
+                start++;
+            var end = 0;
+            while (end < Rows.Count - start && end < wanted.Count - start && Rows[^(end + 1)] == wanted[^(end + 1)])
+                end++;
+
+            var selected = _selected;
+            _isChangingRows = true;
+            try
+            {
+                Rows.RemoveRange(start, Rows.Count - start - end);
+                Rows.InsertRange(start, wanted.GetRange(start, wanted.Count - start - end));
+            }
+            finally
+            {
+                _isChangingRows = false;
+            }
+
+            // In a folder that was shut: the folder is chosen in its place. The open file stays open.
+            var shown = wanted.ToHashSet();
+            while (selected != null && !shown.Contains(selected))
+                selected = selected.Parent;
+            _selected = selected;
+            this.RaisePropertyChanged(nameof(Selected));
+        }
+
+        private static void Collect(IEnumerable<FileNode> nodes, List<FileNode> rows)
+        {
+            foreach (var node in nodes)
+            {
+                rows.Add(node);
+                if (node.IsExpanded)
+                    Collect(node.Children, rows);
+            }
         }
 
         /// <summary>Marks what has unsaved edits, and what somebody just changed.</summary>
@@ -149,7 +214,7 @@ namespace GameEngine.Editor.ViewModels
         }
 
         // A folder that holds nothing but one other folder is shown together with it.
-        private static void Match(ObservableCollection<FileNode> nodes, Folder folder, FileNode? parent)
+        private void Match(ObservableCollection<FileNode> nodes, Folder folder, FileNode? parent)
         {
             var wanted = new List<(string Name, CodeFile? File, Folder? Inside)>();
             foreach (var (name, inside) in folder.Folders)
@@ -162,9 +227,10 @@ namespace GameEngine.Editor.ViewModels
 
             wanted.AddRange(folder.Files.OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase).Select(file => (file.Name, (CodeFile?)file.File, (Folder?)null)));
 
+            var kept = wanted.Select(want => (want.Name, want.File)).ToHashSet();
             for (var index = nodes.Count - 1; index >= 0; index--)
             {
-                if (!wanted.Any(want => want.Name == nodes[index].Name && want.File == nodes[index].File))
+                if (!kept.Contains((nodes[index].Name, nodes[index].File)))
                     nodes.RemoveAt(index);
             }
 
@@ -172,7 +238,7 @@ namespace GameEngine.Editor.ViewModels
             {
                 var want = wanted[index];
                 if (index >= nodes.Count || nodes[index].Name != want.Name || nodes[index].File != want.File)
-                    nodes.Insert(index, new FileNode(want.Name, want.File, parent));
+                    nodes.Insert(index, new FileNode(want.Name, want.File, parent, ShowRows));
                 if (want.Inside != null)
                     Match(nodes[index].Children, want.Inside, nodes[index]);
             }
