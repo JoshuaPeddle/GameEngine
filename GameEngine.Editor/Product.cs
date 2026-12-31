@@ -6,11 +6,11 @@ using System.Text.Json.Nodes;
 
 namespace GameEngine.Editor
 {
-    // The name is not settled yet. Everything a person reads takes it from here, and the mark
+    // Everything a person reads takes it from here, and the mark
     // beside it is IconKind.Mark.
     public static class Product
     {
-        public const string Name = "GameEngine";
+        public const string Name = "Unscripted";
 
         public const string Tool = "unscripted";
 
