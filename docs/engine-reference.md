@@ -15,8 +15,7 @@ Mobile lifecycle, touch, Back, keep-awake and haptics are in
 | `GameEngine.Editor` | Scene and level editor (Avalonia) |
 | `GameEngine.Editor.Desktop` | Editor entry point |
 | `GameEngine.Editor.Operations` | Everything the editor can do, without a UI |
-| `GameEngine.Editor.Mcp` | MCP server that lets an AI agent make and play games ([design](15-editor-mcp.md)) |
-| `GameEngine.Editor.Cli` | The same operations as commands |
+| `GameEngine.Editor.Mcp` | The one .NET tool: an MCP server that lets an AI agent make and play games, and the same operations as commands ([design](15-editor-mcp.md)) |
 | `GameEngine.Editor.PlayWorker` | Runs a scene for the editor operations in its own process |
 | `GameEngine.Editor.ImageGen` | ComfyUI client for generating sprite art |
 | `GameEngine.Core.Tests` | Unit and integration tests for the engine |
