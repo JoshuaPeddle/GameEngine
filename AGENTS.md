@@ -28,7 +28,7 @@ On Linux the test host needs `libfontconfig1`, or `libSkiaSharp` fails to load a
 process dies instead of reporting failures.
 
 `GameEngine.Graphics3D.Tests` compares real pictures and skips them without a GPU. On Linux
-`scripts/with-software-gpu.sh dotnet test GameEngine.Graphics3D.Tests` draws them on the processor (needs `libc++1`).
+`scripts/with-software-gpu.sh dotnet test GameEngine.Graphics3D.Tests` draws them on the processor (needs `libc++1` and `libunwind-18`).
 `GRAPHICS3D_TESTS=write` replaces the reference pictures; write them on Linux with that script, and look at them.
 
 Android, iOS and browser heads need their workloads (`android`, `ios`, `wasm-tools`).

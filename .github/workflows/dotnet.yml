@@ -126,7 +126,7 @@ jobs:
       with:
         dotnet-version: 10.0.x
     - name: Install what SkiaSharp and Dawn need
-      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1 libc++1
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1 libc++1 libunwind-18
     - name: Build
       run: dotnet build GameEngine.Graphics3D.Tests -c Release
     - name: Draw the reference pictures and compare them
@@ -150,8 +150,12 @@ jobs:
     - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
+    # The runner also has .NET 11, which would be used otherwise and lacks the workload for .NET 10.
     - name: Install the browser workload
-      run: dotnet workload install wasm-tools
+      run: |
+        echo '{ "sdk": { "version": "10.0.100", "rollForward": "latestMinor" } }' > global.json
+        dotnet --version
+        dotnet workload install wasm-tools
     - name: Compile a 3D scene for the browser
       run: dotnet publish tools/Browser3DCheck -c Release -o "$RUNNER_TEMP/check"
     - name: Run it

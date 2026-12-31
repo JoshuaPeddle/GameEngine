@@ -295,10 +295,10 @@ frames 0.6 % of pixels differed from the Mac's by more than 8 of 255, mostly on 
 A picture says nothing about frame rate on a real device, and faults of a particular GPU driver do not show.
 Heavy scenes stay usable for stills, not for watching.
 
-**What it needs:** 24 MB for the driver (71 MB to download, for all platforms at once), and on Linux `libc++1`, because WebGPUSharp's Dawn depends on it and
-plain .NET images lack it. The 2D engine already needs `libfontconfig1`. `doctor` should name both, or the
-package should carry a Dawn that has it built in. A machine where neither can be installed has not been tested,
-nor have ARM Linux and Windows without a GPU.
+**What it needs:** 24 MB for the driver (71 MB to download, for all platforms at once), and on Linux `libc++1` and `libunwind-18`, because WebGPUSharp's Dawn depends on them and
+plain .NET images lack them. On Ubuntu 24.04 the first brings the second, on 26.04 it does not. The 2D engine already needs `libfontconfig1`. `doctor` should name
+what is missing, or the package should carry a Dawn that has them built in. A machine where none can be installed has not been
+tested, nor has Windows without a GPU.
 
 ## 3. The server
 

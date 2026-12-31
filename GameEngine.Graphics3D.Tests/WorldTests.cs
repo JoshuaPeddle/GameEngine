@@ -68,6 +68,10 @@ public class WorldTests
         Assert.That(Regex.Matches(shader, "var<storage|texture_storage|@compute").Select(m => m.Value), Is.Empty);
     }
 
+    [TestCase("Unable to load shared library 'webgpu_dawn'\nlibunwind.so.1: cannot open shared object file\n/app/webgpu_dawn.so: cannot open shared object file", "libunwind.so.1")]
+    [TestCase("Unable to load shared library 'webgpu_dawn'\n/app/libwebgpu_dawn.so: cannot open shared object file\nlibwebgpu_dawn.so: cannot open shared object file", null)]
+    public void AMissingLibraryIsNamed(string message, string? library) => Assert.That(GpuDevice.MissingLibrary(message), Is.EqualTo(library));
+
     [Test]
     public void NoTypeOfTheBindingIsPublic()
     {

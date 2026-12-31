@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Text.RegularExpressions;
 using WebGpuSharp;
 using WebGpuSharp.FFI;
 using static WebGpuSharp.FFI.WebGPU_FFI;
@@ -157,9 +158,16 @@ internal sealed class GpuDevice : IDisposable
         try { return (s_instance ??= new(CreateInstance(null))).Handle; }
         catch (DllNotFoundException missing)
         {
-            throw new GraphicsUnavailableException("The graphics library could not be loaded. On Linux it needs the package libc++1.", missing);
+            string? library = MissingLibrary(missing.Message);
+            throw new GraphicsUnavailableException(library is null
+                ? "The graphics library could not be loaded."
+                : $"The graphics library could not be loaded, because this machine has no {library}. On Ubuntu, install the packages libc++1 and libunwind-18.", missing);
         }
     }
+
+    // .NET lists every place it looked in. What is not our own library is what the system lacks.
+    internal static string? MissingLibrary(string message) =>
+        Regex.Match(message, @"^(?!\S*webgpu_dawn)(lib\S+\.so\S*): cannot open", RegexOptions.Multiline) is { Success: true } found ? found.Groups[1].Value : null;
 
     private static unsafe Task<AdapterHandle> AskForAdapter()
     {
