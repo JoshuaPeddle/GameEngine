@@ -116,6 +116,24 @@ public class ToolTests
         Assert.Multiple(() => { Assert.That(model.RoofAt(new P2(5, 5)), Is.EqualTo(109)); Assert.That(model.RoofAt(new P2(15, 5)), Is.EqualTo(105)); Assert.That(model.Top, Is.EqualTo(109)); });
     }
 
+    // Naming a value for gaps, even one that never occurs, takes the long way through every sample.
+    [Test]
+    public void TheShortWayToReadHeightsGivesExactlyWhatTheLongWayDoes()
+    {
+        var random = new Random(4);
+        var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>([.. Enumerable.Range(0, 7 * 5).Select(i => i == 16 ? float.NaN : random.NextSingle() * 90 - 20)]).ToArray();
+        using var quick = new Raster(bytes, 7, 5, 0.5, 10, 20, SampleFormat.F32);
+        using var thorough = new Raster(bytes, 7, 5, 0.5, 10, 20, SampleFormat.F32, nodata: -9999);
+        for (int row = -8; row <= 48; row++)
+            for (int col = -8; col <= 64; col++)
+            {
+                var p = new P2(10 + col * 0.0625, 20 - row * 0.0625);
+                Assert.That(quick.Sample(p), Is.EqualTo(thorough.Sample(p)), p.ToString());
+            }
+        Assert.That(new[] { new P2(9.99, 19), new P2(13.01, 19), new P2(11, 20.01), new P2(11, 17.99) }.Select(quick.Sample), Is.All.NaN, "outside");
+        Assert.That(new[] { new P2(10, 20), new P2(13, 18), new P2(11.2, 18.3) }.Select(quick.Sample), Has.None.NaN, "inside");
+    }
+
     [Test]
     public void CapturesSurviveTheTripThroughFiles()
     {
