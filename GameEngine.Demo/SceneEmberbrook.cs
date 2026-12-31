@@ -27,7 +27,8 @@ public sealed partial class SceneEmberbrook : Scene
 
     public const int TileSize = 40;
     public static readonly Vec2 MapOrigin = new(24, 110);
-    private readonly IEmberbrookSaveStore saveStore;
+    private IEmberbrookSaveStore? givenStore;
+    private IEmberbrookSaveStore saveStore => givenStore ??= new EmberbrookSaveStore(Saves, OldSave);
     private readonly Dictionary<string, Entity> siteSprites = [];
     private readonly Dictionary<string, CText> siteLabels = [];
     private readonly List<Entity> mapEntities = [];
@@ -47,9 +48,10 @@ public sealed partial class SceneEmberbrook : Scene
     private CText activity = null!;
     private CText hover = null!;
 
-    public static Func<IEmberbrookSaveStore> SaveStoreFactory { get; set; } = EmberbrookFileSaveStore.Default;
-    public SceneEmberbrook() : this(SaveStoreFactory(), true) { }
-    public SceneEmberbrook(IEmberbrookSaveStore saveStore, bool showWelcome = false) { this.saveStore = saveStore; welcome = showWelcome; }
+    /// <summary>Finds an adventure from before the engine kept saves. A host that kept it elsewhere sets this.</summary>
+    public static Func<string?> OldSave { get; set; } = EmberbrookSaveStore.OldFile;
+    public SceneEmberbrook() => welcome = true;
+    public SceneEmberbrook(IEmberbrookSaveStore saveStore, bool showWelcome = false) { givenStore = saveStore; welcome = showWelcome; }
     public EmberbrookWorld World { get; } = new();
     public override int VirtualWidth => 1280;
     public override int VirtualHeight => 800;

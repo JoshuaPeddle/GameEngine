@@ -11,6 +11,7 @@ public partial class TemplateSoundTests
     [TestCase("GameEngine.Audio.Apple/AppleAudioBackend.cs", "iOS/AppleAudioBackend.cs")]
     [TestCase("GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Browser/WebAudioBackend.cs", "Browser/WebAudioBackend.cs")]
     [TestCase("GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Browser/wwwroot/audioInterop.js", "Browser/wwwroot/audioInterop.js")]
+    [TestCase("GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Browser/BrowserSaves.cs", "Browser/BrowserSaves.cs")]
     public void TheTemplatesCopyIsTheSame(string original, string copy)
     {
         var root = Root();

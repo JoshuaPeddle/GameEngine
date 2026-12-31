@@ -20,6 +20,7 @@ public class MainActivity : AvaloniaMainActivity
 {
     protected override void OnCreate(global::Android.OS.Bundle? savedInstanceState)
     {
+        App.ApplicationId = PackageName;
         App.HostServicesFactory = () =>
         {
             var backend = new AndroidHostServices(this);

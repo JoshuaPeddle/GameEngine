@@ -26,7 +26,8 @@ public sealed class SceneHarness
 
     public static SceneHarness Load(Scene scene)
     {
-        var engine = new Engine(audioEnabled: false);
+        // Saves stay in memory, so a test neither finds nor leaves any on the computer it runs on.
+        var engine = new Engine(null, audioEnabled: false, assetSource: null, new HostServices { Saves = new MemorySaveStore() });
         var harness = new SceneHarness(engine, scene);
         engine.SizeChanged(scene.VirtualWidth, scene.VirtualHeight);
         engine.ChangeScene(scene);

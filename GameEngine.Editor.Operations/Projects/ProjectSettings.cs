@@ -121,6 +121,7 @@ public sealed partial class ProjectSettings(OpenProject project)
     private List<Spot> ApplicationIdSpots() =>
     [
         .. MobileHeads().Select(file => Element(file, "ApplicationId")),
+        .. HeadFiles(GamePlatform.Desktop, "Program.cs").Concat(HeadFiles(GamePlatform.Browser, "Program.cs")).Select(file => CSharpString(file, "ApplicationId")),
         .. HeadFiles(GamePlatform.Ios, "Info.plist").Select(file => PlistString(file, "CFBundleIdentifier"))
     ];
 

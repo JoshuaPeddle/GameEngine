@@ -23,7 +23,7 @@ try
         throw new InvalidOperationException("Level round trip failed.");
     restored.SaveToFile(Path.Combine(directory, "level.json"));
     var save = new EmberbrookWorld().Capture() with { Coins = 50, MiningXp = 60, Ore = 4, BankedOre = 7 };
-    var store = new EmberbrookFileSaveStore(Path.Combine(directory, "save.json"));
+    var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(directory)));
     store.Write(save);
     if (store.Read() != save) throw new InvalidOperationException("Save round trip failed.");
     if (JsonSerializer.Deserialize(JsonSerializer.Serialize(save, EmberbrookSaveJson.Default.EmberbrookSave),

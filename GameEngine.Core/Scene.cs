@@ -22,6 +22,9 @@ namespace GameEngine.Core
         protected InputManager Input => Running.InputManager;
         protected AudioSystem? Audio => Running.Systems.TryGet<AudioSystem>();
 
+        /// <summary>What the game keeps for its player: <c>Saves.Write("progress", json)</c>.</summary>
+        protected Saves Saves => Running.Saves;
+
         private Engine Running => Engine
             ?? throw new InvalidOperationException(
                 $"{GetType().Name} has no engine yet; this is only available from Initialize onwards.");

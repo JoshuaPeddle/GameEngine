@@ -216,7 +216,9 @@ namespace GameEngine.Runner.Avalonia
             else
             {
                 var assetSource = AssetSource ?? App.AssetSource ?? new FileAssetSource();
-                _gameEngine = new Engine(_queueInvalidate, AudioEnabled, assetSource, App.HostServicesFactory?.Invoke() ?? new HostServices());
+                var host = App.HostServicesFactory?.Invoke() ?? new HostServices();
+                host.ApplicationId ??= App.ApplicationId;
+                _gameEngine = new Engine(_queueInvalidate, AudioEnabled, assetSource, host);
                 _ownsEngine = true;
 
                 var scene = Scene ?? SceneFactory?.Invoke() ?? App.StartupScene?.Invoke();

@@ -1,3 +1,4 @@
+using GameEngine.Core;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -148,33 +149,53 @@ public interface IEmberbrookSaveStore
     EmberbrookSave Read();
 }
 
-public sealed class EmberbrookFileSaveStore(string path) : IEmberbrookSaveStore
+/// <summary>
+/// Keeps the adventure among the engine's saves. One from before the engine had them is still found, and
+/// it is only ever read: whatever happens here, the old file stays as it is.
+/// </summary>
+public sealed class EmberbrookSaveStore(Saves saves, Func<string?>? old = null) : IEmberbrookSaveStore
 {
-    public static IEmberbrookSaveStore Default() => new EmberbrookFileSaveStore(Path.Combine(
+    public const string Name = "emberbrook";
+
+    private bool notUnderstood;
+
+    /// <summary>The text of a save from before, or null when there is none.</summary>
+    public static string? OldFile() => OperatingSystem.IsBrowser() ? null : OldFile(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameEngine", "Emberbrook", "save.json"));
+
+    public static string? OldFile(string path)
+    {
+        try { return File.ReadAllText(path); }
+        catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
 
     public void Write(EmberbrookSave save)
     {
-        if (OperatingSystem.IsBrowser()) throw new NotSupportedException("Disk saves are available in the desktop runner.");
         save.Validate();
-        string fullPath = Path.GetFullPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        string temporary = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(save, EmberbrookSaveJson.Default.EmberbrookSave));
-            File.Move(temporary, fullPath, true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        if (notUnderstood && !saves.SetAside(Name)) throw new IOException(saves.Problem);
+        notUnderstood = false;
+        if (!saves.Write(Name, JsonSerializer.Serialize(save, EmberbrookSaveJson.Default.EmberbrookSave))) throw new IOException(saves.Problem);
     }
 
     public EmberbrookSave Read()
     {
-        if (OperatingSystem.IsBrowser()) throw new NotSupportedException("Disk saves are available in the desktop runner.");
-        var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject
+        var text = saves.Read(Name);
+        if (saves.Problem != null) throw new IOException(saves.Problem);
+        if (text == null)
+            return Parse(old?.Invoke() ?? throw new FileNotFoundException("No adventure saved yet. Start a new adventure."));
+
+        try { return Parse(text); }
+        catch (Exception problem) when (problem is JsonException or InvalidDataException)
+        {
+            // Of a newer version, perhaps. It is kept beside the next one that is written.
+            notUnderstood = true;
+            throw;
+        }
+    }
+
+    private static EmberbrookSave Parse(string text)
+    {
+        var root = JsonNode.Parse(text) as JsonObject
             ?? throw new InvalidDataException("Save must be an object.");
         if (root["Version"] is not JsonValue version || !version.TryGetValue<int>(out int number) || number != 6)
             throw new InvalidDataException("This adventure uses an older or unsupported save. Start a new game.");

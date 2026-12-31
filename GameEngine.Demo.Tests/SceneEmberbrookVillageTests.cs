@@ -252,10 +252,10 @@ public partial class SceneEmberbrookTests
         var (harness, scene) = Load();
         ChapterComplete(scene);
         var valid = scene.World.Capture() with { Discovered = 63, CompletedRequests = 15, FloatShown = true, KeeperAwarded = true, JettyBuilt = true, ReturnGateBuilt = true, HomecomingSeen = true };
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        string directory = Directory.CreateTempSubdirectory("emberbrook-test-").FullName, path = Path.Combine(directory, "save-emberbrook.txt");
         try
         {
-            var store = new EmberbrookFileSaveStore(path);
+            var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(directory)));
             store.Write(valid);
             scene.World.Restore(store.Read());
             Assert.That(scene.World.Capture(), Is.EqualTo(valid));
@@ -271,6 +271,6 @@ public partial class SceneEmberbrookTests
             File.WriteAllText(path, JsonSerializer.Serialize(valid with { Version = 5 }));
             Assert.Throws<InvalidDataException>(() => store.Read());
         }
-        finally { File.Delete(path); }
+        finally { Directory.Delete(directory, true); }
     }
 }

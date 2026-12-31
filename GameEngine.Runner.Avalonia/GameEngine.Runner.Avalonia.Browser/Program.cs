@@ -62,13 +62,18 @@ public static partial class KeyboardInterop
 
 internal sealed partial class Program
 {
+    [JSImport("globalThis.localStorage.getItem")]
+    private static partial string? OldAdventure(string key);
+
     private static Task Main(string[] args)
     {
         AudioBackends.Factory = () => new WebAudioBackend();
         App.InputViewportSize = () => new Vec2(JSHost.GlobalThis.GetPropertyAsDouble("innerWidth"), JSHost.GlobalThis.GetPropertyAsDouble("innerHeight"));
-        App.HostServicesFactory = () => new HostServices(new BrowserHost());
+        App.ApplicationId = "GameEngine.Demo";
+        App.HostServicesFactory = () => new HostServices(new BrowserHost()) { Saves = new BrowserSaves(App.ApplicationId) };
         App.AssetSource = new GameEngine.Core.DelegateAssetSource(LoadFile);
-        GameEngine.Demo.SceneEmberbrook.SaveStoreFactory = () => new BrowserSaveStore();
+        // Where the adventure was kept before the engine had saves. It is read and never written.
+        GameEngine.Demo.SceneEmberbrook.OldSave = () => OldAdventure("gameengine.emberbrook.save");
         App.StartupScene = () => new GameEngine.Demo.SceneEmberbrook();
 
         return BuildAvaloniaApp()

@@ -174,14 +174,14 @@ public partial class SceneEmberbrookTests
     {
         string directory = Path.Combine(Path.GetTempPath(), "emberbrook-v2-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, "save.json");
+        string path = Path.Combine(directory, "save-emberbrook.txt");
         try
         {
             var expected = new EmberbrookWorld().Capture() with
             {
                 QuestStage = 2, RuinQuestStage = 3, GuardianDefeated = true, HasSword = true, HasShield = true, Coins = 108
             };
-            var store = new EmberbrookFileSaveStore(path);
+            var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(directory)));
             var progressed = expected with { RiverQuestStage = 2, Charm = RiverCharm.Shelter, FishingXp = 90, CookingXp = 48, Trout = 2, Meals = 3 };
             store.Write(progressed);
             Assert.That(store.Read(), Is.EqualTo(progressed));

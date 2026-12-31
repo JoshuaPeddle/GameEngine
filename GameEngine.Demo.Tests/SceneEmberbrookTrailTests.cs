@@ -84,16 +84,16 @@ public partial class SceneEmberbrookTests
     [Test]
     public void CurrentSaveRejectsImpossibleForestProgress()
     {
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        string directory = Directory.CreateTempSubdirectory("emberbrook-test-").FullName;
         try
         {
             var expected = new EmberbrookWorld().Capture();
-            var store = new EmberbrookFileSaveStore(path);
+            var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(directory)));
             store.Write(expected);
             Assert.That(store.Read(), Is.EqualTo(expected));
             foreach (var invalid in new[] { expected with { LitBeacons = 8 }, expected with { TrailQuestStage = 2 }, expected with { BankLogs = -1 }, expected with { Region = Region.Forest } })
                 Assert.Throws<InvalidDataException>(() => store.Write(invalid));
         }
-        finally { File.Delete(path); }
+        finally { Directory.Delete(directory, true); }
     }
 }

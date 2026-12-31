@@ -218,10 +218,10 @@ public partial class SceneEmberbrookTests
     public void FileSaveRoundTripsAndRejectsCorruptionWithoutMutatingWorld()
     {
         string directory = Path.Combine(Path.GetTempPath(), "emberbrook-test-" + Guid.NewGuid().ToString("N"));
-        string path = Path.Combine(directory, "save.json");
+        string path = Path.Combine(directory, "save-emberbrook.txt");
         try
         {
-            var store = new EmberbrookFileSaveStore(path);
+            var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(directory)));
             var world = new EmberbrookWorld();
             var expected = world.Capture() with { Coins = 50, MiningXp = 60, Ore = 4, BankedOre = 7 };
             store.Write(expected);
@@ -243,6 +243,36 @@ public partial class SceneEmberbrookTests
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
+
+    // Whatever becomes of the new save, an adventure from before is never touched.
+    [Test]
+    public void AnAdventureFromBeforeIsFoundAndNeverChanged()
+    {
+        string directory = Directory.CreateTempSubdirectory("emberbrook-test-").FullName, old = Path.Combine(directory, "old", "save.json");
+        try
+        {
+            var before = new EmberbrookWorld().Capture() with { Coins = 50 };
+            Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+            File.WriteAllText(old, System.Text.Json.JsonSerializer.Serialize(before));
+            var (content, time) = (File.ReadAllBytes(old), File.GetLastWriteTimeUtc(old));
+            var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(Path.Combine(directory, "new"))), () => EmberbrookSaveStore.OldFile(old));
+
+            Assert.That(store.Read(), Is.EqualTo(before));
+            store.Write(before with { Coins = 60 });
+            Assert.That(store.Read().Coins, Is.EqualTo(60), "the newer one counts");
+
+            string path = Path.Combine(directory, "new", "save-emberbrook.txt");
+            File.WriteAllText(path, "{ \"Version\": 99 }");
+            Assert.Throws<InvalidDataException>(() => store.Read(), "a newer version is not replaced by the old adventure");
+            store.Write(before with { Coins = 70 });
+            Assert.That(File.ReadAllText(path.Replace(".txt", ".unreadable")), Does.Contain("99"));
+
+            Assert.That((File.ReadAllBytes(old), File.GetLastWriteTimeUtc(old)), Is.EqualTo((content, time)));
+            Assert.That(new EmberbrookSaveStore(new Saves(new GameEngine.Core.MemorySaveStore()), () => null).Read, Throws.InstanceOf<IOException>().With.Message.Contains("No adventure saved yet"));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     private static void ReadyForRuins(SceneEmberbrook scene)
     {
         scene.World.Restore(scene.World.Capture() with
@@ -397,11 +427,11 @@ public partial class SceneEmberbrookTests
     [Test]
     public void OlderSavesAreRejectedAndCurrentProgressRoundTrips()
     {
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        string directory = Directory.CreateTempSubdirectory("emberbrook-test-").FullName, path = Path.Combine(directory, "save-emberbrook.txt");
         try
         {
             var expected = new EmberbrookWorld().Capture() with { QuestStage = 2, HasSword = true, Kills = 3, Coins = 48 };
-            var store = new EmberbrookFileSaveStore(path);
+            var store = new EmberbrookSaveStore(new Saves(new FolderSaveStore(directory)));
             for (int version = 1; version <= 5; version++)
             {
                 string original = System.Text.Json.JsonSerializer.Serialize(expected with { Version = version });
@@ -416,7 +446,7 @@ public partial class SceneEmberbrookTests
             Assert.That(world.Capture(), Is.EqualTo(progress));
             Assert.That(world.Sites.Single(site => site.Id == "guardian").Hull, Is.Zero);
         }
-        finally { File.Delete(path); }
+        finally { Directory.Delete(directory, true); }
     }
 
     [Test]

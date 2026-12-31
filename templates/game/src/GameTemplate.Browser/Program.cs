@@ -55,7 +55,8 @@ internal sealed partial class Program
 {
     private static Task Main(string[] args)
     {
-        App.HostServicesFactory = () => new HostServices(new BrowserHost());
+        App.ApplicationId = "com.example.GameTemplate";
+        App.HostServicesFactory = () => new HostServices(new BrowserHost()) { Saves = new BrowserSaves(App.ApplicationId) };
         AudioBackends.Factory = () => new WebAudioBackend();
         App.AssetSource = new DelegateAssetSource(LoadFile);
         App.StartupScene = () => new GameTemplate.MainScene();

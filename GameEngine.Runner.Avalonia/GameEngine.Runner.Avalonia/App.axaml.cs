@@ -17,6 +17,9 @@ namespace GameEngine.Runner.Avalonia
         // and never touch these.
         public static HostLifecycle Lifecycle { get; } = new();
         public static Func<Core.HostServices>? HostServicesFactory;
+
+        /// <summary>The game's identifier, such as com.mystudio.mygame, which names the folder of its saves.</summary>
+        public static string? ApplicationId;
         public static Core.IAssetSource? AssetSource;
         public static Func<Core.Scene>? StartupScene;
         public static Action? FirstFramePresented;

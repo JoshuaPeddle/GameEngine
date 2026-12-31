@@ -218,8 +218,9 @@ Defeat brings you home at full health, costing up to five coins. Items, skills,
 equipment, and quest progress are retained. Living enemies reset their health.
 There is no corpse run.
 
-Desktop progress is saved at
-`LocalApplicationData/GameEngine/Emberbrook/save.json`. Safe village milestones
+Progress is one of the engine's saves, named `emberbrook`. An adventure from before the
+engine kept saves, in `LocalApplicationData/GameEngine/Emberbrook/save.json` or the browser,
+is still found when there is no newer one, and that file is never changed. Safe village milestones
 autosave, including quest turn-ins and bridge repair. Forest/dungeon milestones
 are saved automatically on return to the village; manual S works during an
 expedition. The persistent save status reports failures with a retry instruction.

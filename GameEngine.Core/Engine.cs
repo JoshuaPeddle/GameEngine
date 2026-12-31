@@ -53,6 +53,18 @@ namespace GameEngine.Core
         private volatile HostState _hostState = HostState.Active;
         private bool _hostAttached = true;
         public HostServices HostServices { get; }
+
+        private Saves? _saves;
+
+        /// <summary>What the game keeps for its player.</summary>
+        public Saves Saves
+        {
+            get
+            {
+                lock (_lifecycleLock)
+                    return _saves ??= Saves.For(HostServices, (currentScene?.GetType().Assembly ?? typeof(Engine).Assembly).GetName().Name!);
+            }
+        }
         public HostState HostState => _hostState;
         public event Action<LifecycleEvent>? LifecycleChanged;
         public event EventHandler<BackRequestEventArgs>? BackRequested;

@@ -40,6 +40,15 @@ public sealed class HostServices : IDisposable
         _haptics = haptics;
     }
 
+    /// <summary>Where this host keeps saves, or null for the usual place of the platform.</summary>
+    public ISaveStore? Saves { get; init; }
+
+    /// <summary>
+    /// The game's own identifier, such as com.mystudio.mygame, which names the folder of its saves. Without
+    /// one the name of the assembly with the scene is used, and two games of one name share their saves.
+    /// </summary>
+    public string? ApplicationId { get; set; }
+
     public bool KeepAwakeSupported => _keepAwake?.IsSupported == true;
     public bool KeepAwakeActive => _keepAwake?.IsActive == true;
     public string? KeepAwakeUnavailableReason => _keepAwake?.UnavailableReason ?? (KeepAwakeSupported ? null : "No keep-awake backend registered.");

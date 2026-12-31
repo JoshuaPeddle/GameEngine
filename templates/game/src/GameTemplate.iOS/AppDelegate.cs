@@ -22,6 +22,7 @@ public partial class AppDelegate : AvaloniaAppDelegate<App>
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
+        App.ApplicationId = NSBundle.MainBundle.BundleIdentifier;
         App.HostServicesFactory = () =>
         {
             var backend = new IosHostServices();
