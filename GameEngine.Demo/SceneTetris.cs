@@ -18,11 +18,12 @@ namespace GameEngine.Demo
         private const int Cell = 32;
         private const int WellX = 240;
         private const int WellY = 64;
-        private const int PreviewX = 620;
+        // In the middle between the right wall and the edge of the screen. The text is centred there.
+        private const int PreviewX = 696;
         private const int PreviewY = 160;
 
         // How long a held left or right waits before it starts repeating, and how fast it
-        // repeats once it does — the difference between nudging a piece and sliding it.
+        // repeats once it does: the difference between nudging a piece and sliding it.
         private const double MoveRepeatDelay = 0.17;
         private const double MoveRepeatInterval = 0.045;
         private const double SoftDropInterval = 0.04;
@@ -135,7 +136,7 @@ namespace GameEngine.Demo
 
         private void BuildLabels(EntityManager entityManager)
         {
-            scoreText = AddLabelEntity(entityManager, "score", new Vec2(PreviewX, 380), "Score 0", 28).GetComponent<CText>();
+            scoreText = AddLabelEntity(entityManager, "score", new Vec2(PreviewX, 380), "Score 0", 24).GetComponent<CText>();
             linesText = AddLabel(entityManager, "lines", new Vec2(PreviewX, 420), "Lines 0", 24);
             levelText = AddLabel(entityManager, "level", new Vec2(PreviewX, 456), "Level 0", 24);
 
@@ -144,7 +145,7 @@ namespace GameEngine.Demo
             AddLabel(entityManager, "hint", new Vec2(400, 776),
                 "A/D move   W rotate   S drop   Space hard drop   R restart", 18);
 
-            gameOverText = AddLabel(entityManager, "gameOver", new Vec2(400, 400), "GAME OVER — press R", 40);
+            gameOverText = AddLabel(entityManager, "gameOver", new Vec2(400, 400), "GAME OVER, press R", 40);
             gameOverText.ShouldDraw = false;
             gameOverText.Paint.Color = SKColors.DarkRed;
         }

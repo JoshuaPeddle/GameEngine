@@ -158,9 +158,10 @@ for code you do not trust.** The panel says so beside the button, before the fir
 - **Its own folders.** The game gets a temporary home, temporary folder and copy of its content,
   all deleted afterwards. Before any of its code loads, the worker checks which folders the system
   would really give it. If they are the player's own, it does not play. This has been checked on
-  macOS. .NET on Windows does not take these folders from the environment, so expect Play to refuse
-  there until that is solved.
+  macOS. **Play is not available on Windows yet:** .NET there does not take these folders from the
+  environment. The button is off and says why, and the worker refuses as well, as checked on a Windows machine.
 - **A clean environment.** Keys and tokens in the editor's environment are not passed on.
+- **What it costs to start.** The project's whole content is copied for each Play, 23 MB for the demo.
 - **What still gets out.** A game that writes to a full path, or uses the network, does that for real.
 - **Counting changes nothing.** The tracer may do two things: put a counting statement between the
   game's statements, and pass a finished value through a method that hands back the same value. It
@@ -236,9 +237,11 @@ The graph sits beside the code editor, on the Code tab. The **Graph** button bel
 - **It can be used without a mouse or without the drawing.** Arrow keys move from step to step, Space
   goes to the code, and Enter opens what a step leads to. **As a list** shows the page as text, which
   a screen reader can read.
-- **It opens where it matters,** at a size that can be read: on what changed last, on the method the
-  caret is in, or on the first card. **Whole scene** shows everything from further away. Drag the
-  border to give either side more room.
+- **It opens where it matters,** at a size that can be read. A scene that fits is shown whole. A
+  larger one opens on what changed last, on the method the caret is in, or at its beginning, and a
+  small map in the corner shows all of it, with a frame around the part on screen. Click or drag on
+  the map to go there. **Whole scene** shows everything from further away. Drag the border to give
+  either side more room.
 - **With "Follow changes" on,** it also moves to what an agent just changed.
 - **It keeps out of the way.** Reading, comparing and layout run in the background, 0.35 seconds
   after the last key press. Nothing runs while the graph cannot be seen, so the level view has the
@@ -263,7 +266,11 @@ swaps in the files that changed. The rest of the editor knows nothing of either.
 project is opened a second time beside the scene compiler, which takes memory, and changes in other
 projects that the game references show only after the project is opened again.
 
-**Next: Play.** Set `ShowsPlay = true` and ship the worker beside the editor.
+**Play, beside the code.** "Play and trace" runs the scene above the graph and counts its steps, in a
+program of its own as described above. It ends on Stop, on leaving the Code tab, on closing the
+editor, and when a frame never ends. An edit that comes in while the game runs waits until it stops,
+because the counts belong to the code that is running; the panel says so. For the same reason a look
+at another file does not turn the graph while a game runs.
 
 **Later: show a slow-script report on the graph.** A [script report](19-script-reports.md) names what
 made a frame slow as a `Method` and a `Line`. The graph knows the source of every step, so it can

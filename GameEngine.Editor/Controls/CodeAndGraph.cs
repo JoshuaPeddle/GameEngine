@@ -61,21 +61,30 @@ namespace GameEngine.Editor.Controls
             AutomationProperties.SetName(Graph, "Logic graph");
             AutomationProperties.SetName(_toggle, "Show logic graph");
             Graph.SourcePicked += span => _ = GoToAsync(span);
-            _toggle.IsCheckedChanged += (_, _) => Arrange();
+            _toggle.IsCheckedChanged += (_, _) =>
+            {
+                if (Bounds.Width >= RoomForBoth)
+                    _wanted = _toggle.IsChecked == true;
+                Arrange();
+            };
             SizeChanged += (_, change) =>
             {
-                // Code comes first where only one fits, and both come back when there is room again.
+                // Code comes first where only one fits, and with room again it is as it was before.
                 var (had, has) = (change.PreviousSize.Width >= RoomForBoth, change.NewSize.Width >= RoomForBoth);
                 if (had != has || change.PreviousSize.Width == 0)
-                    _toggle.IsChecked = has;
+                    _toggle.IsChecked = has && _wanted;
                 Arrange();
             };
             _code.Editor.TextArea.TextView.BackgroundRenderers.Add(_pointed);
             _code.Editor.TextArea.Caret.PositionChanged += (_, _) =>
             {
-                _caretMoved = true;
+                // Text that comes or goes takes the caret along. That is not somebody going somewhere,
+                // and must not pull the graph away from what they are looking at.
+                _caretMoved |= !_isEditing;
                 PointAt(0);
             };
+            _code.Editor.DocumentChanged += (_, _) => WatchEdits();
+            WatchEdits();
 
             ToolTip.SetTip(_splitter, "Drag to give the code or the graph more room");
             AutomationProperties.SetName(_splitter, "Border between code and graph");
@@ -93,7 +102,51 @@ namespace GameEngine.Editor.Controls
             DataContextChanged += (_, _) => Watch(DataContext as AssetEditorViewModel);
         }
 
-        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false, ShowsPlay = false };
+        /// <summary>The code's part of the width while both are shown, from 0 to 1.</summary>
+        public double CodeShare
+        {
+            get
+            {
+                // The proportions the splitter set, not the widths on screen: those are already
+                // squeezed by the time a smaller window is noticed.
+                var (code, graph) = (_grid.ColumnDefinitions[0].Width.Value, _grid.ColumnDefinitions[2].Width.Value);
+                return _bothShown && code + graph > 0 ? code / (code + graph) : _codeShare;
+            }
+            set
+            {
+                _codeShare = Math.Clamp(value, 0.05, 0.95);
+                _bothShown = false;
+                Arrange();
+            }
+        }
+
+        // The list of files is on the code's side.
+        private double _codeShare = 0.57;
+        private bool _bothShown;
+        // Whether the graph is shown where there is room for it.
+        private bool _wanted = true;
+        private bool _isEditing;
+        private AvaloniaEdit.Document.TextDocument? _watched;
+
+        private void WatchEdits()
+        {
+            if (_watched != null)
+                _watched.Changing -= OnEditing;
+            _watched = _code.Editor.Document;
+            if (_watched != null)
+                _watched.Changing += OnEditing;
+        }
+
+        private void OnEditing(object? sender, AvaloniaEdit.Document.DocumentChangeEventArgs e)
+        {
+            if (_isEditing)
+                return;
+
+            _isEditing = true;
+            Dispatcher.UIThread.Post(() => _isEditing = false, DispatcherPriority.Input);
+        }
+
+        public LogicPanel Graph { get; } = new() { IsCompact = true, ShowsSource = false };
 
         /// <summary>How a project is opened for reading. Replaced in tests, which have none to restore.</summary>
         public Func<string, CancellationToken, Task<LogicProject>>? OpenProject { get; set; }
@@ -135,16 +188,22 @@ namespace GameEngine.Editor.Controls
             var both = shown && Bounds.Width >= RoomForBoth;
             Graph.IsVisible = shown;
             _splitter.IsVisible = both;
+            // Its Stop button is out of sight with it.
+            if (!shown)
+                Graph.StopPlaying();
             _code.IsVisible = both || !shown;
             var (code, line, graph) = (_grid.ColumnDefinitions[0], _grid.ColumnDefinitions[1], _grid.ColumnDefinitions[2]);
-            (code.MinWidth, graph.MinWidth) = both ? (480, 300) : (0, 0);
-            line.Width = new GridLength(both ? 5 : 0);
             // The splitter's own widths are kept while both stay on screen.
-            if (both && code.Width.IsStar && graph.Width.IsStar && code.Width.Value > 0 && graph.Width.Value > 0)
+            if (both && _bothShown)
                 return;
 
-            code.Width = both || !shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            graph.Width = shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            _codeShare = CodeShare;
+            _bothShown = both;
+            // The list of files takes 260 of the code's side.
+            (code.MinWidth, graph.MinWidth) = both ? (620, 360) : (0, 0);
+            line.Width = new GridLength(both ? 5 : 0);
+            code.Width = both ? new GridLength(_codeShare, GridUnitType.Star) : shown ? new GridLength(0) : GridLength.Star;
+            graph.Width = both ? new GridLength(1 - _codeShare, GridUnitType.Star) : shown ? GridLength.Star : new GridLength(0);
             if (!shown)
                 _reading?.Cancel();
         }
@@ -177,13 +236,14 @@ namespace GameEngine.Editor.Controls
             var now = DateTime.UtcNow;
             if (_textChanged ? now - _typedAt >= Settle : now - _checkedAt >= DiskCheck)
                 _ = ReadAsync();
-            else if (!_textChanged)
+            else if (!_textChanged && !Graph.IsBehind)
                 FollowCaret();
         }
 
         private void Start(string project)
         {
             _reading?.Cancel();
+            Graph.BeginReading();
             _projectFile = project;
             _opened.Clear();
             _texts.Clear();
@@ -217,7 +277,8 @@ namespace GameEngine.Editor.Controls
                 _typedAt = DateTime.UtcNow;
             }
 
-            if (_editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
+            // A game that is running is not cut short for a look at another file. The graph turns once it stops.
+            if (!Graph.IsPlaying && _editor!.Code.Document is { IsBusy: false } current && current != (_reading != null ? _turningTo : _followed))
             {
                 _textChanged = true;
                 _typedAt = default;
@@ -256,6 +317,13 @@ namespace GameEngine.Editor.Controls
                 if (cancel.IsCancellationRequested)
                     return;
 
+                if (Graph.IsPlaying)
+                {
+                    if (project != null)
+                        await Graph.UpdateAsync(_latest = project);
+                    return;
+                }
+
                 _followed = document;
                 if (project != null)
                     (_before, _changedAt) = (_latest, DateTime.UtcNow);
@@ -274,7 +342,7 @@ namespace GameEngine.Editor.Controls
                         await Graph.OpenSceneAsync(scene, isFresh ? _before : null);
                 }
 
-                _caretMoved |= turned || project != null;
+                _caretMoved |= turned;
                 if ((project != null || turned && isFresh) && _editor.Live.Follow && !_code.Editor.TextArea.IsKeyboardFocusWithin)
                     Graph.RevealChanges();
             }

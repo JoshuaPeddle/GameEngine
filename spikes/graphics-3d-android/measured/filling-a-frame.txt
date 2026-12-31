@@ -1,0 +1,135 @@
+== 0 more things, no 2D, battery 303 tenths C
+ TOTAL 0.21 min, 743 frames, median 16.6, p95 17.8, p99 18.5, longest 19.2 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 8.0/12.1, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 6.2/9.7, wait for 2D 0.0/0.0, submit 1.3/2.3, all after the screen 7.5/11.5
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1082
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1081 17ms=1
+  screen: 1082 pictures, 0 more than 25 ms after the one before
+== 3000 more things, no 2D, battery 302 tenths C
+ TOTAL 0.21 min, 743 frames, median 16.6, p95 18.1, p99 19.1, longest 19.8 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.2/0.6, wait for screen 5.7/10.7, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 9.0/11.2, wait for 2D 0.0/0.0, submit 1.0/1.8, all after the screen 10.0/12.6
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1104
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1103 17ms=1
+  screen: 1104 pictures, 0 more than 25 ms after the one before
+== 6000 more things, no 2D, battery 302 tenths C
+ TOTAL 0.21 min, 744 frames, median 16.6, p95 18.2, p99 18.9, longest 19.4 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.2/0.3, wait for screen 5.1/11.0, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 9.9/14.2, wait for 2D 0.0/0.0, submit 0.8/1.6, all after the screen 10.7/15.4
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1083
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1082 17ms=1
+  screen: 1083 pictures, 0 more than 25 ms after the one before
+== 9000 more things, no 2D, battery 302 tenths C
+ TOTAL 0.20 min, 736 frames, median 16.6, p95 17.7, p99 18.2, longest 19.2 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.2, wait for screen 4.7/10.9, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 10.6/13.5, wait for 2D 0.0/0.0, submit 0.7/1.2, all after the screen 11.3/14.4
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1040
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1040
+  screen: 1040 pictures, 0 more than 25 ms after the one before
+== 12000 more things, no 2D, battery 302 tenths C
+ TOTAL 0.20 min, 738 frames, median 16.6, p95 17.3, p99 17.9, longest 18.7 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.2, wait for screen 4.4/9.3, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 10.6/13.5, wait for 2D 0.0/0.0, submit 0.6/1.1, all after the screen 11.4/14.4
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 993
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=993
+  screen: 993 pictures, 0 more than 25 ms after the one before
+== 15000 more things, no 2D, battery 304 tenths C
+ TOTAL 0.21 min, 740 frames, median 16.6, p95 17.2, p99 17.5, longest 18.5 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.2, wait for screen 4.1/5.3, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 11.6/12.6, wait for 2D 0.0/0.0, submit 0.5/0.8, all after the screen 12.1/13.3
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1022
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1022
+  screen: 1022 pictures, 0 more than 25 ms after the one before
+== 18000 more things, no 2D, battery 306 tenths C
+ TOTAL 0.20 min, 739 frames, median 16.6, p95 17.2, p99 17.5, longest 18.0 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.1, wait for screen 3.9/5.8, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 11.6/13.0, wait for 2D 0.0/0.0, submit 0.5/0.8, all after the screen 12.1/13.7
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1013
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1012 17ms=1
+  screen: 1013 pictures, 0 more than 25 ms after the one before
+== 21000 more things, no 2D, battery 308 tenths C
+ TOTAL 0.20 min, 738 frames, median 16.6, p95 17.2, p99 17.5, longest 18.4 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.1, wait for screen 3.9/5.5, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 11.7/13.1, wait for 2D 0.0/0.0, submit 0.4/1.1, all after the screen 12.2/14.1
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 1002
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=1002
+  screen: 1002 pictures, 0 more than 25 ms after the one before
+== 24000 more things, no 2D, battery 311 tenths C
+ TOTAL 0.21 min, 740 frames, median 16.6, p95 17.8, p99 18.7, longest 19.4 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.1, wait for screen 1.4/4.3, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 12.1/15.3, wait for 2D 0.0/0.0, submit 0.5/1.8, all after the screen 12.6/16.6
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 944
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=944
+  screen: 944 pictures, 0 more than 25 ms after the one before
+== 27000 more things, no 2D, battery 315 tenths C
+ TOTAL 0.21 min, 701 frames, median 17.5, p95 18.5, p99 18.8, longest 19.9 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.1, wait for screen 0.0/0.1, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 13.0/16.0, wait for 2D 0.0/0.0, submit 0.5/1.9, all after the screen 13.5/18.0
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 947
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=893 33ms=54
+  screen: 947 pictures, 54 more than 25 ms after the one before
+== 30000 more things, no 2D, battery 319 tenths C
+ TOTAL 0.20 min, 640 frames, median 19.2, p95 19.9, p99 20.2, longest 20.8 ms, late a minute 0.0, over 33 ms a minute 0.0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Shared = True }
+ STEPS median/p99 ms: tick 0.1/0.1, wait for screen 0.0/0.1, (beside: paint 2D 0.0/0.0, lock and unlock) 0.0/0.0, record 3D 14.4/17.7, wait for 2D 0.0/0.0, submit 0.6/1.9, all after the screen 15.0/19.5
+   raw layerName = 2bfcfba SurfaceView[dev.gameengine.proof3d/dev.gameengine.proof3d.MainActivity]@0(BLAST)#6212
+   raw totalFrames = 873
+   raw droppedFrames = 0
+   raw lateAcquireFrames = 0
+   raw badDesiredPresentFrames = 0
+   raw present2present histogram is as below: 16ms=743 33ms=130
+  screen: 873 pictures, 130 more than 25 ms after the one before
+interval median 16.6, p95 18.0, p99 19.6, max 202.5 ms, late 2; 215404 triangles, 28 draws
+interval median 16.6, p95 18.0, p99 18.8, max 57.6 ms, late 2; 215404 triangles, 28 draws
+interval median 16.6, p95 17.7, p99 18.5, max 19.2 ms, late 0; 215404 triangles, 28 draws
+interval median 16.6, p95 18.0, p99 19.0, max 27.0 ms, late 1; 496636 triangles, 28 draws
+interval median 16.6, p95 18.0, p99 19.1, max 19.8 ms, late 0; 496636 triangles, 28 draws
+interval median 16.6, p95 18.2, p99 19.0, max 34.3 ms, late 1; 776300 triangles, 28 draws
+interval median 16.7, p95 18.2, p99 18.7, max 20.4 ms, late 0; 776300 triangles, 28 draws
+interval median 16.6, p95 18.2, p99 18.9, max 19.5 ms, late 0; 776300 triangles, 28 draws
+interval median 16.6, p95 18.2, p99 18.9, max 19.9 ms, late 0; 1058316 triangles, 28 draws
+interval median 16.6, p95 17.7, p99 18.2, max 19.2 ms, late 0; 1058316 triangles, 28 draws
+interval median 16.6, p95 17.9, p99 18.7, max 19.2 ms, late 0; 1338260 triangles, 28 draws
+interval median 16.6, p95 17.3, p99 17.8, max 18.7 ms, late 0; 1338260 triangles, 28 draws
+interval median 16.6, p95 17.6, p99 18.3, max 18.8 ms, late 0; 1617476 triangles, 28 draws
+interval median 16.6, p95 17.1, p99 17.5, max 18.5 ms, late 0; 1617476 triangles, 28 draws
+interval median 16.6, p95 17.4, p99 18.0, max 18.2 ms, late 0; 1896972 triangles, 28 draws
+interval median 16.6, p95 17.2, p99 17.5, max 18.5 ms, late 0; 1896972 triangles, 28 draws
+interval median 16.6, p95 17.4, p99 17.9, max 18.2 ms, late 0; 1896972 triangles, 28 draws
+interval median 16.6, p95 17.2, p99 17.6, max 20.6 ms, late 0; 2178708 triangles, 28 draws
+interval median 16.6, p95 17.2, p99 17.6, max 17.9 ms, late 0; 2178708 triangles, 28 draws
+interval median 16.6, p95 18.2, p99 19.0, max 21.0 ms, late 0; 2459660 triangles, 28 draws
+interval median 16.6, p95 17.4, p99 18.4, max 19.3 ms, late 0; 2459660 triangles, 28 draws
+interval median 17.3, p95 18.7, p99 19.2, max 20.2 ms, late 0; 2741564 triangles, 28 draws
+interval median 17.5, p95 18.1, p99 18.6, max 19.9 ms, late 0; 2741564 triangles, 28 draws
+interval median 17.9, p95 20.0, p99 20.6, max 21.3 ms, late 0; 3023076 triangles, 28 draws
+interval median 19.2, p95 19.9, p99 20.4, max 20.8 ms, late 0; 3023076 triangles, 28 draws

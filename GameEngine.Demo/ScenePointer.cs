@@ -24,7 +24,7 @@ namespace GameEngine.Demo
             var entity = entityManager.CreateEntity("entity");
             entity.AddComponent(new CTransform(new Vec2(100, 100)));
             entity.AddComponent(new CPointer());
-            entity.AddComponent(new CText("Pointer", 24));
+            entity.AddComponent(new CText("Pointer", 24) { TextAlign = SkiaSharp.SKTextAlign.Left });
 
             var eventHandlers = new Dictionary<PointerEventType, Action<CPointer, Vec2>>
             {

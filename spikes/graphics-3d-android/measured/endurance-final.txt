@@ -1,0 +1,685 @@
+== memory before 279 MB, battery 340 tenths C
+== touches done
+== pauses done
+== rotations done
+== leaving done
+== locking done
+== memory so far 282 MB
+== losses done
+== other faults done
+== memory after 289 MB, battery 318 tenths C
+== still in front
+ BUILD fcb5cff9f24f4cf8953d129f95cbbe53 on .NET 10.0.10
+ LIFE Pause at tick 0
+ LIFE Resume at tick 0
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 164 ms, tick 0, objects 32
+ SHOWN 439 ms after asking, tick 1
+ FRAMES 589 at scale 1, layer 1: interval median 16.6, p95 18.4, p99 20.2, max 196.7 ms, late 2; 215404 triangles, 28 draws, objects 77, managed 14 MB, collections 2/1, tick 594
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 8.5/14.9, (beside: paint 2D 6.7/18.9, lock and unlock) 1.5/3.1, record 3D 4.8/8.8, wait for 2D 0.0/11.6, submit 1.2/2.6, all after the screen 6.6/18.3
+ DO collect at tick 795
+ TAP button at 1058,313; 2D 1, 3D 0
+ TOUCH at 416389813000000 handed over at 416389859653969 tick 1050
+ TAP crate 3 at 452,423; 2D 1, 3D 1
+ TOUCH at 416390527000000 handed over at 416390548457094 tick 1093
+ TAP button at 1066,316; 2D 2, 3D 1
+ TOUCH at 416391245000000 handed over at 416391260650531 tick 1136
+ TAP crate 3 at 464,426; 2D 2, 3D 2
+ TOUCH at 416391967000000 handed over at 416391989768655 tick 1180
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.2, p99 19.8, max 59.1 ms, late 3; 215404 triangles, 28 draws, objects 77, managed 9 MB, collections 2/3, tick 1201
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 9.1/14.7, (beside: paint 2D 6.3/17.9, lock and unlock) 1.5/2.8, record 3D 4.7/8.7, wait for 2D 0.0/10.9, submit 1.1/2.4, all after the screen 6.3/17.8
+ TAP button at 1074,319; 2D 3, 3D 2
+ TOUCH at 416392666000000 handed over at 416392689833916 tick 1222
+ TAP crate 3 at 476,429; 2D 3, 3D 3
+ TOUCH at 416393392000000 handed over at 416393421995165 tick 1266
+ TAP button at 1082,322; 2D 4, 3D 3
+ TOUCH at 416394106000000 handed over at 416394138024540 tick 1309
+ TAP crate 3 at 488,432; 2D 4, 3D 4
+ TOUCH at 416394801000000 handed over at 416394838898134 tick 1351
+ TAP button at 1090,325; 2D 5, 3D 4
+ TOUCH at 416395554000000 handed over at 416395586202977 tick 1396
+ TAP crate 3 at 500,435; 2D 5, 3D 5
+ TOUCH at 416396259000000 handed over at 416396284736518 tick 1438
+ TAP button at 1098,328; 2D 6, 3D 5
+ TOUCH at 416397006000000 handed over at 416397032776414 tick 1483
+ TAP crate 3 at 512,438; 2D 6, 3D 6
+ TOUCH at 416397816000000 handed over at 416397849810580 tick 1533
+ TAP button at 1106,331; 2D 7, 3D 6
+ TOUCH at 416398527000000 handed over at 416398547318757 tick 1575
+ TAP crate 3 at 524,441; 2D 7, 3D 7
+ TOUCH at 416399219000000 handed over at 416399246544121 tick 1617
+ TAP button at 1114,334; 2D 8, 3D 7
+ TOUCH at 416399948000000 handed over at 416399978716569 tick 1661
+ TAP crate 3 at 536,444; 2D 8, 3D 8
+ TOUCH at 416400700000000 handed over at 416400730444381 tick 1707
+ TAP button at 1122,337; 2D 9, 3D 8
+ TOUCH at 416401321000000 handed over at 416401345917141 tick 1744
+ TAP ground at 548,447; 2D 9, 3D 9
+ TOUCH at 416402111000000 handed over at 416402144266256 tick 1792
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.3, p99 20.1, max 33.1 ms, late 2; 215404 triangles, 28 draws, objects 77, managed 9 MB, collections 3/3, tick 1804
+ STEPS median/p99 ms: tick 0.3/2.6, wait for screen 9.9/14.7, (beside: paint 2D 5.4/20.0, lock and unlock) 1.5/3.0, record 3D 3.9/8.7, wait for 2D 0.0/13.0, submit 1.1/2.2, all after the screen 5.6/18.2
+ TAP button at 1130,340; 2D 10, 3D 9
+ TOUCH at 416402835000000 handed over at 416402859938026 tick 1835
+ TAP ground at 560,450; 2D 10, 3D 10
+ TOUCH at 416403535000000 handed over at 416403558844589 tick 1877
+ TAP button at 1138,343; 2D 11, 3D 10
+ TOUCH at 416404250000000 handed over at 416404277845578 tick 1920
+ TAP ground at 572,453; 2D 11, 3D 11
+ TOUCH at 416404965000000 handed over at 416404992497401 tick 1963
+ TAP button at 1146,346; 2D 12, 3D 11
+ TOUCH at 416405693000000 handed over at 416405720886775 tick 2007
+ TAP ground at 584,456; 2D 12, 3D 12
+ TOUCH at 416406435000000 handed over at 416406457266619 tick 2051
+ TAP button at 1154,349; 2D 13, 3D 12
+ TOUCH at 416407132000000 handed over at 416407153997608 tick 2093
+ TAP crate 1 at 596,459; 2D 13, 3D 13
+ TOUCH at 416407840000000 handed over at 416407865735004 tick 2136
+ TAP button at 1162,352; 2D 14, 3D 13
+ TOUCH at 416408586000000 handed over at 416408617295576 tick 2181
+ TAP crate 1 at 608,462; 2D 14, 3D 14
+ TOUCH at 416409291000000 handed over at 416409314586722 tick 2223
+ TAP button at 1170,355; 2D 15, 3D 14
+ TOUCH at 416410103000000 handed over at 416410132799274 tick 2272
+ TAP crate 1 at 620,465; 2D 15, 3D 15
+ TOUCH at 416410812000000 handed over at 416410833780627 tick 2314
+ TAP button at 1178,358; 2D 16, 3D 15
+ TOUCH at 416411516000000 handed over at 416411548672242 tick 2357
+ TAP crate 1 at 632,468; 2D 16, 3D 16
+ TOUCH at 416412243000000 handed over at 416412266307398 tick 2400
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.2, p99 19.2, max 21.7 ms, late 0; 215404 triangles, 28 draws, objects 77, managed 9 MB, collections 3/3, tick 2405
+ STEPS median/p99 ms: tick 0.3/1.9, wait for screen 8.4/14.4, (beside: paint 2D 6.9/19.0, lock and unlock) 1.5/2.9, record 3D 4.9/8.7, wait for 2D 0.0/10.7, submit 1.2/2.2, all after the screen 6.8/17.0
+ TAP button at 1186,361; 2D 17, 3D 16
+ TOUCH at 416412913000000 handed over at 416412946018022 tick 2441
+ TAP crate 2 at 644,471; 2D 17, 3D 17
+ TOUCH at 416413680000000 handed over at 416413710061356 tick 2487
+ TAP button at 1194,364; 2D 18, 3D 17
+ TOUCH at 416414373000000 handed over at 416414390434897 tick 2528
+ TAP ground at 656,474; 2D 18, 3D 18
+ TOUCH at 416415078000000 handed over at 416415106980209 tick 2571
+ TAP button at 1202,367; 2D 19, 3D 18
+ TOUCH at 416415741000000 handed over at 416415773949376 tick 2611
+ TAP ground at 668,477; 2D 19, 3D 19
+ TOUCH at 416416416000000 handed over at 416416438732552 tick 2651
+ TAP button at 1210,370; 2D 20, 3D 19
+ TOUCH at 416417134000000 handed over at 416417172739427 tick 2695
+ TAP ground at 680,480; 2D 20, 3D 20
+ TOUCH at 416417821000000 handed over at 416417845112187 tick 2735
+ DO pause at tick 2774
+ DO resume at tick 2774
+ DO pause at tick 2853
+ FRAMES 602 at scale 1, layer 1: interval median 16.7, p95 18.1, p99 18.7, max 22.2 ms, late 0; 215404 triangles, 28 draws, objects 77, managed 9 MB, collections 4/3, tick 2853
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 10.0/14.4, (beside: paint 2D 5.5/16.6, lock and unlock) 1.4/2.8, record 3D 4.0/8.5, wait for 2D 0.0/9.7, submit 1.1/2.2, all after the screen 5.6/16.3
+ DO resume at tick 2853
+ DO pause at tick 2933
+ DO resume at tick 2933
+ DO pause at tick 3015
+ DO resume at tick 3015
+ DO pause at tick 3099
+ DO resume at tick 3099
+ DO pause at tick 3177
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.2, p99 20.4, max 25.0 ms, late 0; 215404 triangles, 28 draws, objects 77, managed 9 MB, collections 5/3, tick 3177
+ STEPS median/p99 ms: tick 0.2/0.6, wait for screen 8.4/14.5, (beside: paint 2D 6.9/18.8, lock and unlock) 1.6/2.8, record 3D 4.9/8.9, wait for 2D 0.0/12.9, submit 1.2/2.6, all after the screen 6.9/19.3
+ DO resume at tick 3177
+ DO pause at tick 3256
+ DO resume at tick 3256
+ DO pause at tick 3335
+ DO resume at tick 3335
+ DO pause at tick 3410
+ DO resume at tick 3410
+ FRAMES 601 at scale 1, layer 1: interval median 16.7, p95 18.0, p99 19.2, max 28.9 ms, late 1; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 5/3, tick 3485
+ STEPS median/p99 ms: tick 0.2/0.6, wait for screen 8.7/14.7, (beside: paint 2D 6.7/18.7, lock and unlock) 1.5/3.1, record 3D 4.9/8.8, wait for 2D 0.0/11.1, submit 1.2/2.4, all after the screen 6.6/16.8
+ DO pause at tick 3491
+ DO resume at tick 3491
+ DO pause at tick 3575
+ DO resume at tick 3575
+ DO pause at tick 3658
+ DO resume at tick 3658
+ DO pause at tick 3737
+ DO resume at tick 3737
+ FRAMES 602 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 20.1, max 35.9 ms, late 2; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 6/3, tick 3774
+ STEPS median/p99 ms: tick 0.2/0.6, wait for screen 7.8/14.7, (beside: paint 2D 7.4/18.5, lock and unlock) 1.6/3.2, record 3D 5.0/9.0, wait for 2D 0.0/11.7, submit 1.3/2.5, all after the screen 7.6/17.7
+ DO pause at tick 3813
+ DO resume at tick 3813
+ DO pause at tick 3894
+ DO resume at tick 3894
+ DO pause at tick 3976
+ DO resume at tick 3976
+ DO pause at tick 4051
+ DO resume at tick 4051
+ FRAMES 601 at scale 1, layer 1: interval median 16.7, p95 18.2, p99 19.6, max 28.8 ms, late 1; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 7/3, tick 4068
+ STEPS median/p99 ms: tick 0.2/0.6, wait for screen 8.2/14.5, (beside: paint 2D 7.6/18.4, lock and unlock) 1.6/3.0, record 3D 4.9/9.1, wait for 2D 0.0/11.5, submit 1.2/2.4, all after the screen 7.0/17.3
+ DO pause at tick 4132
+ DO resume at tick 4132
+ DO pause at tick 4220
+ DO resume at tick 4220
+ DO pause at tick 4301
+ DO resume at tick 4301
+ SHOWN 4 ms after asking, tick 4384
+ SIZE 1080x2340
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 21.0, max 36.7 ms, late 2; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 7/3, tick 4434
+ STEPS median/p99 ms: tick 0.2/0.6, wait for screen 8.3/15.1, (beside: paint 2D 7.4/18.5, lock and unlock) 1.7/3.1, record 3D 4.9/9.0, wait for 2D 0.0/11.8, submit 1.2/2.2, all after the screen 6.9/16.9
+ SHOWN 1 ms after asking, tick 4558
+ SIZE 2340x1080
+ SHOWN 3 ms after asking, tick 4731
+ SIZE 1080x2340
+ SHOWN 1 ms after asking, tick 4904
+ SIZE 2340x1080
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 20.0, max 33.1 ms, late 3; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 8/3, tick 5038
+ STEPS median/p99 ms: tick 0.1/0.6, wait for screen 14.0/16.1, (beside: paint 2D 2.4/15.1, lock and unlock) 1.4/4.8, record 3D 1.4/9.1, wait for 2D 0.0/6.4, submit 0.6/2.3, all after the screen 2.0/15.0
+ SHOWN 5 ms after asking, tick 5077
+ SIZE 1080x2340
+ SHOWN 15 ms after asking, tick 5252
+ SIZE 2340x1080
+ SHOWN 5 ms after asking, tick 5425
+ SIZE 1080x2340
+ SHOWN 2 ms after asking, tick 5596
+ SIZE 2340x1080
+ FRAMES 602 at scale 1, layer 1: interval median 16.6, p95 18.2, p99 21.6, max 34.1 ms, late 4; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 9/3, tick 5644
+ STEPS median/p99 ms: tick 0.1/0.6, wait for screen 13.9/16.1, (beside: paint 2D 2.3/13.8, lock and unlock) 1.4/3.5, record 3D 1.4/8.5, wait for 2D 0.0/8.3, submit 0.6/2.1, all after the screen 2.0/16.5
+ SHOWN 12 ms after asking, tick 5771
+ SIZE 1080x2340
+ SHOWN 19 ms after asking, tick 5944
+ SIZE 2340x1080
+ SHOWN 2 ms after asking, tick 6116
+ SIZE 1080x2340
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 20.1, max 33.5 ms, late 5; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 9/3, tick 6250
+ STEPS median/p99 ms: tick 0.1/0.6, wait for screen 13.9/16.2, (beside: paint 2D 2.4/15.5, lock and unlock) 1.4/4.0, record 3D 1.4/8.5, wait for 2D 0.0/8.4, submit 0.6/2.1, all after the screen 2.0/17.8
+ SHOWN 18 ms after asking, tick 6295
+ SIZE 2340x1080
+ SHOWN 3 ms after asking, tick 6467
+ SIZE 1080x2340
+ SHOWN 2 ms after asking, tick 6644
+ SIZE 2340x1080
+ SHOWN 3 ms after asking, tick 6819
+ SIZE 1080x2340
+ FRAMES 602 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 19.3, max 32.3 ms, late 5; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 10/3, tick 6857
+ STEPS median/p99 ms: tick 0.1/0.7, wait for screen 13.8/16.0, (beside: paint 2D 2.4/15.0, lock and unlock) 1.5/4.4, record 3D 1.5/8.5, wait for 2D 0.0/7.5, submit 0.6/2.2, all after the screen 2.0/14.9
+ SHOWN 0 ms after asking, tick 6993
+ SIZE 2340x1080
+ SHOWN 2 ms after asking, tick 7163
+ SIZE 1080x2340
+ SHOWN 3 ms after asking, tick 7339
+ SIZE 2340x1080
+ FRAMES 600 at scale 1, layer 1: interval median 16.6, p95 18.2, p99 19.1, max 32.8 ms, late 3; 215404 triangles, 28 draws, objects 77, managed 10 MB, collections 11/3, tick 7460
+ STEPS median/p99 ms: tick 0.1/0.6, wait for screen 14.0/16.1, (beside: paint 2D 2.4/12.8, lock and unlock) 1.4/4.8, record 3D 1.4/8.2, wait for 2D 0.0/3.8, submit 0.5/2.1, all after the screen 2.0/14.0
+ SHOWN 4 ms after asking, tick 7521
+ SIZE 1080x2340
+ SHOWN 2 ms after asking, tick 7692
+ SIZE 2340x1080
+ LIFE Pause at tick 7984
+ LIFE Background at tick 7984
+ LIFE Foreground at tick 7984
+ LIFE Resume at tick 7984
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 7984, objects 77
+ SHOWN 48 ms after asking, tick 7985
+ LIFE Pause at tick 8172
+ LIFE Background at tick 8172
+ LIFE Foreground at tick 8172
+ LIFE Resume at tick 8172
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 8 ms, tick 8172, objects 77
+ SHOWN 38 ms after asking, tick 8173
+ LIFE Pause at tick 8364
+ LIFE Background at tick 8364
+ LIFE Foreground at tick 8364
+ LIFE Resume at tick 8364
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 8364, objects 77
+ SHOWN 38 ms after asking, tick 8365
+ LIFE Pause at tick 8557
+ LIFE Background at tick 8557
+ LIFE Foreground at tick 8557
+ LIFE Resume at tick 8557
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 6 ms, tick 8557, objects 77
+ SHOWN 38 ms after asking, tick 8558
+ LIFE Pause at tick 8750
+ LIFE Background at tick 8750
+ LIFE Foreground at tick 8750
+ LIFE Resume at tick 8750
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 8750, objects 77
+ SHOWN 42 ms after asking, tick 8751
+ LIFE Pause at tick 8940
+ LIFE Background at tick 8940
+ LIFE Foreground at tick 8940
+ LIFE Resume at tick 8940
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 8940, objects 77
+ SHOWN 33 ms after asking, tick 8941
+ LIFE Pause at tick 9131
+ LIFE Background at tick 9131
+ LIFE Foreground at tick 9131
+ LIFE Resume at tick 9131
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 9131, objects 77
+ SHOWN 50 ms after asking, tick 9132
+ LIFE Pause at tick 9317
+ LIFE Background at tick 9317
+ LIFE Foreground at tick 9317
+ LIFE Resume at tick 9317
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 9317, objects 77
+ SHOWN 51 ms after asking, tick 9318
+ LIFE Pause at tick 9503
+ LIFE Background at tick 9503
+ LIFE Foreground at tick 9503
+ LIFE Resume at tick 9503
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 6 ms, tick 9503, objects 77
+ SHOWN 37 ms after asking, tick 9504
+ LIFE Pause at tick 9689
+ LIFE Background at tick 9689
+ LIFE Foreground at tick 9689
+ LIFE Resume at tick 9689
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 9689, objects 77
+ SHOWN 42 ms after asking, tick 9690
+ LIFE Pause at tick 9880
+ LIFE Background at tick 9880
+ LIFE Foreground at tick 9880
+ LIFE Resume at tick 9880
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 9880, objects 77
+ SHOWN 41 ms after asking, tick 9881
+ LIFE Pause at tick 10073
+ LIFE Background at tick 10073
+ LIFE Foreground at tick 10073
+ LIFE Resume at tick 10073
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 3 ms, tick 10073, objects 77
+ SHOWN 30 ms after asking, tick 10074
+ LIFE Pause at tick 10262
+ LIFE Background at tick 10262
+ LIFE Foreground at tick 10262
+ LIFE Resume at tick 10262
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 10262, objects 77
+ SHOWN 36 ms after asking, tick 10263
+ LIFE Pause at tick 10451
+ LIFE Background at tick 10451
+ LIFE Foreground at tick 10451
+ LIFE Resume at tick 10451
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 6 ms, tick 10451, objects 77
+ SHOWN 37 ms after asking, tick 10452
+ LIFE Pause at tick 10638
+ LIFE Background at tick 10638
+ LIFE Foreground at tick 10638
+ LIFE Resume at tick 10638
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 10638, objects 77
+ SHOWN 37 ms after asking, tick 10639
+ LIFE Pause at tick 10830
+ LIFE Background at tick 10830
+ LIFE Foreground at tick 10830
+ LIFE Resume at tick 10830
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 10830, objects 77
+ SHOWN 36 ms after asking, tick 10831
+ LIFE Pause at tick 11016
+ LIFE Background at tick 11016
+ LIFE Foreground at tick 11016
+ LIFE Resume at tick 11016
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 11016, objects 77
+ SHOWN 43 ms after asking, tick 11017
+ LIFE Pause at tick 11207
+ LIFE Background at tick 11207
+ LIFE Foreground at tick 11207
+ LIFE Resume at tick 11207
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 11207, objects 77
+ SHOWN 39 ms after asking, tick 11208
+ LIFE Pause at tick 11400
+ LIFE Background at tick 11400
+ LIFE Foreground at tick 11400
+ LIFE Resume at tick 11400
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 6 ms, tick 11400, objects 77
+ SHOWN 31 ms after asking, tick 11401
+ LIFE Pause at tick 11591
+ LIFE Background at tick 11591
+ LIFE Foreground at tick 11591
+ LIFE Resume at tick 11591
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 11591, objects 77
+ SHOWN 44 ms after asking, tick 11592
+ LIFE Pause at tick 11778
+ LIFE Background at tick 11778
+ LIFE Foreground at tick 11778
+ LIFE Resume at tick 11778
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 11778, objects 77
+ SHOWN 96 ms after asking, tick 11779
+ LIFE Pause at tick 11976
+ LIFE Background at tick 11976
+ LIFE Foreground at tick 11976
+ LIFE Resume at tick 11976
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 11 ms, tick 11976, objects 77
+ SHOWN 61 ms after asking, tick 11977
+ LIFE Pause at tick 12179
+ LIFE Background at tick 12179
+ LIFE Foreground at tick 12179
+ LIFE Resume at tick 12179
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 9 ms, tick 12179, objects 77
+ SHOWN 82 ms after asking, tick 12180
+ LIFE Pause at tick 12380
+ LIFE Background at tick 12380
+ LIFE Foreground at tick 12380
+ LIFE Resume at tick 12380
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 11 ms, tick 12380, objects 77
+ SHOWN 68 ms after asking, tick 12381
+ LIFE Pause at tick 12577
+ LIFE Background at tick 12577
+ LIFE Foreground at tick 12577
+ LIFE Resume at tick 12577
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 9 ms, tick 12577, objects 77
+ SHOWN 87 ms after asking, tick 12578
+ LIFE Pause at tick 12777
+ LIFE Background at tick 12777
+ LIFE Foreground at tick 12777
+ LIFE Resume at tick 12777
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 19 ms, tick 12777, objects 77
+ SHOWN 127 ms after asking, tick 12778
+ LIFE Pause at tick 12976
+ LIFE Background at tick 12976
+ LIFE Foreground at tick 12976
+ LIFE Resume at tick 12976
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 18 ms, tick 12976, objects 77
+ SHOWN 188 ms after asking, tick 12977
+ LIFE Pause at tick 13177
+ LIFE Background at tick 13177
+ LIFE Foreground at tick 13177
+ LIFE Resume at tick 13177
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 9 ms, tick 13177, objects 77
+ SHOWN 131 ms after asking, tick 13178
+ LIFE Pause at tick 13371
+ LIFE Background at tick 13371
+ LIFE Foreground at tick 13371
+ LIFE Resume at tick 13371
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 6 ms, tick 13371, objects 77
+ SHOWN 69 ms after asking, tick 13372
+ LIFE Pause at tick 13572
+ LIFE Background at tick 13572
+ LIFE Foreground at tick 13572
+ LIFE Resume at tick 13572
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 5 ms, tick 13572, objects 77
+ SHOWN 65 ms after asking, tick 13573
+ LIFE Pause at tick 13777
+ LIFE Background at tick 13777
+ LIFE Foreground at tick 13777
+ LIFE Resume at tick 13777
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 21 ms, tick 13777, objects 77
+ SHOWN 83 ms after asking, tick 13778
+ LIFE Pause at tick 13981
+ LIFE Background at tick 13981
+ LIFE Foreground at tick 13981
+ LIFE Resume at tick 13981
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 10 ms, tick 13981, objects 77
+ SHOWN 78 ms after asking, tick 13982
+ LIFE Pause at tick 14172
+ LIFE Background at tick 14172
+ LIFE Foreground at tick 14172
+ LIFE Resume at tick 14172
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 3 ms, tick 14172, objects 77
+ SHOWN 65 ms after asking, tick 14173
+ LIFE Pause at tick 14367
+ LIFE Background at tick 14367
+ LIFE Foreground at tick 14367
+ LIFE Resume at tick 14367
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 4 ms, tick 14367, objects 77
+ SHOWN 65 ms after asking, tick 14368
+ LIFE Pause at tick 14585
+ LIFE Background at tick 14585
+ LIFE Foreground at tick 14585
+ LIFE Resume at tick 14585
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 12 ms, tick 14585, objects 77
+ SHOWN 64 ms after asking, tick 14586
+ LIFE Pause at tick 14784
+ LIFE Background at tick 14784
+ LIFE Foreground at tick 14784
+ LIFE Resume at tick 14784
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 12 ms, tick 14784, objects 77
+ SHOWN 90 ms after asking, tick 14785
+ LIFE Pause at tick 14985
+ LIFE Background at tick 14985
+ LIFE Foreground at tick 14985
+ LIFE Resume at tick 14985
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 16 ms, tick 14985, objects 77
+ SHOWN 173 ms after asking, tick 14986
+ LIFE Pause at tick 15191
+ LIFE Background at tick 15191
+ LIFE Foreground at tick 15191
+ LIFE Resume at tick 15191
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 7 ms, tick 15191, objects 77
+ SHOWN 142 ms after asking, tick 15192
+ LIFE Pause at tick 15396
+ LIFE Background at tick 15396
+ LIFE Foreground at tick 15396
+ LIFE Resume at tick 15396
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 12 ms, tick 15396, objects 77
+ SHOWN 90 ms after asking, tick 15397
+ LIFE Pause at tick 15592
+ LIFE Background at tick 15592
+ LIFE Foreground at tick 15592
+ LIFE Resume at tick 15592
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, kept device in 6 ms, tick 15592, objects 77
+ SHOWN 63 ms after asking, tick 15593
+ DO collect at tick 15772
+ DO loss=1 at tick 15995
+ LOSE at 1
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 87 ms, tick 15996, objects 35
+ SHOWN 181 ms after asking, tick 15997
+ DO loss=2 at tick 16185
+ LOSE at 2
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 89 ms, tick 16186, objects 38
+ SHOWN 160 ms after asking, tick 16187
+ DO loss=3 at tick 16376
+ LOSE at 3
+ SHOWN 10 ms after asking, tick 16377
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 91 ms, tick 16378, objects 41
+ SHOWN 127 ms after asking, tick 16379
+ DO loss=4 at tick 16569
+ LOSE at 4
+ SHOWN 16 ms after asking, tick 16570
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 92 ms, tick 16571, objects 34
+ SHOWN 124 ms after asking, tick 16572
+ DO loss=5 at tick 16763
+ LOSE at 5
+ SHOWN 11 ms after asking, tick 16764
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 99 ms, tick 16765, objects 36
+ SHOWN 144 ms after asking, tick 16766
+ DO loss at tick 16953
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 94 ms, tick 16954, objects 39
+ SHOWN 184 ms after asking, tick 16955
+ DO loss=1 at tick 17143
+ LOSE at 1
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 95 ms, tick 17144, objects 42
+ SHOWN 180 ms after asking, tick 17145
+ DO loss=2 at tick 17337
+ LOSE at 2
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 90 ms, tick 17338, objects 35
+ SHOWN 173 ms after asking, tick 17339
+ DO loss=3 at tick 17532
+ LOSE at 3
+ SHOWN 17 ms after asking, tick 17533
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 93 ms, tick 17534, objects 37
+ SHOWN 131 ms after asking, tick 17535
+ DO loss=4 at tick 17723
+ LOSE at 4
+ SHOWN 15 ms after asking, tick 17724
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 91 ms, tick 17725, objects 39
+ SHOWN 126 ms after asking, tick 17726
+ DO loss=5 at tick 17916
+ LOSE at 5
+ SHOWN 14 ms after asking, tick 17917
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 91 ms, tick 17918, objects 41
+ SHOWN 128 ms after asking, tick 17919
+ DO loss at tick 18107
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 97 ms, tick 18108, objects 34
+ SHOWN 195 ms after asking, tick 18109
+ DO loss=1 at tick 18303
+ LOSE at 1
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 94 ms, tick 18304, objects 37
+ SHOWN 175 ms after asking, tick 18305
+ DO loss=2 at tick 18504
+ LOSE at 2
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 99 ms, tick 18505, objects 40
+ SHOWN 194 ms after asking, tick 18506
+ DO loss=3 at tick 18696
+ LOSE at 3
+ SHOWN 17 ms after asking, tick 18697
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 95 ms, tick 18698, objects 42
+ SHOWN 138 ms after asking, tick 18699
+ DO loss=4 at tick 18888
+ LOSE at 4
+ SHOWN 14 ms after asking, tick 18889
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 95 ms, tick 18890, objects 34
+ SHOWN 135 ms after asking, tick 18891
+ DO loss=5 at tick 19088
+ LOSE at 5
+ SHOWN 18 ms after asking, tick 19089
+ LOST
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 99 ms, tick 19090, objects 36
+ SHOWN 141 ms after asking, tick 19091
+ DO loss at tick 19288
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 102 ms, tick 19289, objects 39
+ SHOWN 173 ms after asking, tick 19290
+ DO loss=1 at tick 19479
+ LOSE at 1
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 96 ms, tick 19480, objects 42
+ SHOWN 180 ms after asking, tick 19481
+ DO loss=2 at tick 19680
+ LOSE at 2
+ LOST in a frame
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 91 ms, tick 19681, objects 35
+ SHOWN 188 ms after asking, tick 19682
+ DO fail=1 at tick 19878
+ FAIL at 1
+ FAULT System.ArithmeticException: A fault made for a test.
+    at Proof3D.Loop.At(Int32 place)
+    at Proof3D.Loop.Frame(Texture screen, Int32 width, Int32 height, Double interval)
+    at Proof3D.Loop.Run(IntPtr window)
+    at Proof3D.Loop.<>c__DisplayClass42_0.<Begin>b__0()
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 93 ms, tick 19879, objects 38
+ SHOWN 187 ms after asking, tick 19880
+ FRAMES 602 at scale 1, layer 1: interval median 16.7, p95 18.2, p99 19.1, max 28.8 ms, late 2; 215404 triangles, 28 draws, objects 77, managed 17 MB, collections 26/5, tick 20483
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 7.7/13.0, (beside: paint 2D 7.3/19.4, lock and unlock) 1.6/3.1, record 3D 5.0/8.5, wait for 2D 0.0/11.0, submit 1.3/2.4, all after the screen 7.2/17.3
+ DO fail=2 at tick 20670
+ FAIL at 2
+ FAULT System.ArithmeticException: A fault made for a test.
+    at Proof3D.Loop.At(Int32 place)
+    at Proof3D.Loop.Choose()
+    at Headless3D.Renderer.Draw(CommandEncoder encoder, World3D world, Camera3D& camera, TextureView output, Int32 width, Int32 height, Single scale, Look look, TextureView data, Single shadowReach, Single depthReach)
+    at Proof3D.Loop.Frame(Texture screen, Int32 width, Int32 height, Double interval)
+    at Proof3D.Loop.Run(IntPtr window)
+    at Proof3D.Loop.<>c__DisplayClass42_0.<Begin>b__0()
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 100 ms, tick 20671, objects 35
+ SHOWN 196 ms after asking, tick 20672
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.3, p99 19.8, max 29.8 ms, late 2; 215404 triangles, 28 draws, objects 80, managed 18 MB, collections 26/5, tick 21274
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 8.7/13.8, (beside: paint 2D 7.0/19.1, lock and unlock) 1.5/2.9, record 3D 4.9/8.2, wait for 2D 0.0/11.9, submit 1.2/2.4, all after the screen 6.5/18.3
+ DO fail=3 at tick 21464
+ FAIL at 3
+ FAULT System.ArithmeticException: A fault made for a test.
+    at Proof3D.Loop.At(Int32 place)
+    at Proof3D.Loop.Choose()
+    at Headless3D.Renderer.Draw(CommandEncoder encoder, World3D world, Camera3D& camera, TextureView output, Int32 width, Int32 height, Single scale, Look look, TextureView data, Single shadowReach, Single depthReach)
+    at Proof3D.Loop.Frame(Texture screen, Int32 width, Int32 height, Double interval)
+    at Proof3D.Loop.Run(IntPtr window)
+    at Proof3D.Loop.<>c__DisplayClass42_0.<Begin>b__0()
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 101 ms, tick 21465, objects 35
+ SHOWN 194 ms after asking, tick 21466
+ FRAMES 601 at scale 1, layer 1: interval median 16.7, p95 18.2, p99 19.4, max 34.7 ms, late 1; 215404 triangles, 28 draws, objects 80, managed 18 MB, collections 27/5, tick 22067
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 7.6/13.3, (beside: paint 2D 7.9/19.0, lock and unlock) 1.6/3.0, record 3D 5.0/8.6, wait for 2D 0.0/11.8, submit 1.3/2.3, all after the screen 7.5/18.0
+ DO fail=4 at tick 22257
+ FAIL at 4
+ FAULT System.ArithmeticException: A fault made for a test.
+    at Proof3D.Loop.At(Int32 place)
+    at Proof3D.Loop.Frame(Texture screen, Int32 width, Int32 height, Double interval)
+    at Proof3D.Loop.Run(IntPtr window)
+    at Proof3D.Loop.<>c__DisplayClass42_0.<Begin>b__0()
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 88 ms, tick 22258, objects 35
+ SHOWN 167 ms after asking, tick 22259
+ FRAMES 603 at scale 1, layer 1: interval median 16.6, p95 18.1, p99 19.1, max 26.2 ms, late 1; 215404 triangles, 28 draws, objects 80, managed 19 MB, collections 28/5, tick 22862
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 7.8/13.3, (beside: paint 2D 8.0/18.6, lock and unlock) 1.6/3.2, record 3D 5.1/8.7, wait for 2D 0.0/11.1, submit 1.3/2.3, all after the screen 7.5/17.5
+ DO fail=5 at tick 23062
+ FAIL at 5
+ FAULT System.ArithmeticException: A fault made for a test.
+    at Proof3D.Loop.At(Int32 place)
+    at Proof3D.Loop.Frame(Texture screen, Int32 width, Int32 height, Double interval)
+    at Proof3D.Loop.Run(IntPtr window)
+    at Proof3D.Loop.<>c__DisplayClass42_0.<Begin>b__0()
+ SIZE 2340x1080
+ READY Adreno (TM) 750 (Vulkan), RGBA8Unorm, 2340x1080, new device in 91 ms, tick 23063, objects 35
+ SHOWN 194 ms after asking, tick 23064
+ FRAMES 602 at scale 1, layer 1: interval median 16.6, p95 18.2, p99 19.3, max 29.3 ms, late 1; 215404 triangles, 28 draws, objects 80, managed 20 MB, collections 29/5, tick 23666
+ STEPS median/p99 ms: tick 0.3/0.6, wait for screen 7.9/13.4, (beside: paint 2D 7.5/18.5, lock and unlock) 1.6/2.9, record 3D 5.0/8.7, wait for 2D 0.0/11.7, submit 1.3/2.4, all after the screen 7.1/17.9
+ DO collect at tick 23858
+ DO collect at tick 24120
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.3, p99 20.8, max 33.2 ms, late 4; 215404 triangles, 28 draws, objects 77, managed 7 MB, collections 30/9, tick 24271
+ STEPS median/p99 ms: tick 0.3/0.8, wait for screen 7.7/13.7, (beside: paint 2D 7.3/19.8, lock and unlock) 1.6/3.2, record 3D 5.0/8.5, wait for 2D 0.0/11.6, submit 1.3/2.5, all after the screen 7.4/18.4
+ FRAMES 601 at scale 1, layer 1: interval median 16.6, p95 18.3, p99 19.8, max 26.5 ms, late 1; 215404 triangles, 28 draws, objects 77, managed 7 MB, collections 30/9, tick 24873
+ STEPS median/p99 ms: tick 0.3/0.7, wait for screen 7.8/14.6, (beside: paint 2D 7.2/19.5, lock and unlock) 1.6/3.1, record 3D 5.0/8.8, wait for 2D 0.0/12.2, submit 1.3/2.5, all after the screen 7.6/18.4
