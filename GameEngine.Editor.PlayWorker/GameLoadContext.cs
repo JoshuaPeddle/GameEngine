@@ -91,6 +91,9 @@ internal sealed class GameLoadContext : AssemblyLoadContext
                 }
             }
 
+            if (OperatingSystem.IsLinux())
+                AddLinuxLibraries(packagePath);
+
             if (!library.Value.TryGetProperty("runtimeTargets", out var specific))
                 continue;
 
@@ -109,6 +112,22 @@ internal sealed class GameLoadContext : AssemblyLoadContext
                     _native[file] = path;
                     nativeRank[file] = rank;
                 }
+            }
+        }
+    }
+
+    // SkiaSharp has its library for Linux in a package of its own, which a game names in the projects
+    // that run and not in the one with its scenes. It has to be of the same version. The one beside
+    // this program is only right for games made with the same engine.
+    private void AddLinuxLibraries(string packagePath)
+    {
+        var (name, version) = (packagePath.Split('/')[0], packagePath.Split('/')[^1]);
+        foreach (var folder in _packageFolders)
+        {
+            foreach (var native in RuntimeIdentifiers.Select(rid => Path.Combine(folder, name + ".nativeassets.linux", version, "runtimes", rid, "native")).Where(Directory.Exists))
+            {
+                foreach (var file in Directory.EnumerateFiles(native, "*.so"))
+                    _native.TryAdd(Path.GetFileName(file), file);
             }
         }
     }

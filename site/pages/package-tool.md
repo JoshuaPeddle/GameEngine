@@ -16,6 +16,10 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 {{> connect}}
 
+**Any other assistant**
+
+`{{command}} setup json --projects ~/Games` prints the entry for it. [Your own or your company's assistant]({{site}}agents.md#your-own-or-your-companys-assistant)
+
 Start a new session and describe a game. [Setup for other clients, first steps and common mistakes]({{site}}agents/).
 
 ## What agents can and cannot do

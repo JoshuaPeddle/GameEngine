@@ -61,31 +61,74 @@ Prefer to do it by hand? [The steps are below](#set-it-up-by-hand).
 
 This is for people who are at home on a command line. You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and git.
 
-**Install**
+### Install
 
-The tool is **not on nuget.org yet**, so there is no install command to give you. Until there is, build it from source. This takes a few minutes and puts everything in one folder:
+The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
 
 ```bash
 git clone https://github.com/JoshuaPeddle/GameEngine.git
 cd GameEngine
-dotnet publish GameEngine.Editor.Mcp -c Release -o ~/.gameengine/mcp
 ```
 
-**Connect Claude Code or Codex**
+```bash
+dotnet run site/build.cs -- records 0.1.0-trial
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.gameengine/feed
+dotnet tool install --global gameengine --version 0.1.0-trial --source ~/.gameengine/feed
+```
+
+To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
+
+`gameengine --help` should now answer. If the shell cannot find it, see [the command is not found](docs/agent-guide.md#the-command-is-not-found).
+
+### Connect your assistant
 
 **Claude Code**
 
 ```bash
-claude mcp add gameengine --scope user -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
 ```
 
 **Codex**
 
 ```bash
-codex mcp add gameengine -- dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll --projects ~/Games
+codex mcp add gameengine -- gameengine mcp --projects ~/Games
 ```
 
-Any other client that starts a stdio MCP server works too: [setup for each client](docs/agent-guide.md). Then start a new session and ask it to run `doctor`, which checks what your computer can do.
+**Any other assistant, your own or your company's**
+
+It works if the assistant can start a program on your computer and use it through MCP. Put this entry in the file where it keeps its MCP servers, with your own paths. `gameengine setup json --projects ~/Games` prints it with the paths filled in, and `gameengine setup json --write <file> --projects ~/Games` adds it to the file for you.
+
+On a Mac. On Linux the paths begin with `/home/you` in place of `/Users/you`:
+
+```json
+{
+  "mcpServers": {
+    "gameengine": {
+      "command": "/Users/you/.dotnet/tools/gameengine",
+      "args": ["mcp", "--projects", "/Users/you/Games"]
+    }
+  }
+}
+```
+
+On Windows, where nobody has tried it yet:
+
+```json
+{
+  "mcpServers": {
+    "gameengine": {
+      "command": "C:\\Users\\you\\.dotnet\\tools\\gameengine.exe",
+      "args": ["mcp", "--projects", "C:\\Users\\you\\Games"]
+    }
+  }
+}
+```
+
+Where that file is, clients that name things differently, long calls, lists of allowed tools and what to do without MCP: [your own or your company's assistant](docs/agent-guide.md#your-own-or-your-companys-assistant).
+
+### Check it
+
+`gameengine doctor --config <file>` starts the server as that file says, and names what is wrong. Then start a new session and ask the assistant to run `doctor`. It should tell you what your computer can and cannot build.
 
 ## If you write C# yourself
 

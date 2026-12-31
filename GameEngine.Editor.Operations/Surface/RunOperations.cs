@@ -63,6 +63,7 @@ internal sealed class RunOperations(EditorSession session)
             : Recorded(project, recording, scene ?? level ?? (object?)seed ?? tickRate ?? width ?? height, steps ?? []);
 
         project.Player.Check(plan);
+        EngineUpgrade.RequirePlayable(project, session.Packages);
         return session.Jobs.RunAsync("Starting the game", project.State.Jobs, waitSeconds, async (progress, stop) =>
         {
             var sources = SourceState.Of(project);
@@ -70,6 +71,7 @@ internal sealed class RunOperations(EditorSession session)
             if (build.Assembly == null)
                 return DescribeBuild(build, []);
 
+            await project.Builder.FetchWhatPlayingNeedsAsync(build.Assembly, progress, stop);
             progress.Latest = "Running the game.";
             var response = await project.Player.StartAsync(
                 build.Assembly, plan, view ?? new PlayView(), screenshot ?? true, TimeSpan.FromSeconds(DefaultPlaySeconds), stop, sources);

@@ -31,16 +31,30 @@ It is a stdio MCP server. The command is `{{launch}} --projects <folder for game
 
 {{> connect}}
 
+**Any other client, also a private or company one:** add this to the file where it keeps its MCP servers, with complete paths. `{{command}} setup json --projects <folder>` prints it filled in, and `--write <file>` adds it and keeps everything else in the file. `{{command}} doctor --config <file>` then starts the server as the file says, and names what is wrong.
+
+```json
+{ "mcpServers": { "{{command}}": { "command": "/Users/you/.dotnet/tools/{{command}}", "args": [{{toolArgs}}, "--projects", "/Users/you/Games"] } } }
+```
+
+- The outer key may be `servers`, or another word given with `--key`. `~` and variables are not expanded. On Windows the program is `C:\\Users\\you\\.dotnet\\tools\\{{command}}.exe`; nobody has tried that yet.
+- Allow a call at least 60 seconds. Longer work continues as a job. `--timeout-key <name>` writes the limit under the client's own name for it.
+- A client that allows each tool by name refuses them all until its entry lists them. `{{command}} setup names` prints the names; the field for them is the client's own. `doctor --config` does not check it.
+- Without MCP, every tool is a command: see below.
+- More: [your own or your company's assistant]({{site}}agents.md#your-own-or-your-companys-assistant)
+
+To check, ask for `doctor`, then for `engine_reference` with `["overview"]`. Neither changes anything. A good answer names the gaps `doctor` found, and that a scene has `Initialize` and `Update`.
+
 Start a new session, then call `doctor`, then `engine_reference` with `["overview"]` before writing a scene. The C# namespaces are `GameEngine.*`.
 
 ### When something fails
 
-- **The server does not start:** run the same command with `--help`. Use full paths, because clients do not expand `~`. In Codex set `startup_timeout_sec = 30`.
+- **The server does not start:** run `{{command}} doctor`, and `{{command}} setup --projects ~/Games` for an entry with full paths. Clients do not expand `~`, and may not look in `~/.dotnet/tools`. In Codex set `startup_timeout_sec = 30`.
 - **No tools in the session:** start a new session.
 - **An answer has a job id and no result:** call `job_wait` with it. Do not start the job again.
 - **A change was refused:** read the file again and repeat your change. The message names what is allowed.
 - **The game stands still:** time passes only in `play_step`. 60 ticks are one second.
-- **From a shell without MCP:** a game ends with its command, so give `play_start` all its steps.
+- **From a shell without MCP:** every tool is a command, such as `{{command}} play_start '{ "steps": [{ "ticks": 60 }] }' --projects ~/Games --project MyGame`. A game ends with its command, so give `play_start` all its steps.
 - **A mistake some changes ago:** `history`, then `undo`.
 
 ## Docs
