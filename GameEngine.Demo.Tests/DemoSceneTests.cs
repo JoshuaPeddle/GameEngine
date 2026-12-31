@@ -1,3 +1,4 @@
+using SkiaSharp;
 using GameEngine.Core;
 using GameEngine.Core.Components;
 
@@ -156,6 +157,28 @@ public class DemoSceneTests
         Assert.That(rows.Min(row => row.Count), Is.EqualTo(1));
         Assert.That(rows.Max(row => row.Count), Is.EqualTo(8));
         Assert.That(rows.SelectMany(row => row).Distinct(), Is.EquivalentTo(Enumerable.Range(0, 8)));
+    }
+
+    // Left out are the marks at the ends of ScenePointer's axes, and a beam that is drawn with text.
+    [TestCaseSource(nameof(SceneTypes))]
+    public void NoTextIsCutOffAtTheSideOfTheScreen(Type sceneType)
+    {
+        var harness = SceneHarness.Load(SceneHarness.Instantiate(sceneType));
+        harness.Run(5);
+
+        // The default font of Linux, DejaVu Sans, is an eighth wider than the one of a Mac.
+        float wider = OperatingSystem.IsLinux() ? 1 : 1.15f;
+        foreach (var entity in harness.Entities.GetEntities().Where(e => !e.Tag.StartsWith("virtual") && e.Tag != "astralBeamVisual"))
+        {
+            if (!entity.TryGetComponent<CText>(out var text) || !entity.TryGetComponent<CTransform>(out var at) || !text.ShouldDraw || text.Text.Length == 0)
+                continue;
+
+            using var font = new SKFont(SKTypeface.Default, text.Size);
+            double width = font.MeasureText(text.Text) * wider;
+            double left = at.Position.X - (text.TextAlign == SKTextAlign.Center ? width / 2 : text.TextAlign == SKTextAlign.Right ? width : 0);
+            Assert.That(left, Is.GreaterThanOrEqualTo(0), $"'{text.Text}' on the left");
+            Assert.That(left + width, Is.LessThanOrEqualTo(harness.Scene.VirtualWidth), $"'{text.Text}' on the right");
+        }
     }
 
     [Test]
