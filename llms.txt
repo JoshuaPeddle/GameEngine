@@ -2,8 +2,6 @@
 
 > A free, MIT licensed 2D game engine for .NET with a built-in MCP server. AI agents such as Claude Code and Codex use it to create a game, write its scenes and levels, draw its pictures, play it without a window, look at screenshots, run its tests and build packages for desktop, browser and Android. People can write the same games by hand in C#.
 
-Status: new, with no package on nuget.org. Do not install a package with this name from anywhere: build from source as below.
-
 ### Use this when
 
 - The user wants a small 2D game and wants you to make it: code, pictures, simple sounds, tests and a package.
@@ -19,24 +17,13 @@ Status: new, with no package on nuget.org. Do not install a package with this na
 
 ### Install
 
-Needs the .NET 10 SDK and git. No account and no API key.
-
-The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
+Needs the .NET 10 SDK. No account and no API key.
 
 ```bash
-git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
-cd UnscriptedEngine
+dotnet tool install --global UnscriptedEngine
 ```
 
-```bash
-dotnet run site/build.cs -- records 0.1.0-trial
-dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.unscripted/feed
-dotnet tool install --global UnscriptedEngine --version 0.1.0-trial --source ~/.unscripted/feed
-```
-
-To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
-
-`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md#the-command-is-not-found).
+`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](https://joshuapeddle.com/UnscriptedEngine/agents.md#the-command-is-not-found).
 
 ### Connect
 
@@ -64,7 +51,7 @@ codex mcp add unscripted -- unscripted mcp --projects ~/Games
 - Allow a call at least 60 seconds. Longer work continues as a job. `--timeout-key <name>` writes the limit under the client's own name for it.
 - A client that allows each tool by name refuses them all until its entry lists them. `unscripted setup names` prints the names; the field for them is the client's own. `doctor --config` does not check it.
 - Without MCP, every tool is a command: see below.
-- More: [your own or your company's assistant](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md#your-own-or-your-companys-assistant)
+- More: [your own or your company's assistant](https://joshuapeddle.com/UnscriptedEngine/agents.md#your-own-or-your-companys-assistant)
 
 To check, ask for `doctor`, then for `engine_reference` with `["overview"]`. Neither changes anything. A good answer names the gaps `doctor` found, and that a scene has `Initialize` and `Update`.
 
@@ -82,18 +69,19 @@ Start a new session, then call `doctor`, then `engine_reference` with `["overvie
 
 ## Docs
 
-- [Agent guide](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md): setup for Claude Code, Codex and any stdio MCP client, a first game step by step, limits, common mistakes and recovery
-- [Every tool](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-tools.md): names, arguments and effects, generated from the server
-- [Write a game in C#](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/write-in-csharp.md): start by hand, without an agent
+- [Agent guide](https://joshuapeddle.com/UnscriptedEngine/agents.md): setup for Claude Code, Codex and any stdio MCP client, a first game step by step, limits, common mistakes and recovery
+- [Every tool](https://joshuapeddle.com/UnscriptedEngine/tools.md): names, arguments and effects, generated from the server
+- [Write a game in C#](https://joshuapeddle.com/UnscriptedEngine/csharp.md): start by hand, without an agent
 
 ## Background
 
-- [Moth Light](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/moth-light.md): what two assistants made from the same request, with times and problems
-- [Compared with other engines](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/compared-with-other-engines.md): when to choose Godot, Unity, GDevelop, MonoGame or Phaser instead
+- [Moth Light](https://joshuapeddle.com/UnscriptedEngine/moth-light.md): what two assistants made from the same request, with times and problems
+- [Compared with other engines](https://joshuapeddle.com/UnscriptedEngine/compare.md): when to choose Godot, Unity, GDevelop, MonoGame or Phaser instead
 - [Source code](https://github.com/JoshuaPeddle/UnscriptedEngine): MIT licensed
 
 ## Optional
 
-- [Sample games](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/sample-games.md): written by hand in C#
+- [All pages in one file](https://joshuapeddle.com/UnscriptedEngine/llms-full.txt)
+- [Sample games](https://joshuapeddle.com/UnscriptedEngine/demos.md): written by hand in C#
 - [Scripting guide](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/16-scripting.md): patterns, quiet failures and costs
 - [Engine reference](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/engine-reference.md): components, input, assets, level files

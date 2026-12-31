@@ -4,7 +4,7 @@
 # usage: tools/try-documented.sh <document> <new folder>
 set -euo pipefail
 cd "$(dirname "$0")/.."
-commands=$(awk '/^```/ { if (inside && text ~ /dotnet pack GameEngine\.Editor\.Mcp/) { printf "%s", text; exit } inside = !inside; text = ""; next } inside { text = text $0 "\n" }' "$1")
+commands=$(awk '/^```/ { if (inside && text ~ /dotnet (pack GameEngine\.Editor\.Mcp|tool install --global)/) { printf "%s", text; exit } inside = !inside; text = ""; next } inside { text = text $0 "\n" }' "$1")
 [ -n "$commands" ] || { echo "$1 has no commands that install the tool." >&2; exit 1; }
 mkdir "$2"
 place=$(cd "$2" && pwd)

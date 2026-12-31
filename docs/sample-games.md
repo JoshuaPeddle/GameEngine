@@ -6,7 +6,7 @@ These games were written in C# with the engine, before the agent tools existed. 
 
 ## Play in the browser
 
-[Play Emberbrook](https://joshuapeddle.com/UnscriptedEngine/). It opens the game directly, and **Q** leads to a menu with all the others. The first visit downloads the .NET runtime and the pictures, which takes a while on a slow connection. Progress is saved in that browser. This page needs JavaScript and WebAssembly.
+[Play Emberbrook](https://joshuapeddle.com/UnscriptedEngine/play/). It opens the game directly, and **Q** leads to a menu with all the others. The first visit downloads the .NET runtime and the pictures, which takes a while on a slow connection. Progress is saved in that browser. This page needs JavaScript and WebAssembly.
 
 ## Run them on a desktop
 

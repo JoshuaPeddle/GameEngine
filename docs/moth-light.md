@@ -10,9 +10,9 @@ Two different AI assistants were asked for the same game. Nobody helped along th
 >
 > I want tests that prove the rules work, and a desktop package I can send. Play it yourself and fix what is not fun or looks wrong before you call it done. At the end, tell me anything you could not do or had to work around.
 
-![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.](../site/assets/moth-light.jpg)
+![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.](https://joshuapeddle.com/UnscriptedEngine/assets/moth-light.jpg)
 
-[Watch both for fourteen seconds](../site/assets/moth-light.mp4)
+[Watch both for fourteen seconds](https://joshuapeddle.com/UnscriptedEngine/assets/moth-light.mp4)
 
 *Left: the first assistant's game. Right: the second assistant's. A small script steers both. There is no sound in the film.*
 
@@ -43,4 +43,4 @@ One of the assistants was later asked for a small flying game in 3D. The tools h
 
 This is a demonstration, not a measurement. Your idea may take longer, or not work out.
 
-[Make your own](agent-guide.md)
+[Make your own](https://joshuapeddle.com/UnscriptedEngine/agents.md)
