@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <RootNamespace>Proof3D</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ApplicationId>dev.gameengine.proof3d</ApplicationId>
+    <ApplicationTitle>3D proof</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../graphics-3d/Gpu.cs;../graphics-3d/Native.cs;../graphics-3d-headless/Model.cs;../graphics-3d-headless/World.cs;../graphics-3d-headless/Renderer.cs;../graphics-3d-headless/Lifetime.cs" LinkBase="Shared" />
+    <EmbeddedResource Include="../graphics-3d-headless/scene.wgsl" LogicalName="scene" />
+    <AndroidAsset Include="../graphics-3d-headless/models/*.json" Link="Assets/models/%(Filename)%(Extension)" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
+    <Using Remove="Android.App" />
+    <Using Remove="Android.Widget" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="WebGPUSharp" ExcludeAssets="native" />
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <ProjectReference Include="../../GameEngine.Core/GameEngine.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -204,6 +204,13 @@ public sealed class UiControlTests
         finally { window.Close(); }
     }
 
+    // A busy machine may be late, so this waits for the thing itself and gives up after ten seconds.
+    private static async Task Until(Func<bool> done)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!done() && waited.Elapsed.TotalSeconds < 10) await Task.Delay(10);
+    }
+
     [AvaloniaTest]
     public async Task AnimationFinishesAndIdleSchedulesNoTicks()
     {
@@ -213,7 +220,7 @@ public sealed class UiControlTests
         try
         {
             counter.Value = 5000; Assert.That(counter.HasActiveMotion, Is.True);
-            await Task.Delay(160);
+            await Until(() => !counter.HasActiveMotion);
             Assert.That(counter.DisplayText, Is.EqualTo("5K")); Assert.That(counter.HasActiveMotion, Is.False);
             Assert.That(GameUiDiagnostics.ActiveAnimationTimers, Is.Zero);
             long ticks = GameUiDiagnostics.AnimationTicks; await Task.Delay(120);
@@ -235,7 +242,7 @@ public sealed class UiControlTests
         try
         {
             toast.Show("Saved", .04); Assert.That(toast.IsVisible, Is.True);
-            await Task.Delay(120); Assert.That(toast.IsVisible, Is.False); Assert.That(toast.HasActiveMotion, Is.False);
+            await Until(() => !toast.IsVisible); Assert.That(toast.IsVisible, Is.False); Assert.That(toast.HasActiveMotion, Is.False);
             popover.Toggle(); popover.Focus(); PressKey(window, Key.Escape); Assert.That(popover.IsVisible, Is.False);
         }
         finally { window.Close(); }

@@ -1,0 +1,14 @@
+Late pictures, 30 December 2026, Galaxy S24 Ultra, one minute each. The build before the last one.
+The last setting here stopped the app: a fault in a switch that is gone now. It is left out below.
+== with 2D at 342
+ TOTAL 1.00 min, 3623 frames, median 16.6, p95 18.3, p99 19.8, longest 32.7 ms, late a minute 5.0, over 33 ms a minute 0.0, held 0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = True, Skip = False, Hold = 0, Shared = True }
+  screen: 3709 pictures, over 25 ms 0 {}
+== without 2D at 334
+ TOTAL 1.01 min, 3629 frames, median 16.7, p95 17.8, p99 18.4, longest 22.0 ms, late a minute 0.0, over 33 ms a minute 0.0, held 0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = False, Skip = False, Hold = 0, Shared = True }
+  screen: 3720 pictures, over 25 ms 0 {}
+== with 2D and priority at 327
+ TOTAL 1.01 min, 3628 frames, median 16.6, p95 18.2, p99 19.5, longest 26.8 ms, late a minute 3.0, over 33 ms a minute 0.0, held 0, skipped 0; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = True, Skip = False, Hold = 0, Shared = True }
+  screen: 3717 pictures, over 25 ms 0 {}
+== 2D once a second, skipped at 324
+ TOTAL 1.01 min, 3624 frames, median 16.6, p95 18.0, p99 19.0, longest 24.8 ms, late a minute 0.0, over 33 ms a minute 0.0, held 0, skipped 3563; Settings { Scale = 1, LayerScale = 1, Samples = 4, Shadow = 1024, Early = True, Hint = True, TwoD = True, Skip = True, Hold = 0, Shared = True }
+  screen: 3720 pictures, over 25 ms 0 {}

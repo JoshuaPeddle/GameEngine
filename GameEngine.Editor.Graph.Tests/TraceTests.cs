@@ -82,4 +82,18 @@ public class TraceTests
 
         Assert.That(bitmap.Pixels.Distinct().Count(), Is.GreaterThan(50));
     }
+
+    // The engine clears to white, which would be two bright bars in the editor.
+    [Test]
+    public async Task BesideTheGameItIsBlack()
+    {
+        using var game = await Start("SceneVoidSiege", out _);
+        game.Resize(900, 200);
+        await game.AskAsync(new PlayRequest { Id = 0, Operation = PlayRequest.Advance, Ticks = [Frame], Picture = true });
+        using var bitmap = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(game.Width, game.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+        game.ReadPicture(bitmap.GetPixels(), bitmap.RowBytes);
+
+        Assert.That(new[] { bitmap.GetPixel(5, 100), bitmap.GetPixel(894, 100) }, Is.All.EqualTo(SkiaSharp.SKColors.Black));
+        Assert.That(bitmap.Pixels.Distinct().Count(), Is.GreaterThan(50));
+    }
 }

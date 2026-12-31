@@ -29,6 +29,7 @@ namespace GameEngine.Core
         private readonly ConcurrentDictionary<(GeKeys Key, long SourceId), byte> heldKeys = [];
         private readonly ConcurrentDictionary<string, bool> actionStates = [];
         private readonly ConcurrentDictionary<string, IReadOnlyList<Action<bool>>> actionBindings = [];
+        private readonly IEnumerator<KeyValuePair<string, IReadOnlyList<Action<bool>>>> _eachBinding;
         private readonly ConcurrentDictionary<PointerEventType, IReadOnlyList<Action<PointerEvent>>> pointerActionBindings = [];
         private readonly Queue<(PointerEventType Type, PointerEvent Event)> queuedPointerEvents = new();
         private readonly object _pointerLock = new();
@@ -42,6 +43,7 @@ namespace GameEngine.Core
         public InputManager()
         {
             ActionMapper = new ActionMapper(this);
+            _eachBinding = actionBindings.GetEnumerator();
         }
 
         public void Reset()
@@ -292,8 +294,11 @@ namespace GameEngine.Core
         public void DoActions()
         {
             var stats = ScriptStats.Current;
-            foreach (var binding in actionBindings)
+            // One enumerator for good: foreach makes one per frame wherever the JIT cannot keep it on the stack.
+            _eachBinding.Reset();
+            while (_eachBinding.MoveNext())
             {
+                var binding = _eachBinding.Current;
                 bool isActive = actionStates.TryGetValue(binding.Key, out bool state) && state;
                 if (!pendingPresses.IsEmpty)
                     foreach (var pending in pendingPresses)

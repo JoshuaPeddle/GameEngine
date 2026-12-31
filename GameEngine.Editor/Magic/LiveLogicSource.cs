@@ -18,7 +18,7 @@ namespace GameEngine.Editor.Magic
         private readonly Dictionary<string, (DateTime Written, long Length, string Text)> _onDisk = new();
         private readonly Dictionary<string, string> _names = new();
         private LogicProject? _project;
-        private DateTime _projectWritten;
+        private (DateTime Project, DateTime Packages) _projectWritten;
 
         /// <summary>The project has been opened, which is the slow part and happens once.</summary>
         public bool IsOpen => _project != null;
@@ -29,7 +29,7 @@ namespace GameEngine.Editor.Magic
         {
             // Without its project file the game cannot be opened again, but its code can still be followed.
             var isThere = File.Exists(projectFile);
-            var written = isThere ? File.GetLastWriteTimeUtc(projectFile) : _projectWritten;
+            var written = isThere ? (File.GetLastWriteTimeUtc(projectFile), PackagesWritten()) : _projectWritten;
             var isNew = _project == null || written != _projectWritten;
             if (isNew)
             {
@@ -62,6 +62,9 @@ namespace GameEngine.Editor.Magic
 
         /// <summary>The path the game knows a file by, which may lead there through a link.</summary>
         public string NameOf(string path) => _names.TryGetValue(ConfinedFolder.RealPath(path), out var name) ? name : path;
+
+        // A build writes this when the packages of a project have changed, or are there for the first time.
+        private DateTime PackagesWritten() => File.GetLastWriteTimeUtc(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(projectFile))!, "obj", "project.assets.json"));
 
         private string OnDisk(string file)
         {

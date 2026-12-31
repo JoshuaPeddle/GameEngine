@@ -173,7 +173,7 @@ public class ReleaseTests
     // Whoever gets the game gets the terms of everything in it, in full.
     private static void CheckNotices(string notices)
     {
-        foreach (var expected in new[] { "NVorbis 0.10.5", "Copyright (c) 2020 Andrew Ward", "NLayer 1.16.0", "Mark Heath", "ppy.SDL2-CS", "Ethan Lee", "SkiaSharp", "Avalonia", "Microsoft.NETCore.App.Runtime" })
+        foreach (var expected in new[] { "NVorbis 0.10.5", "Copyright (c) 2020 Andrew Ward", "NLayer 3.1.1", "Mark Heath, Andrew Ward & Contributors", "ppy.SDL2-CS", "Ethan Lee", "SkiaSharp", "Avalonia", "Microsoft.NETCore.App.Runtime" })
             Assert.That(notices, Does.Contain(expected));
         Assert.That(notices, Does.Contain("Permission is hereby granted, free of charge").And.Contain("must not be misrepresented"));
         Assert.That(notices, Does.Not.Contain("\nNUnit "), "tests do not ship");
