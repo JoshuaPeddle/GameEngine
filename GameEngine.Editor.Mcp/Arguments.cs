@@ -2,7 +2,7 @@ namespace GameEngine.Editor.Mcp;
 
 internal static class Arguments
 {
-    private static readonly string[] Alone = ["--help", "--version", "--list-tools"];
+    private static readonly string[] Alone = ["--help", "--version", "--list-tools", "--replace"];
 
     /// <summary>Takes the options, each with its value, from between the words around them.</summary>
     public static (IReadOnlyList<string> Words, IReadOnlyList<string> Options) Split(string[] arguments)

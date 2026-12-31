@@ -17,7 +17,8 @@ if (words is ["help", ..] || options.Contains("--help") || (args.Length == 0 && 
                                     Print what a client needs to start it. With --write, set it up; with
                                     --remove, take it out again. For json, --key <name> says where the file
                                     keeps its servers and --timeout-key <name> adds a time limit under that
-                                    name. names prints every tool, for a client that allows each by name.
+                                    name. An entry that is there keeps its other options; --replace writes it
+                                    anew. names prints every tool, for a client that allows each by name.
                {Product.Command} doctor
                                     Say what this machine can build, and how to fix what is missing.
                {Product.Command} doctor --config <file>
