@@ -519,17 +519,22 @@ public class CommandLineTests
     [Platform(Exclude = "Win", Reason = "HOME means nothing there.")]
     public void TheStateFolderIsInTheHomeOfWhoeverRunsIt()
     {
-        var (home, configured) = (Environment.GetEnvironmentVariable("HOME"), Environment.GetEnvironmentVariable(ProjectState.FolderVariable));
+        var (home, data, configured) = (Environment.GetEnvironmentVariable("HOME"), Environment.GetEnvironmentVariable("XDG_DATA_HOME"), Environment.GetEnvironmentVariable(ProjectState.FolderVariable));
         try
         {
-            Environment.SetEnvironmentVariable("HOME", _temporary.Path);
+            var fresh = Directory.CreateDirectory(Path.Combine(_temporary.Path, "home")).FullName;
+            Environment.SetEnvironmentVariable("HOME", fresh);
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", null);
             Environment.SetEnvironmentVariable(ProjectState.FolderVariable, null);
+            Assert.That(ProjectState.DefaultFolder(), Does.StartWith(fresh + Path.DirectorySeparatorChar), "also when nobody has used it yet");
 
-            Assert.That(ProjectState.DefaultFolder(), Does.StartWith(_temporary.Path + Path.DirectorySeparatorChar));
+            Environment.SetEnvironmentVariable("HOME", _temporary.Write("home-that-is-a-file", string.Empty));
+            Assert.That(ProjectState.DefaultFolder(), Does.StartWith(Path.GetTempPath()));
         }
         finally
         {
             Environment.SetEnvironmentVariable("HOME", home);
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", data);
             Environment.SetEnvironmentVariable(ProjectState.FolderVariable, configured);
         }
     }
