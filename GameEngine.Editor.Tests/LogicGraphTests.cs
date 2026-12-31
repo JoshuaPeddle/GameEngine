@@ -614,13 +614,15 @@ public class LogicGraphTests
         var tallest = canvas.Graph.Nodes.MaxBy(n => n.Bounds.Height)!;
         canvas.Look(new SkiaSharp.SKPoint(-tallest.Bounds.Left * 4 + 20, -tallest.Bounds.Top * 4 - 200), 4);
         Assert.That(canvas.MapIsFaint, Is.True);
-        var (over, stood) = (canvas.MapPlace!.Value, canvas.Pan);
+        var over = canvas.MapPlace!.Value;
         var onCard = Avalonia.VisualExtensions.TranslatePoint(canvas, new Avalonia.Point(over.MidX, over.MidY), _window)!.Value;
         _window.MouseMove(onCard);
         Assert.That(canvas.MapIsFaint, Is.True);
         _window.MouseDown(onCard, Avalonia.Input.MouseButton.Left);
         _window.MouseUp(onCard, Avalonia.Input.MouseButton.Left);
-        Assert.That((canvas.State.SelectedNode, canvas.Pan), Is.EqualTo((tallest.Id, stood)));
+        // Half a second after a click the card is brought into view, so where the view is then says
+        // nothing. A click on the map never selects, as seen above.
+        Assert.That(canvas.State.SelectedNode, Is.EqualTo(tallest.Id));
 
         canvas.Fit(whole: true);
         Assert.That(canvas.MapPlace, Is.Null, "nothing to show when all of it is on screen");
@@ -894,10 +896,10 @@ public class LogicGraphTests
         Render();
 
         Assert.That(Graph.Bounds.Width, Is.LessThan(400));
-        Wait(() => Graph.Canvas.Bounds.Height > 190);
-        Pump(300);
-        Assert.That(Graph.Canvas.Bounds.Height, Is.GreaterThan(190), "and it stays that way");
-        TestContext.Out.WriteLine($"the drawing is {Graph.Canvas.Bounds.Size} in a panel of {Graph.Bounds.Size}");
+        Pump(1000);
+        // A share and not a number of pixels: the texts that have to stay need more lines in the wider
+        // default font of Linux. With all of them it was a third.
+        Assert.That(Graph.Canvas.Bounds.Height / Graph.Bounds.Height, Is.GreaterThan(0.45), $"{Graph.Canvas.Bounds.Size} of {Graph.Bounds.Size}");
         Assert.That(PlayButton.IsEffectivelyVisible, Is.True);
     }
 
