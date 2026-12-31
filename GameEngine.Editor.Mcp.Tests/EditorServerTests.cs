@@ -432,6 +432,12 @@ public class EditorServerTests
             File.Delete(wrong);
         Assert.That(landedThere, Is.False);
         Assert.That(message, Does.Contain(Path.Combine("tests", "home")).And.Contain(mark));
+
+        // The build before the tests has the real home, or it would get every package again for each run.
+        var home = Path.Combine("tests", "home");
+        var own = message[message.IndexOf(Path.DirectorySeparatorChar)..(message.IndexOf(home, StringComparison.Ordinal) + home.Length)];
+        Assert.That(Directory.Exists(own), Is.True, own);
+        Assert.That(Directory.Exists(Path.Combine(own, ".nuget")), Is.False);
     }
 
     [Test]

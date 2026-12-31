@@ -55,15 +55,17 @@ public static partial class TestRunner
 
         string[] arguments = ["test", tests, "-nologo", "-v", "quiet", "--logger", "trx;LogFileName=results.trx", "--results-directory", results];
 
-        // Only for the process that runs the tests: the build before it needs the real home.
-        if (saves != PlaySaves.Real)
-        {
-            foreach (var (name, value) in new OwnSaves(project, "tests").Prepare(keep: saves == PlaySaves.Keep))
-                arguments = [.. arguments, "--environment", $"{name}={value}"];
-        }
-
         if (filter != null)
             arguments = [.. arguments, "--filter", $"FullyQualifiedName~{filter}"];
+
+        // As settings of the run, which reach only the process that runs the tests. The option
+        // --environment would give the build before it an empty home too: it could not find the packages
+        // that are on this computer, and without a network it could not get them either.
+        if (saves != PlaySaves.Real)
+        {
+            var folders = new OwnSaves(project, "tests").Prepare(keep: saves == PlaySaves.Keep);
+            arguments = [.. arguments, "--", .. folders.Select(folder => $"RunConfiguration.EnvironmentVariables.{folder.Key}={Escaped(folder.Value)}")];
+        }
 
         try
         {
@@ -130,6 +132,9 @@ public static partial class TestRunner
 
         return null;
     }
+
+    // The settings travel through MSBuild as one list.
+    private static string Escaped(string value) => value.Replace("%", "%25").Replace(";", "%3B");
 
     private static string Shorten(string text) => Shortened.To(text, 1000);
 
