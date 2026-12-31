@@ -44,7 +44,16 @@
       <Setter Property="LetterSpacing" Value="0.4"/>
       <Setter Property="Width" Value="56"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.Kind" x:DataType="vm:ActivityItem">
+      <Setter Property="Foreground" Value="{Binding Kind, Converter={x:Static conv:KindBrushConverter.Instance}}"/>
+    </Style>
+    <Style Selector="TextBlock.Severity" x:DataType="magic:CompileDiagnostic">
+      <Setter Property="Foreground" Value="{Binding IsError, Converter={x:Static conv:SeverityBrushConverter.Instance}}"/>
+    </Style>
+    <!-- Colours that are clear on the pane are too faint on a chosen row. -->
+    <Style Selector="ListBoxItem:selected TextBlock.Kind, ListBoxItem:selected TextBlock.Severity">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
     </Style>
   </UserControl.Styles>
 
@@ -52,13 +61,14 @@
     <Border DockPanel.Dock="Top" Height="36" Padding="8,0">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="4">
-          <RadioButton x:Name="AssistantPage" Classes="Page" GroupName="Lower" IsChecked="{Binding !ShowsProblems, Mode=OneWay}" Click="PickAssistant">
+          <RadioButton x:Name="AssistantPage" Classes="Page" GroupName="Lower" IsChecked="{Binding !ShowsProblems, Mode=OneWay}" Click="PickAssistant" AutomationProperties.Name="Assistant">
             <StackPanel Classes="Labelled">
               <theme:Icon Kind="Assistant" Width="15" Height="15"/>
               <TextBlock Text="Assistant"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="ProblemsPage" Classes="Page" GroupName="Lower" IsChecked="{Binding ShowsProblems, Mode=OneWay}" Click="PickProblems">
+          <RadioButton x:Name="ProblemsPage" Classes="Page" GroupName="Lower" IsChecked="{Binding ShowsProblems, Mode=OneWay}" Click="PickProblems"
+                       AutomationProperties.Name="{Binding LevelEditor.SceneCatalog.Diagnostics.Count, StringFormat='Problems {0}'}">
             <StackPanel Classes="Labelled">
               <theme:Icon Kind="Failed" Width="15" Height="15"/>
               <TextBlock Text="{Binding LevelEditor.SceneCatalog.Diagnostics.Count, StringFormat='Problems {0}'}"/>
@@ -66,6 +76,12 @@
           </RadioButton>
         </StackPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <!-- Following waits while somebody types. -->
+          <StackPanel x:Name="WaitingStep" Orientation="Horizontal" Spacing="2" IsVisible="{Binding Live.Waiting, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Classes="Small Changed" Text="{Binding Live.WaitingText}" ToolTip.Tip="{Binding Live.Waiting.Text, FallbackValue={x:Null}}" MaxWidth="190" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <Button Classes="Plain" Content="Show it" Command="{Binding Live.ShowCommand}" CommandParameter="{Binding Live.Waiting}" VerticalAlignment="Center"
+                    ToolTip.Tip="It is shown by itself once you have not typed for a while."/>
+          </StackPanel>
           <ToggleButton Classes="Plain" IsChecked="{Binding Live.Follow, Mode=TwoWay}" VerticalAlignment="Center"
                         ToolTip.Tip="Bring whatever an assistant just changed to the front." AutomationProperties.Name="Follow changes">
             <StackPanel Classes="Labelled">
@@ -116,7 +132,7 @@
               <DataTemplate x:DataType="vm:ActivityItem">
                 <Grid ColumnDefinitions="Auto,Auto,*" ToolTip.Tip="{Binding Text}">
                   <TextBlock Classes="Small Quiet" Text="{Binding Time}" Width="62" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="1" Classes="Kind" Text="{Binding Kind}" Foreground="{Binding Kind, Converter={x:Static conv:KindBrushConverter.Instance}}"/>
+                  <TextBlock Grid.Column="1" Classes="Kind" Text="{Binding Kind}"/>
                   <TextBlock Grid.Column="2" Text="{Binding Text}" Classes.Failed="{Binding !Succeeded}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 </Grid>
               </DataTemplate>
@@ -144,8 +160,7 @@
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="magic:CompileDiagnostic">
               <Grid ColumnDefinitions="64,Auto,*" ToolTip.Tip="{Binding Message}">
-                <TextBlock Classes="Small" FontWeight="SemiBold" Text="{Binding Severity}" VerticalAlignment="Center"
-                           Foreground="{Binding IsError, Converter={x:Static conv:SeverityBrushConverter.Instance}}"/>
+                <TextBlock Classes="Small Severity" FontWeight="SemiBold" Text="{Binding Severity}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Classes="Quiet" Text="{Binding Location}" MaxWidth="260" TextTrimming="PrefixCharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0"/>
                 <TextBlock Grid.Column="2" Text="{Binding Message}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               </Grid>

@@ -35,6 +35,16 @@ public class SampleGameTests
         Assert.That(compilation.GetTypeByMetadataName($"{sample.Key}.MainScene"), Is.Not.Null);
     }
 
+    // They are played at once, without the word about saves that other games get.
+    [TestCaseSource(nameof(Samples))]
+    public void ASampleSavesNothing(SampleGame sample)
+    {
+        SampleGames.Fill(sample, _folder);
+
+        var code = string.Concat(Directory.GetFiles(_folder, "*.cs").Select(File.ReadAllText));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(code, @"\b(File|Directory|FileStream|StreamWriter|GetFolderPath|ApplicationData)\b").Select(match => match.Value), Is.Empty);
+    }
+
     [TestCaseSource(nameof(Samples))]
     public void ASampleNamesEveryFileItHasAndNoOther(SampleGame sample)
     {
