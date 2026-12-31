@@ -21,6 +21,12 @@ test "$("$told" --version)" = "$older"
 say "connect, create, build, test and play over MCP"
 python3 "$here/try-tool.py" make "$tool/$command" "$home/games" "$home/state" "$older"
 
+say "make and test a game as an app from the Dock would, without the PATH of a terminal"
+bare() { env -i HOME="$home" TMPDIR="${TMPDIR:-/tmp}" PATH=/nowhere ${DOTNET_ROOT:+DOTNET_ROOT="$DOTNET_ROOT"} "$tool/$command" "$@" --projects "$home/bare" --state "$home/bare-state" > "$home/bare.txt" 2>&1 || { cat "$home/bare.txt" >&2; exit 1; }; }
+bare project_create '{"name":"Bare"}'
+bare tests_run '{"waitSeconds":240}' --project Bare
+grep -q 'tests passed' "$home/bare.txt" || { cat "$home/bare.txt" >&2; exit 1; }
+
 say "update to $newer; the game keeps its engine until asked"
 dotnet tool update "$id" --version "$newer" --source "$feed" --tool-path "$tool"
 test "$("$tool/$command" --version)" = "$newer"

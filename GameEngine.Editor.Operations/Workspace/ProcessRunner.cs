@@ -68,6 +68,7 @@ public static class ProcessRunner
                 start.Environment.Remove(name);
         }
 
+        start.Environment["PATH"] = WithDotNet(start.Environment.TryGetValue("PATH", out var path) ? path : null, DotNet);
         start.Environment["DOTNET_NOLOGO"] = "1";
         start.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
@@ -171,8 +172,25 @@ public static class ProcessRunner
         if (Environment.ProcessPath is { } self && Path.GetFileName(self) == file)
             return self;
 
-        return Environment.GetEnvironmentVariable("DOTNET_ROOT") is { Length: > 0 } root && File.Exists(Path.Combine(root, file))
-            ? Path.Combine(root, file)
-            : "dotnet";
+        // An app that was opened from the Dock or a menu starts its programs without the PATH of a terminal.
+        // This one runs on .NET all the same, from shared/Microsoft.NETCore.App/<version> of an installation.
+        var installation = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", ".."));
+        return FindDotNet(file, Environment.GetEnvironmentVariable("DOTNET_ROOT"), Environment.GetEnvironmentVariable("PATH"), installation);
+    }
+
+    internal static string FindDotNet(string file, string? root, string? path, string installation)
+    {
+        string[] folders = [root ?? string.Empty, .. (path ?? string.Empty).Split(Path.PathSeparator), installation];
+        return folders.Where(folder => folder.Length > 0).Select(folder => Path.Combine(folder, file)).FirstOrDefault(File.Exists) ?? "dotnet";
+    }
+
+    // Builds start dotnet by its name too.
+    internal static string? WithDotNet(string? path, string dotnet)
+    {
+        if (Path.GetDirectoryName(dotnet) is not { Length: > 0 } folder)
+            return path;
+
+        var folders = (path ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        return folders.Any(there => File.Exists(Path.Combine(there, Path.GetFileName(dotnet)))) ? path : string.Join(Path.PathSeparator, [.. folders, folder]);
     }
 }
