@@ -1,0 +1,51 @@
+<Project>
+  <!-- Puts the engine, as NuGet packages, beside a program that makes games: the tool and the editor.
+       Import EnginePackages.props first, and this last. -->
+  <!-- New projects are given these packages. In a release they have the version of the program.
+       Otherwise they get one of their own, from the time of the build, because NuGet caches by
+       version: with a fixed one, a game made after an engine change would silently get the engine
+       from before it. -->
+  <PropertyGroup>
+    <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(Version)</EnginePackageVersion>
+    <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(VersionPrefix)-local.$([System.DateTime]::UtcNow.ToString(yyyyMMddHHmmss))</EnginePackageVersion>
+    <EnginePackagesFolder>$(MSBuildProjectDirectory)/obj/engine-packages/$(EnginePackageVersion)/</EnginePackagesFolder>
+    <_EngineRoot>$(MSBuildThisFileDirectory)../</_EngineRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <EnginePackageProject Include="$(_EngineRoot)GameEngine.Core/GameEngine.Core.csproj" />
+    <EnginePackageProject Include="$(_EngineRoot)GameEngine.Audio.Sdl/GameEngine.Audio.Sdl.csproj" />
+    <EnginePackageProject Include="$(_EngineRoot)GameEngine.UI.Avalonia/GameEngine.UI.Avalonia.csproj" />
+    <EnginePackageProject Include="$(_EngineRoot)GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.csproj" />
+    <EnginePackageProject Include="$(_EngineRoot)templates/GameEngine.Templates.csproj" />
+  </ItemGroup>
+  <Target Name="PackEnginePackages" Condition="!Exists('$(EnginePackagesFolder)complete')">
+    <Error Condition="'$(_EngineVersionIsKnown)' != 'true'" Text="Import packaging/EnginePackages.props before anything that can set Version." />
+    <RemoveDir Directories="$(MSBuildProjectDirectory)/obj/engine-packages" />
+    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet $(_EngineVersion) -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -p:DebugType=none -o &quot;$(EnginePackagesFolder)&quot;" EnvironmentVariables="PackEveryPlatform=" />
+    <Touch Files="$(EnginePackagesFolder)complete" AlwaysCreate="true" />
+  </Target>
+  <!-- The platforms are packed at the same time, so what they share is made before the first of
+       them starts, and each only takes it. A package without an engine looks fine until someone
+       makes a game with it, which is why its absence is an error here. -->
+  <Target Name="PackEngineForEveryPlatform" BeforeTargets="BeforeBuild;_CreateRIDSpecificToolPackages" DependsOnTargets="PackEnginePackages"
+          Condition="'$(PackEveryPlatform)' == 'true' and '$(RuntimeIdentifier)' == ''" />
+  <PropertyGroup>
+    <_EngineComesFrom Condition="'$(PackEveryPlatform)' != 'true'">PackEnginePackages</_EngineComesFrom>
+  </PropertyGroup>
+  <!-- Publishing and packing a tool both start from this list of files. -->
+  <Target Name="IncludeEnginePackages" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="$(_EngineComesFrom)">
+    <Error Condition="'$(PackEveryPlatform)' == 'true' and '$(Version)' == ''" Text="Packing for every platform needs a version: -p:Version=1.2.3" />
+    <Error Condition="!Exists('$(EnginePackagesFolder)complete')" Text="The engine packages of version $(EnginePackageVersion) were not made." />
+    <!-- Left from an earlier version, they would go into the package again. -->
+    <RemoveDir Directories="$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))engine-packages" />
+    <ItemGroup>
+      <!-- Packing the engine takes its symbols away after the program was built with them. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+      <EnginePackageFile Include="$(EnginePackagesFolder)*.nupkg" />
+      <EnginePackageProjectName Include="@(EnginePackageProject->'%(Filename)')" />
+      <ResolvedFileToPublish Include="@(EnginePackageFile)" RelativePath="engine-packages/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Condition="'@(EnginePackageFile->Count())' != '@(EnginePackageProjectName->Count())'"
+           Text="Found @(EnginePackageFile->Count()) engine packages, and there are @(EnginePackageProjectName->Count()): @(EnginePackageFile->'%(Filename)')" />
+  </Target>
+</Project>

@@ -1,4 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../packaging/EnginePackages.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <!--If you are willing to use Windows/MacOS native APIs you will need to create 3 projects.
@@ -24,4 +25,6 @@
     <ProjectReference Include="..\GameEngine.Editor\GameEngine.Editor.csproj" />
     <ProjectReference Include="..\GameEngine.Audio.Sdl\GameEngine.Audio.Sdl.csproj" />
   </ItemGroup>
+  <!-- "New game" and the samples of the first screen make their games from these. -->
+  <Import Project="../packaging/EnginePackages.targets" />
 </Project>
