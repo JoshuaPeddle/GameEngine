@@ -309,6 +309,42 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task SlowCodeIsNamedAndOtherCodeIsNot()
+    {
+        await WriteScene("Slow", """
+                private double _sum;
+                public bool Calm { get; set; }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    for (var index = 0; index < 1500; index++)
+                        e.CreateEntity("dot").With(new CTransform(new Vec2(index, 0)));
+                    i.OnPressed(GeKeys.Space, () => Calm = true);
+                }
+                public override void Update(EntityManager entities, SystemContainer systems, double seconds)
+                {
+                    for (var round = 0; !Calm && round < 400; round++)
+                    {
+                        foreach (var entity in entities.GetEntities())
+                            _sum += entity.GetComponent<CTransform>().Position.X;
+                    }
+                }
+            """);
+
+        var slow = await _server.DoAsync("play_start", new { scene = "Slow", steps = new[] { new { ticks = 60 } } });
+        await _server.DoAsync("play_step", new { steps = new[] { new { hold = new[] { "Space" }, ticks = 5 } } });
+        var calm = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 120 } } });
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(slow["slowScripts"], Is.Not.Null, slow["timings"]?.ToJsonString());
+            Assert.That(slow["slowScripts"]!["causes"]!.ToJsonString(), Does.Contain("Slow.Update"));
+            Assert.That(slow["notes"]!.ToJsonString(), Does.Contain("slowScripts"));
+            Assert.That(calm["slowScripts"], Is.Null);
+        });
+    }
+
+    [Test]
     public async Task ASeedReachesASceneThatTakesOne()
     {
         await WriteScene("Seeded", """
