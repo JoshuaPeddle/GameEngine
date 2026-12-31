@@ -64,16 +64,32 @@ public static class Proof
         public readonly List<(Plant P, Finding? F)> Found = [];
         public readonly Dictionary<string, int> Measured = [];
         public readonly Dictionary<string, List<string>> Alarms = [];
+
+        public void Add(Tally other)
+        {
+            Found.AddRange(other.Found);
+            foreach (var (key, count) in other.Measured) Measured[key] = Measured.GetValueOrDefault(key) + count;
+            foreach (var (key, alarms) in other.Alarms) (Alarms.TryGetValue(key, out var list) ? list : Alarms[key] = []).AddRange(alarms);
+        }
     }
 
     public static ProofReport Run(int seed = 1, int towns = 4)
     {
+        // Side by side, each with a tally of its own, and joined in this order. Three at a time, because each holds pictures of a whole town.
+        var parts = Enumerable.Range(0, towns + 1).Select(_ => new Tally()).ToArray();
+        string[] notes = [];
+        ShiftDetection[] shifts = [];
+        LayerSet.Together(() =>
+        {
+            Parallel.Invoke(new ParallelOptions { MaxDegreeOfParallelism = 3 },
+                [() => notes = Views(seed, parts[towns]), () => shifts = Shifts(seed, Math.Max(1, towns / 2)), .. Enumerable.Range(0, towns).Select(t => (Action)(() => Town(seed * 100 + t, parts[t])))]);
+            return true;
+        });
         var tally = new Tally();
-        for (int t = 0; t < towns; t++) Town(seed * 100 + t, tally);
-        var notes = Views(seed, tally);
+        foreach (var part in parts) tally.Add(part);
         return new ProofReport
         {
-            Towns = towns, Seed = seed, Notes = notes, RoadShifts = Shifts(seed, Math.Max(1, towns / 2)),
+            Towns = towns, Seed = seed, Notes = notes, RoadShifts = shifts,
             Lines = [.. tally.Found.GroupBy(f => f.P.Error).Select(g =>
             {
                 var hits = g.Where(h => h.F is not null).ToArray();

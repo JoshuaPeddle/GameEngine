@@ -18,6 +18,8 @@ public sealed unsafe class Raster : IDisposable
     private readonly double _scale = 1, _offset;
     private readonly double? _nodata;
     private readonly double[]? _map;
+    // Metres as they are stored, with nothing to convert.
+    private readonly bool _plain;
 
     private Raster(int width, int height, double spacing, double west, double north, SampleFormat format, double scale = 1, double offset = 0, double? nodata = null, Dictionary<string, int>? classes = null)
     {
@@ -33,6 +35,7 @@ public sealed unsafe class Raster : IDisposable
         _bytes = bytes;
         _pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
         _start = (byte*)_pin.AddrOfPinnedObject();
+        _plain = format == SampleFormat.F32 && scale == 1 && offset == 0 && nodata is null;
     }
 
     private Raster(string path, LayerInfo i, SampleFormat format) : this(i.Width, i.Height, i.Spacing, i.WestX, i.NorthY, format, i.Scale, i.Offset, i.Nodata, i.Classes)
@@ -119,7 +122,13 @@ public sealed unsafe class Raster : IDisposable
     {
         double x = (p.X - West) / Spacing, y = (North - p.Y) / Spacing;
         int c = (int)Math.Floor(x), r = (int)Math.Floor(y);
+        if (c < 0 || r < 0 || c >= Width || r >= Height) return double.NaN;
         double fx = x - c, fy = y - r;
+        if (_plain && _map is null && fx > 0 && fy > 0 && c + 1 < Width && r + 1 < Height)
+        {
+            float* at = (float*)_start + (long)r * Width + c;
+            return (at[0] * (1 - fx) + at[1] * fx) * (1 - fy) + (at[Width] * (1 - fx) + at[Width + 1] * fx) * fy;
+        }
         double a = At(c, r), b = fx > 0 ? At(c + 1, r) : a, d = fy > 0 ? At(c, r + 1) : a, e = fx > 0 && fy > 0 ? At(c + 1, r + 1) : fx > 0 ? b : d;
         return (a * (1 - fx) + b * fx) * (1 - fy) + (d * (1 - fx) + e * fx) * fy;
     }

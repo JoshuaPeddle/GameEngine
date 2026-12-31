@@ -2,7 +2,18 @@ namespace GameEngine.WorldCheck;
 
 public sealed record BuildingModel(int Index, Polygon Footprint, double Base, double Height, double Eave, string Roof, double Ridge)
 {
-    private readonly OrientedRect _rect = Footprint.MinimumRect();
+    private readonly RoofFrame _frame = RoofFrame.Of(Footprint.MinimumRect(), P2.FromBearing(Ridge));
+
+    // What a roof needs of its building at every point, and the angles in it are slow to work out.
+    private readonly record struct RoofFrame(P2 Centre, P2 Axis, double HalfAcross, double HalfAlong)
+    {
+        public static RoofFrame Of(OrientedRect rect, P2 axis)
+        {
+            bool along = Lines.AngleBetween(axis.Bearing, rect.Axis.Bearing, 180) < 45;
+            return new RoofFrame(rect.Centre, axis, Math.Max(0.5, (along ? rect.Width : rect.Length) / 2), (along ? rect.Length : rect.Width) / 2);
+        }
+    }
+
     public double RidgeOffset { get; init; }
     public IReadOnlyList<BuildingModel> Parts { get; init; } = [];
 
@@ -34,10 +45,8 @@ public sealed record BuildingModel(int Index, Polygon Footprint, double Base, do
         if (Parts.Count > 0 && Parts.Where(q => q.Footprint.Contains(p)).Select(q => (double?)q.RoofAt(p)).Max() is { } part) return part;
         double rise = Height - Eave;
         if (Roof == "flat" || rise <= 0) return Base + Height;
-        var axis = P2.FromBearing(Ridge);
-        bool along = Lines.AngleBetween(axis.Bearing, _rect.Axis.Bearing, 180) < 45;
-        double halfAcross = Math.Max(0.5, (along ? _rect.Width : _rect.Length) / 2), halfAlong = (along ? _rect.Length : _rect.Width) / 2;
-        double v = (p - _rect.Centre).Dot(axis.Right), u = (p - _rect.Centre).Dot(axis);
+        var (centre, axis, halfAcross, halfAlong) = _frame;
+        double v = (p - centre).Dot(axis.Right), u = (p - centre).Dot(axis);
         return Base + Eave + rise * Math.Clamp(Roof switch
         {
             "gable" => Math.Clamp(RidgeOffset, -0.8 * halfAcross, 0.8 * halfAcross) is var off && v > off ? (halfAcross - v) / (halfAcross - off) : (halfAcross + v) / (halfAcross + off),

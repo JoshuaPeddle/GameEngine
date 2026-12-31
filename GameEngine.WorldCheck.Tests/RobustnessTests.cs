@@ -4,6 +4,8 @@ using SkiaSharp;
 
 namespace GameEngine.WorldCheck.Tests;
 
+// Some of these measure how long something takes, so nothing else may run beside them.
+[NonParallelizable]
 public class RobustnessTests
 {
     private string _folder = "";
