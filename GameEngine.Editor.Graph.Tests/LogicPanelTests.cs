@@ -238,6 +238,26 @@ public class LogicPanelTests
     }
 
     [AvaloniaTest]
+    public void OnWindowsPlayIsOffAndSaysWhy()
+    {
+        var (window, panel) = Open("ScenePong");
+        var play = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Play and trace"));
+        string Said() => string.Join('\n', window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+
+        panel.IsWindows = true;
+        Assert.That(play.IsEnabled, Is.False);
+        Assert.That(Said(), Does.Contain("Play is not available on Windows yet").And.Not.Contain("sandbox"));
+
+        // However it is started.
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+        Assert.That((panel.IsPlaying, panel.Status), Is.EqualTo((false, "Play is not available on Windows yet: the game would use your real saves instead of a temporary folder.")));
+
+        panel.AllowRealSaves = true;
+        Assert.That(play.IsEnabled, Is.True);
+        Assert.That(Said(), Does.Contain("not a sandbox"));
+    }
+
+    [AvaloniaTest]
     public void AHostCanShowTheGraphWithoutPlay()
     {
         var (window, panel) = Open("ScenePong");

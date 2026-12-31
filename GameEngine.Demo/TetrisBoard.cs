@@ -57,7 +57,7 @@ namespace GameEngine.Demo
 
         public IEnumerable<(int X, int Y)> CurrentCells() => CellsAt(PieceX, PieceY, Rotation);
 
-        /// <summary>Where the current piece would land if it dropped now — the ghost piece.</summary>
+        /// <summary>Where the current piece would land if it dropped now: the ghost piece.</summary>
         public IEnumerable<(int X, int Y)> GhostCells()
         {
             int y = PieceY;
@@ -263,7 +263,7 @@ namespace GameEngine.Demo
         }
 
         /// <summary>
-        /// Puts a block into a cell, or clears it. This is how a starting position is set up —
+        /// Puts a block into a cell, or clears it. This is how a starting position is set up,
         /// by a test, or by a scene that wants the well to begin part full.
         /// </summary>
         public void SetCell(int x, int y, TetrominoKind? kind)

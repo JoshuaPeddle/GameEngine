@@ -181,12 +181,16 @@ public static class GraphPainter
         canvas.DrawPath(triangle, head);
     }
 
+    public static SKRect LabelBox(GraphWire wire)
+    {
+        float width = wire.Label.Max(line => GraphMetrics.SmallFont.MeasureText(line)) + 12, height = wire.Label.Count * 15 + 6;
+        return SKRect.Create(wire.LabelAt.X, wire.Bow > 0 ? wire.LabelAt.Y : wire.LabelAt.Y - height / 2, width, height);
+    }
+
     private static void Label(SKCanvas canvas, GraphWire wire)
     {
         var font = GraphMetrics.SmallFont;
-        float width = wire.Label.Max(line => font.MeasureText(line)) + 12, height = wire.Label.Count * 15 + 6;
-        float top = wire.Bow > 0 ? wire.LabelAt.Y : wire.LabelAt.Y - height / 2;
-        var box = SKRect.Create(wire.LabelAt.X, top, width, height);
+        var box = LabelBox(wire);
         using var fill = Fill(Background.WithAlpha(235));
         using var edge = Line(SKColor.Parse("#4A3F66"), 1);
         canvas.DrawRoundRect(box, 5, 5, fill);
@@ -237,6 +241,40 @@ public static class GraphPainter
         }
         foreach (var row in node.Rows) Row(canvas, node, row, zoom, state);
     }
+
+    // All of the graph in a corner, without words: where things are, what is lit or changed, and
+    // which part of it is on screen.
+    public static void PaintMap(SKCanvas canvas, GraphView view, SKRect place, SKRect visible, PaintState state, bool faint = false)
+    {
+        using var layer = new SKPaint { Color = SKColors.White.WithAlpha(faint ? (byte)90 : (byte)255) };
+        canvas.SaveLayer(SKRect.Inflate(place, 2, 2), layer);
+        float scale = MapScale(view, place);
+        using (var back = Fill(new SKColor(0x1D, 0x20, 0x27, 235))) canvas.DrawRoundRect(place, 6, 6, back);
+        using (var edge = Line(CardEdge, 1)) canvas.DrawRoundRect(place, 6, 6, edge);
+        canvas.Save();
+        canvas.ClipRect(SKRect.Inflate(place, -2, -2));
+        canvas.Translate(place.MidX - view.Bounds.MidX * scale, place.MidY - view.Bounds.MidY * scale);
+        canvas.Scale(scale);
+        foreach (var node in view.Nodes)
+        {
+            float heat = state.Heat is { } hot ? node.Rows.Where(r => r.Site >= 0).Select(r => hot(r.Site)).DefaultIfEmpty().Max() : 0;
+            bool changed = state.Changes is { } edit && (edit.Nodes.Contains(node.Id) || node.Rows.Any(edit.Rows.Contains));
+            var color = Mix(Mix(Header(node.Style) == CardFill ? CardEdge : Header(node.Style), new SKColor(255, 255, 255), 0.15f), Hot, heat);
+            using var fill = Fill(node.Id == state.SelectedNode ? Selected : changed ? Mix(color, Fresh, state.ChangeStrength) : color);
+            canvas.DrawRect(node.Bounds, fill);
+        }
+        using var here = Line(Ink, 1.4f / scale);
+        using var light = Fill(Ink.WithAlpha(24));
+        canvas.DrawRect(visible, light);
+        canvas.DrawRect(visible, here);
+        canvas.Restore();
+        canvas.Restore();
+    }
+
+    public const float MapMargin = 6;
+
+    public static float MapScale(GraphView view, SKRect place) =>
+        Math.Min((place.Width - MapMargin * 2) / Math.Max(1, view.Bounds.Width), (place.Height - MapMargin * 2) / Math.Max(1, view.Bounds.Height));
 
     // Far out, one readable name per box beats a page of unreadable rows.
     private static void BigTitle(SKCanvas canvas, GraphNode node, float zoom)

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -54,9 +55,16 @@ public sealed class LogicPanel : UserControl
     private readonly HashSet<string> toggled = [];
     private readonly LogicWorkspace workspace;
     private const string PlayNote = "Play runs the game's own code with your permissions, like starting the game. Its saves go to a temporary folder. This is not a sandbox for code you do not trust.";
+    private const string NoPlayNote = "Play is not available on Windows yet: the game would use your real saves instead of a temporary folder.";
     // Said before the button is pressed, since afterwards is too late.
     private readonly TextBlock playNote = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 0, 12, 6), TextWrapping = TextWrapping.Wrap, Text = PlayNote };
+    // Brings that text back once it has been read. Until the first Play it stands there by itself.
+    private readonly ToggleButton aboutPlay = new() { Content = "?", IsVisible = false, Padding = new Thickness(8, 4) };
+    private bool hasPlayed;
     private readonly TextBlock legend = new() { Foreground = Quiet, FontSize = 11, Margin = new Thickness(12, 5), TextWrapping = TextWrapping.Wrap, Text = GraphPainter.RowsLegend };
+    private readonly TextBlock nothingHere = new() { Foreground = Ink, FontSize = 13, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock howToGetIt = new() { Foreground = Quiet, FontSize = 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel nothing = new() { Spacing = 8, MaxWidth = 320, IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private LogicProject? project;
     // The version of the code the graph on screen was read from.
     private LogicProject? shown;
@@ -66,12 +74,15 @@ public sealed class LogicPanel : UserControl
     private bool filling;
     private readonly DockPanel left = new() { Background = Brush.Parse("#1D2027") };
     private readonly DockPanel middle = new();
+    private readonly DockPanel right = new() { Background = Brush.Parse("#1D2027") };
     private readonly DockPanel bar = new() { Margin = new Thickness(12, 8), LastChildFill = true };
-    private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
+    private readonly WrapPanel tools = new() { ItemSpacing = 10, LineSpacing = 6 };
     // The version before the last edit, for as long as its changes are marked.
     private SceneLogic? previous;
     private readonly DispatcherTimer fading = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private DateTime changedAt;
+    // An edit that came in while the game was running.
+    private LogicProject? unread;
     private bool following;
 
     public LogicPanel() : this(new LogicWorkspace()) { }
@@ -83,6 +94,7 @@ public sealed class LogicPanel : UserControl
         sourceScroll = new ScrollViewer { Content = source, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         previewFrame = new Border { Child = Preview, Height = 270, Background = Brushes.Black, IsVisible = false };
 
+        OfferPlay();
         var fit = new Button { Content = "Whole scene" };
         ToolTip.SetTip(fit, "Everything the scene does, seen from further away");
         fit.Click += (_, _) => { if (Page is not LogicPage.Overview) Open(new LogicPage.Overview()); Canvas.Fit(whole: true); };
@@ -97,7 +109,10 @@ public sealed class LogicPanel : UserControl
         Canvas.Opened += OnOpened;
 
         fading.Tick += (_, _) => Fade();
-        tools.Children.AddRange([looks, details, asList, fit, play]);
+        tools.Children.AddRange([looks, details, asList, fit, play, aboutPlay]);
+        AutomationProperties.SetName(aboutPlay, "What Play does");
+        ToolTip.SetTip(aboutPlay, PlayNote);
+        aboutPlay.IsCheckedChanged += (_, _) => TellAboutPlay();
         ToolTip.SetTip(about, "Reading does not run the game's code. Opening a project evaluates its build files, as the editor always has.");
         AutomationProperties.SetName(scenes, "Scene shown in the graph");
         AutomationProperties.SetName(contents, "Parts of the scene");
@@ -112,7 +127,15 @@ public sealed class LogicPanel : UserControl
             Explain();
             list.Show(list.IsVisible ? Canvas.Graph : null);
         };
-        Canvas.Shown += view => { if (list.IsVisible) list.Show(view); };
+        nothing.Children.AddRange([nothingHere, howToGetIt]);
+        Canvas.Shown += view =>
+        {
+            if (list.IsVisible) list.Show(view);
+            nothing.IsVisible = view.Nodes.All(n => n.Rows.Count == 0);
+            (nothingHere.Text, howToGetIt.Text) = scene?.Logic.StepCount > 0
+                ? ("Every step here is hidden right now", "Turn on Visual changes or Code details to see them.")
+                : ("This scene does nothing of its own yet", "Its steps appear here as soon as its code does something.");
+        };
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
@@ -126,7 +149,6 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(status, Dock.Bottom);
         left.Children.AddRange([scenes, status, contents]);
 
-        var right = new DockPanel { Background = Brush.Parse("#1D2027") };
         DockPanel.SetDock(previewFrame, Dock.Top);
         var whereBar = new Border { Padding = new Thickness(10, 7), Background = Brush.Parse("#262A33"), Child = where };
         DockPanel.SetDock(whereBar, Dock.Top);
@@ -136,7 +158,7 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
         DockPanel.SetDock(about, Dock.Top);
-        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list } }]);
+        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list, nothing } }]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -156,12 +178,36 @@ public sealed class LogicPanel : UserControl
     public LogicPage Page { get; private set; } = new LogicPage.Overview();
     public bool IsPlaying => Preview.Game != null;
 
+    // The code has moved on from what is running, so its lines no longer match the graph's.
+    public bool IsBehind => unread != null;
+
     // On a system where the game would still use the player's own folders, Play stays off unless
     // the host turns this on.
-    public bool AllowRealSaves { get; set; }
+    public bool AllowRealSaves { get => allowRealSaves; set { allowRealSaves = value; OfferPlay(); } }
+
+    private bool allowRealSaves;
+
+    // Windows decides where a program's folders are without asking whoever started it, so a game
+    // would write over the player's own saves. The game's process checks this again by itself.
+    internal bool IsWindows { get => isWindows; set { isWindows = value; OfferPlay(); } }
+
+    private bool isWindows = OperatingSystem.IsWindows();
+
+    private void OfferPlay()
+    {
+        play.IsEnabled = !isWindows || allowRealSaves;
+        playNote.Text = play.IsEnabled ? PlayNote : NoPlayNote;
+        TellAboutPlay();
+    }
+
+    private void TellAboutPlay()
+    {
+        aboutPlay.IsVisible = ShowsPlay && hasPlayed && play.IsEnabled;
+        playNote.IsVisible = ShowsPlay && !previewFrame.IsVisible && (!aboutPlay.IsVisible || aboutPlay.IsChecked == true);
+    }
 
     // A host can show the graph alone, and add Play when it is ready to.
-    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = playNote.IsVisible = value; if (!value) StopPlaying(); } }
+    public bool ShowsPlay { get => play.IsVisible; set { play.IsVisible = value; TellAboutPlay(); if (!value) StopPlaying(); } }
 
     private bool compact;
 
@@ -190,12 +236,19 @@ public sealed class LogicPanel : UserControl
                 middle.Children.Insert(2, tools);
                 DockPanel.SetDock(status, Dock.Bottom);
                 middle.Children.Insert(3, status);
+                right.Children.Remove(previewFrame);
+                previewFrame.Height = 230;
+                DockPanel.SetDock(previewFrame, Dock.Top);
+                middle.Children.Insert(middle.Children.Count - 1, previewFrame);
             }
             else
             {
                 bar.Children.Remove(scenes);
                 middle.Children.Remove(tools);
                 middle.Children.Remove(status);
+                middle.Children.Remove(previewFrame);
+                previewFrame.Height = 270;
+                right.Children.Insert(0, previewFrame);
                 scenes.Width = double.NaN;
                 scenes.Margin = new Thickness(10, 10, 10, 6);
                 DockPanel.SetDock(scenes, Dock.Top);
@@ -275,7 +328,11 @@ public sealed class LogicPanel : UserControl
         sceneName ??= opened.Scenes.FirstOrDefault()?.Name;
         ListScenes(sceneName);
         if (sceneName != null) return OpenSceneAsync(sceneName);
-        status.Text = "This project has no scenes.";
+        // Freshly cloned, its packages have never been fetched, and nothing in it can be recognised.
+        status.Text = opened.Compilation.GetTypeByMetadataName("GameEngine.Core.Scene") == null
+            ? "The engine could not be found from this project. Build it once, and its scenes appear here."
+            : "This project has no scenes.";
+        Say("There is nothing to show yet", status.Text);
         return Task.CompletedTask;
     }
 
@@ -283,6 +340,14 @@ public sealed class LogicPanel : UserControl
     // read all stay until the new one is ready.
     public Task UpdateAsync(LogicProject edited)
     {
+        // The counts on screen belong to the code that is running. Beside newer code they would be
+        // put on the wrong steps, so the graph waits with it.
+        if (IsPlaying || starting != null)
+        {
+            unread = edited;
+            status.Text = "The code has changed since Play started. This is the version that is running; stop it to see the new one.";
+            return Task.CompletedTask;
+        }
         string? name = scene?.Logic.Name ?? scenes.SelectedItem as string;
         project = edited;
         if (name == null || edited.Scenes.All(s => s.Name != name))
@@ -360,7 +425,7 @@ public sealed class LogicPanel : UserControl
                 Page = page;
                 back.IsEnabled = history.Count > 0;
                 heading.Text = Title(logic, page);
-                Canvas.Show(view, samePlace, StartOn(view, marks));
+                Canvas.Show(view, samePlace, compact, StartOn(view, marks));
                 Mark(marks);
             }
             if (changes.Any) { changedAt = DateTime.UtcNow; fading.Start(); }
@@ -372,14 +437,19 @@ public sealed class LogicPanel : UserControl
 
     private static bool Same(ViewOptions a, ViewOptions b) => (a.ShowLooks, a.ShowCode, a.ExpandDepth) == (b.ShowLooks, b.ShowCode, b.ExpandDepth) && a.Toggled.SetEquals(b.Toggled);
 
+    private static string Count(int number, string what) => $"{number} {what}{(number == 1 ? "" : "s")}";
+
     private void Tell(SceneLogic logic, LogicChanges changes)
     {
         int files = logic.Bodies.SelectMany(b => b.Descendants()).Select(s => s.Source.FilePath).Distinct().Count();
         var told = new List<string>();
         if (changes.Titles.Count > 0) told.Add("Changed: " + string.Join(", ", changes.Titles.Take(4)) + (changes.Titles.Count > 4 ? $" and {changes.Titles.Count - 4} more" : "") + ".");
         if (changes.Removed.Count > 0) told.Add("Gone: " + string.Join(", ", changes.Removed.Take(4)) + (changes.Removed.Count > 4 ? $" and {changes.Removed.Count - 4} more" : "") + ".");
-        status.Text = told.Count > 0 ? string.Join(" ", told) : $"{logic.Events.Count} triggers and {logic.Methods.Count} behaviours, read from {files} source file{(files == 1 ? "" : "s")}."
+        status.Text = told.Count > 0 ? string.Join(" ", told) : logic.StepCount == 0 ? "No steps yet." : $"{Count(logic.Events.Count, "trigger")} and {Count(logic.Methods.Count, "behaviour")}, read from {Count(files, "source file")}."
             + (logic.ErrorCount > 0 ? $" The code has {Errors(logic.ErrorCount)}, so parts may be missing or shown as code." : "");
+        if (ending == null) return;
+        status.Text = ending + "\n" + status.Text;
+        ending = null;
     }
 
     private void Mark(GraphChanges marks) => Canvas.State = Canvas.State with { Changes = marks.Any ? marks : null, ChangeStrength = 1, SelectedRow = null };
@@ -398,7 +468,37 @@ public sealed class LogicPanel : UserControl
     private static string Errors(int count) => count == 1 ? "1 error" : $"{count} errors";
 
     // For a host to say why there is nothing newer to show.
-    public void Tell(string message) => status.Text = message;
+    // With nothing drawn yet it stands in the middle, where somebody looks for the graph.
+    public void Tell(string message)
+    {
+        status.Text = message;
+        if (Canvas.Graph == null) Say("There is nothing to show yet", message);
+    }
+
+    // Another game is being opened. The first reading takes seconds, more on a busy machine, and
+    // the last game's graph must not stand there meanwhile.
+    public void BeginReading()
+    {
+        StopPlaying();
+        reading?.Cancel();
+        (project, shown, scene, previous, unread) = (null, null, null, null, null);
+        history.Clear();
+        toggled.Clear();
+        back.IsEnabled = false;
+        heading.Text = "";
+        ListScenes(null);
+        contents.Items.Clear();
+        Canvas.Clear();
+        list.Show(null);
+        status.Text = "";
+        Say("Reading the game's code\u2026", "The first time takes a few seconds.");
+    }
+
+    private void Say(string what, string how)
+    {
+        (nothingHere.Text, howToGetIt.Text) = (what, how);
+        nothing.IsVisible = true;
+    }
 
     private void Tell(Exception problem) => status.Text = "The graph could not be drawn: " + problem.Message;
 
@@ -447,17 +547,17 @@ public sealed class LogicPanel : UserControl
         var view = Build(scene.Logic, Page, options);
         heading.Text = Title(scene.Logic, Page);
         var marks = previous != null ? GraphChanges.Between(Build(previous, Page, options), view, Changes.Changed) : GraphChanges.None;
-        Canvas.Show(view, keepPlace, StartOn(view, marks));
+        Canvas.Show(view, keepPlace, compact, StartOn(view, marks));
         Mark(marks);
     }
 
     // The note about brackets is for the drawing, and gives way to it where there is little room.
     private void Explain() => legend.IsVisible = !list.IsVisible && Bounds.Height is (0 or >= 380);
 
-    // Beside the code there is no room to read a whole scene at once, so it opens on what changed
-    // last, or on its first card. The caret then takes it to the method it is in.
-    private GraphNode? StartOn(GraphView view, GraphChanges marks) => !compact ? null
-        : view.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? view.Nodes.FirstOrDefault(n => marks.Nodes.Contains(n.Id)) ?? view.Nodes.FirstOrDefault(n => n.Rows.Count > 0);
+    // Beside the code a large scene cannot be read whole, so it opens on what changed last, or at
+    // its beginning. The caret then takes it to the method it is in.
+    private static GraphNode? StartOn(GraphView view, GraphChanges marks) =>
+        view.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? view.Nodes.FirstOrDefault(n => marks.Nodes.Contains(n.Id));
 
     private ViewOptions Options(SceneLogic logic, LogicPage page) => new()
     {
@@ -506,7 +606,9 @@ public sealed class LogicPanel : UserControl
     public async Task StartPlayingAsync(bool selfDriven = true)
     {
         if (shown is not { } from || scene is not { } read) return;
+        if (!play.IsEnabled) { status.Text = NoPlayNote; return; }
         starting?.Cancel();
+        ending = null;
         var cancel = starting = new CancellationTokenSource();
         try
         {
@@ -516,9 +618,13 @@ public sealed class LogicPanel : UserControl
             if (cancel.IsCancellationRequested) return;
             if (traced == null) { status.Text = problem; play.Content = "Play and trace"; return; }
             previewFrame.IsVisible = true;
+            hasPlayed = true;
+            TellAboutPlay();
+            about.IsVisible = !compact;
             await Preview.PlayAsync(traced, cancel.Token, AllowRealSaves);
-            status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + PlayNote;
-            legend.Text = GraphPainter.CountsLegend + "\n" + GraphPainter.RowsLegend;
+            // Beside the code the graph needs the room, and the note was there before the press.
+            status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + (compact ? "Its saves go to a temporary folder." : PlayNote);
+            legend.Text = GraphPainter.CountsLegend + (compact ? "" : "\n" + GraphPainter.RowsLegend);
             play.Content = "Stop";
             RevealSide();
             Preview.Focus();
@@ -540,12 +646,20 @@ public sealed class LogicPanel : UserControl
         starting?.Cancel();
         starting = null;
         clock.Stop();
+        if (IsPlaying && scene != null) Tell(scene.Logic, LogicChanges.None);
         Preview.Dispose();
+        Stopped = Preview.Ended;
         play.Content = "Play and trace";
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
+        TellAboutPlay();
+        about.IsVisible = true;
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
+        if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
     }
+
+    // Done when the last game's process is gone and its folder is deleted.
+    public Task Stopped { get; private set; } = Task.CompletedTask;
 
     public async Task StepAsync(double seconds)
     {
@@ -554,16 +668,29 @@ public sealed class LogicPanel : UserControl
             await Preview.StepAsync(seconds);
             if (Preview is not { Heat: { } heat, Game: { } game }) return;
             Canvas.State = Canvas.State with { Heat = site => heat[site], Count = heat.Count, Current = game.CurrentStages() };
-            if (game.Problem is { } problem) { status.Text = problem; clock.Stop(); }
+            if (game.Problem is { } problem) EndWith(problem);
             else if (!game.IsOnTracedScene) status.Text = "The game has moved to another scene. Counts here stay as they were.";
         }
-        catch (Exception problem) { clock.Stop(); status.Text = "The game stopped: " + problem.Message; }
+        catch (Exception problem) { EndWith("The game stopped: " + problem.Message); }
     }
+
+    // It has ended by itself, so there is nothing left to stop. What happened stays readable, also
+    // when an edit was waiting for the game to end and is shown now.
+    private void EndWith(string problem)
+    {
+        bool editWaits = unread != null;
+        StopPlaying();
+        status.Text = problem;
+        ending = editWaits ? problem : null;
+    }
+
+    private string? ending;
 
     // The side column takes room from the graph, so it waits until there is something in it.
     private void RevealSide()
     {
-        if (grid.ColumnDefinitions[3].Width.Value > 0) return;
+        // Beside something else there is no room for a third column; the game goes above the graph.
+        if (compact || grid.ColumnDefinitions[3].Width.Value > 0) return;
         grid.ColumnDefinitions[2].Width = new GridLength(4);
         grid.ColumnDefinitions[3].Width = new GridLength(430);
     }

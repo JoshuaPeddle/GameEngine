@@ -195,7 +195,7 @@ public sealed class SceneAstralRelay : Scene
         gate.AddComponent(new CBoundingBox(new Vec2(76, 220), false, false));
 
         var label = CreateText(entityManager, "gateLabel", "GATE LOCKED", 17,
-            new Vec2(895, 242), SKColor.Parse("#E879F9"), 7);
+            new Vec2(884, 242), SKColor.Parse("#E879F9"), 7);
         label.GetComponent<CText>().TextAlign = SKTextAlign.Center;
     }
 

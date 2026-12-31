@@ -1,3 +1,4 @@
+using SkiaSharp;
 using GameEngine.Core;
 using GameEngine.Core.Components;
 
@@ -275,5 +276,29 @@ public class SceneTetrisTests
             Assert.That(ghost, Has.Count.EqualTo(4));
             Assert.That(ghost.Min(), Is.GreaterThan(piece.Min()), "the ghost sits below the live piece");
         });
+    }
+
+    // They used to start on top of it.
+    [Test]
+    public void ScoreAndNextPieceStandBesideTheWallAndOnTheScreen()
+    {
+        var (harness, _) = Load();
+        harness.Run(2);
+        double wall = harness.Entities.GetEntitiesWithTag("wall").Max(block => block.GetComponent<CTransform>().Position.X) + 16;
+
+        // The default font of Linux, DejaVu Sans, is an eighth wider than the one of a Mac.
+        double wider = OperatingSystem.IsLinux() ? 1 : 1.15;
+        foreach (var (tag, longest) in new[] { ("score", "Score 9999999"), ("lines", "Lines 9999"), ("level", "Level 99"), ("nextLabel", "NEXT") })
+        {
+            var label = harness.Require(tag);
+            using var font = new SKFont(SKTypeface.Default, label.GetComponent<CText>().Size);
+            double middle = label.GetComponent<CTransform>().Position.X, half = font.MeasureText(longest) * wider / 2;
+            Assert.That(middle - half, Is.GreaterThan(wall), longest);
+            Assert.That(middle + half, Is.LessThan(harness.Scene.VirtualWidth), longest);
+        }
+
+        // The widest piece is four cells.
+        double next = harness.Require("nextLabel").GetComponent<CTransform>().Position.X;
+        Assert.That(next - 64, Is.GreaterThan(wall));
     }
 }
