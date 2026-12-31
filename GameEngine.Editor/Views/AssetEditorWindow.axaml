@@ -16,6 +16,7 @@
   </Design.DataContext>
 
   <DockPanel>
+    <uc:DrawingNote DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="0,0,0,-1" ZIndex="-1"/>
     <uc:TopBar DockPanel.Dock="Top"/>
     <uc:StatusLine DockPanel.Dock="Bottom"/>
 
