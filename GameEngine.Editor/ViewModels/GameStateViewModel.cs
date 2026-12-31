@@ -94,6 +94,10 @@ namespace GameEngine.Editor.ViewModels
 
         public ReactiveCommand<Unit, Unit> BuildCommand { get; }
 
+        /// <summary>Play and trace cannot keep saves apart on Windows, and is switched off there.</summary>
+        public static string AboutSaves { get; } = "Your game runs here as if you had started it. It uses and changes your real saves."
+            + (OperatingSystem.IsWindows() ? string.Empty : " Play and trace, beside the code, keeps them apart.");
+
         // The game whose player knows that it runs with the real saves.
         private string? _toldFor;
 

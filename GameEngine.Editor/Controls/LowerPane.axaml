@@ -80,7 +80,7 @@
           <StackPanel x:Name="WaitingStep" Orientation="Horizontal" Spacing="2" IsVisible="{Binding Live.Waiting, Converter={x:Static ObjectConverters.IsNotNull}}">
             <TextBlock Classes="Small Changed" Text="{Binding Live.WaitingText}" ToolTip.Tip="{Binding Live.Waiting.Text, FallbackValue={x:Null}}" MaxWidth="190" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             <Button Classes="Plain" Content="Show it" Command="{Binding Live.ShowCommand}" CommandParameter="{Binding Live.Waiting}" VerticalAlignment="Center"
-                    ToolTip.Tip="It is shown by itself once you have not typed for a while."/>
+                    ToolTip.Tip="It is shown by itself once your own work here is saved and you have not typed for a while."/>
           </StackPanel>
           <ToggleButton Classes="Plain" IsChecked="{Binding Live.Follow, Mode=TwoWay}" VerticalAlignment="Center"
                         ToolTip.Tip="Bring whatever an assistant just changed to the front." AutomationProperties.Name="Follow changes">

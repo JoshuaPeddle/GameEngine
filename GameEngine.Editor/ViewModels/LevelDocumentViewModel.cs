@@ -59,6 +59,7 @@ namespace GameEngine.Editor.ViewModels
             RedoCommand = ReactiveCommand.Create((Action)Redo);
 
             History.Changed += OnHistoryChanged;
+            History.Edited += () => DocumentChanged?.Invoke();
             LevelEntities.CollectionChanged += (_, args) =>
             {
                 foreach (var added in args.NewItems?.Cast<LevelEntityViewModel>() ?? [])
@@ -72,7 +73,6 @@ namespace GameEngine.Editor.ViewModels
             this.RaisePropertyChanged(nameof(CanRedo));
             this.RaisePropertyChanged(nameof(HasUnsavedChanges));
             this.RaisePropertyChanged(nameof(UnsavedChangesSummary));
-            DocumentChanged?.Invoke();
         }
 
         public bool CanUndo => History.CanUndo;
@@ -385,15 +385,21 @@ namespace GameEngine.Editor.ViewModels
         private static LevelEntityViewModel[] Match(LevelEntityViewModel[] before, IReadOnlyList<EntityData> wanted)
         {
             var available = before.GroupBy(ContentOf).ToDictionary(group => group.Key, group => new Queue<LevelEntityViewModel>(group));
-            return wanted.Select(entity =>
-            {
-                var made = ToViewModel(entity);
-                return available.TryGetValue(ContentOf(made), out var same) && same.Count > 0 ? same.Dequeue() : made;
-            }).ToArray();
+            return wanted.Select(entity => available.TryGetValue(ContentOf(entity), out var same) && same.Count > 0 ? same.Dequeue() : ToViewModel(entity)).ToArray();
         }
 
         private static string ContentOf(LevelEntityViewModel entity) =>
-            entity.Tag + "\n" + string.Join("\n", entity.Components.Select(component => Compact(component.RawJson)));
+            entity.Tag + "\n" + string.Join("\n", entity.Components.Select(ContentOf));
+
+        private static string ContentOf(EntityData entity) =>
+            entity.Tag + "\n" + string.Join("\n", entity.Components.Select(component => JsonSerializer.Serialize(component.Data)));
+
+        private static string ContentOf(LevelComponentViewModel component)
+        {
+            if (component.LastCompared is not { } known || known.RawJson != component.RawJson)
+                component.LastCompared = known = (component.RawJson, Compact(component.RawJson));
+            return known.Content;
+        }
 
         private static string Compact(string json)
         {
@@ -415,7 +421,7 @@ namespace GameEngine.Editor.ViewModels
             try
             {
                 if (earlier != null)
-                    known = [.. LevelFile.LoadFromJson(Encoding.UTF8.GetString(earlier)).Entities.Select(entity => ContentOf(ToViewModel(entity)))];
+                    known = [.. LevelFile.LoadFromJson(Encoding.UTF8.GetString(earlier)).Entities.Select(ContentOf)];
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException)
             {
@@ -572,6 +578,10 @@ namespace GameEngine.Editor.ViewModels
         private static ComponentData ReadComponent(
             LevelComponentViewModel component, string entityTag, int entityIndex, int componentIndex)
         {
+            // Of a thousand entities an edit changes one, and reading the others again is most of the work.
+            if (component.LastRead is { } known && known.State == component.State)
+                return known.Data;
+
             var location = LevelFile.Where(entityTag, entityIndex, componentIndex);
 
             JsonDocument document;
@@ -600,7 +610,9 @@ namespace GameEngine.Editor.ViewModels
                 if (string.IsNullOrWhiteSpace(type))
                     throw new InvalidDataException($"{location} has no component type.");
 
-                return new ComponentData { Type = type, Data = root.Clone() };
+                var data = new ComponentData { Type = type, Data = root.Clone() };
+                component.LastRead = (component.State, data);
+                return data;
             }
         }
 

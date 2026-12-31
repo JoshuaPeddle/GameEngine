@@ -22,7 +22,11 @@ namespace GameEngine.Editor.ViewModels
         private readonly List<ILevelEdit> _done = new();
         private readonly List<ILevelEdit> _undone = new();
 
+        /// <summary>Raised when anything here changed, also when the document only became clean.</summary>
         public event Action? Changed;
+
+        /// <summary>Raised when the document itself is another one than before.</summary>
+        public event Action? Edited;
 
         public bool CanUndo => _done.Count > 0;
 
@@ -47,7 +51,13 @@ namespace GameEngine.Editor.ViewModels
             _done.Add(edit);
             _undone.Clear();
             Depth++;
+            TellEdited();
+        }
+
+        private void TellEdited()
+        {
             Changed?.Invoke();
+            Edited?.Invoke();
         }
 
         public void Undo()
@@ -60,7 +70,7 @@ namespace GameEngine.Editor.ViewModels
             Replay(edit.Undo);
             _undone.Add(edit);
             Depth--;
-            Changed?.Invoke();
+            TellEdited();
         }
 
         public void Redo()
@@ -73,7 +83,7 @@ namespace GameEngine.Editor.ViewModels
             Replay(edit.Apply);
             _done.Add(edit);
             Depth++;
-            Changed?.Invoke();
+            TellEdited();
         }
 
         /// <summary>Marks the document as matching what is on disk, keeping the undo stack.</summary>
@@ -88,7 +98,7 @@ namespace GameEngine.Editor.ViewModels
             _done.Clear();
             _undone.Clear();
             Depth = 0;
-            Changed?.Invoke();
+            TellEdited();
         }
 
         // While an edit is applying, the view models it touches raise their usual change
@@ -146,9 +156,10 @@ namespace GameEngine.Editor.ViewModels
 
         private void Replace(LevelEntityViewModel[] wanted)
         {
+            var kept = wanted.ToHashSet();
             for (var index = entities.Count - 1; index >= 0; index--)
             {
-                if (!wanted.Contains(entities[index]))
+                if (!kept.Contains(entities[index]))
                     entities.RemoveAt(index);
             }
 

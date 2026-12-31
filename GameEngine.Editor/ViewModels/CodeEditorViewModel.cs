@@ -68,6 +68,10 @@ namespace GameEngine.Editor.ViewModels
         }
 
         private bool _initialized;
+
+        /// <summary>The file has been read. Until then there is only a word to wait by.</summary>
+        public bool IsRead => _initialized;
+
         private string? _loadedRevision;
         private DateTime _loadedWriteTime;
 

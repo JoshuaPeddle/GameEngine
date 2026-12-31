@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using GameEngine.Editor.Magic;
 using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
@@ -69,11 +70,48 @@ namespace GameEngine.Editor.ViewModels
             RefreshFiles();
         }
 
-        public void RefreshFiles()
+        public void RefreshFiles() => Take(_find().ToList());
+
+        // Below this, looking takes less time than handing the work to another thread and back.
+        private const int ManyFiles = 500;
+
+        private bool _isLooking;
+
+        /// <summary>Looks for files that came or went. In a large game the window does not wait for it.</summary>
+        public async Task LookForFilesAsync()
+        {
+            if (Files.Count < ManyFiles)
+            {
+                RefreshFiles();
+                return;
+            }
+
+            if (_isLooking)
+                return;
+
+            _isLooking = true;
+            var find = _find;
+            try
+            {
+                var found = await Task.Run(() => find().ToList());
+                // Another game may have been opened in the meantime.
+                if (find == _find)
+                    Take(found);
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+            {
+                // A folder went away while it was being read. The next look finds it as it is then.
+            }
+            finally
+            {
+                _isLooking = false;
+            }
+        }
+
+        private void Take(List<CodeFile> found)
         {
             // A file with unsaved edits stays in the list even when someone deletes it, or there
             // would be no way back to them. Saving it makes the file again.
-            var found = _find().ToList();
             var there = found.ToHashSet();
             found.AddRange(Files.Where(file => !there.Contains(file) && _open.TryGetValue(file.Path, out var document) && document.IsDirty));
             if (found.SequenceEqual(Files))
@@ -92,9 +130,15 @@ namespace GameEngine.Editor.ViewModels
 
         public bool Show(string path)
         {
-            RefreshFiles();
             var real = ConfinedFolder.RealPath(path);
-            if (Files.FirstOrDefault(file => file.Path == real) is not { } file)
+            var file = Files.FirstOrDefault(file => file.Path == real);
+            if (file == null || !File.Exists(real))
+            {
+                RefreshFiles();
+                file = Files.FirstOrDefault(file => file.Path == real);
+            }
+
+            if (file == null)
                 return false;
 
             SelectedFile = file;

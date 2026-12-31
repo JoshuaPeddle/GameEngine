@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -11,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
 using AvaloniaEdit.TextMate;
 using GameEngine.Editor.Operations.Workspace;
@@ -82,12 +84,37 @@ namespace GameEngine.Editor.Controls
                 ShowProblems();
         }
 
+        // A file as it was left: its text with everything that can be undone in it, and the place in it.
+        private sealed class Page
+        {
+            public TextDocument Text { get; } = new();
+
+            public bool IsRead { get; set; }
+
+            public int Caret { get; set; }
+
+            public double Scrolled { get; set; }
+        }
+
+        private readonly ConditionalWeakTable<CodeEditorViewModel, Page> _pages = new();
+
+        private Page? _page;
+
         private void ShowDocument(CodeEditorViewModel? document)
         {
             if (_document != null)
                 _document.PropertyChanged -= OnDocumentChanged;
+            if (_page != null)
+                (_page.Caret, _page.Scrolled) = (Editor.CaretOffset, Editor.VerticalOffset);
 
             _document = document;
+            _page = document == null ? new Page() : _pages.GetOrCreateValue(document);
+            _showing = true;
+            _colours.Expect();
+            Editor.Document = _page.Text;
+            Editor.CaretOffset = Math.Min(_page.Caret, _page.Text.TextLength);
+            Editor.ScrollToVerticalOffset(_page.Scrolled);
+            _showing = false;
             if (document != null)
                 document.PropertyChanged += OnDocumentChanged;
             ShowText();
@@ -106,16 +133,36 @@ namespace GameEngine.Editor.Controls
         private void ShowText()
         {
             var text = _document?.SourceCode ?? string.Empty;
-            if (Editor.Text == text)
+            if (_page is not { } page || page.IsRead && page.Text.Text == text)
                 return;
 
             _showing = true;
             _colours.Expect();
-            var caret = Editor.CaretOffset;
-            Editor.Text = text;
-            Editor.CaretOffset = Math.Min(caret, text.Length);
+            if (page.Text.Text != text)
+                Replace(page.Text, text);
+            if (!page.IsRead)
+            {
+                page.IsRead = _document?.IsRead == true;
+                // What was there before is no version of the file.
+                page.Text.UndoStack.ClearAll();
+            }
+
             _showing = false;
             ShowProblems();
+        }
+
+        // Somebody else's change is an edit like any other: only what differs is exchanged, so that the
+        // caret stays where it is, and undo takes it back and then goes on to what was typed before.
+        private static void Replace(TextDocument document, string text)
+        {
+            var before = document.Text;
+            var start = 0;
+            while (start < before.Length && start < text.Length && before[start] == text[start])
+                start++;
+            var end = 0;
+            while (end < before.Length - start && end < text.Length - start && before[^(end + 1)] == text[^(end + 1)])
+                end++;
+            document.Replace(start, before.Length - start - end, text.Substring(start, text.Length - start - end));
         }
 
         private void ShowChangedLines()

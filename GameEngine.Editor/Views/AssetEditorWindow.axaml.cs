@@ -68,7 +68,7 @@ public partial class AssetEditorWindow : Window
         };
     }
 
-    /// <summary>After this long without a key, following an assistant goes on.</summary>
+    /// <summary>After this long without a key, and with nothing unsaved in the place, following an assistant goes on.</summary>
     public TimeSpan TypingPause { get; set; } = TimeSpan.FromSeconds(10);
 
     private long _lastInput;
@@ -77,10 +77,19 @@ public partial class AssetEditorWindow : Window
 
     private bool IsPersonBusy() => FocusManager?.GetFocusedElement() switch
     {
+        // Somebody who stops to think goes on in the same place, so what is not saved keeps them there.
+        TextBox or TextArea when IsHereUnsaved() => true,
         TextBox or TextArea => Environment.TickCount64 - _lastInput < TypingPause.TotalMilliseconds,
         // Leaving the view would end the game.
         EngineView => _editor.LevelEditor.IsShowingGame && _editor.LevelEditor.IsEngineRunning,
         _ => false
+    };
+
+    private bool IsHereUnsaved() => (EditorTab)_editor.SelectedTab switch
+    {
+        EditorTab.Code => _editor.Code.Document?.IsDirty == true,
+        EditorTab.Level => _editor.LevelEditor.Level.HasUnsavedChanges,
+        _ => _editor.HasUnsavedAssets
     };
 
     // Whoever goes on typing after a pause finds nothing typed, and not something typed elsewhere.

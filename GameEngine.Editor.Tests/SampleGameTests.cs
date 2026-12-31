@@ -75,8 +75,28 @@ public class SampleGameTests
         var code = string.Concat(Directory.GetFiles(_folder, "*.cs").Select(File.ReadAllText));
         var asked = System.Text.RegularExpressions.Regex.Matches(code, "GetAnimation\\(\"(?<name>\\w+)\"").Select(match => match.Groups["name"].Value)
             .Where(name => !code.Contains($"\"{name}\" +"));
+        var begun = System.Text.RegularExpressions.Regex.Matches(code, "GetAnimation\\((\"(?<name>\\w+)\" \\+|\\$\"(?<name>\\w+)\\{)").Select(match => match.Groups["name"].Value);
 
         Assert.That(asked.Where(name => !animations.Contains(name)), Is.Empty);
+        Assert.That(begun.Where(name => !animations.Any(animation => animation.StartsWith(name, StringComparison.Ordinal))), Is.Empty);
+    }
+
+    [Test]
+    public async Task ASampleThatWasLeftHalfMadeIsFinishedNextTime()
+    {
+        var sample = SampleGames.All.Single(one => one.Key == "Snake");
+        var project = ProjectCreator.ProjectPathFor(_folder, sample.Key);
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+        File.WriteAllText(project, "<Project />");
+        File.WriteAllText(Path.Combine(_folder, "Snake.unfinished"), "");
+
+        var made = await SampleGames.PrepareAsync(sample, _folder, null);
+        var scene = Path.Combine(Path.GetDirectoryName(project)!, "MainScene.cs");
+        Assert.That((made.Success, File.Exists(scene)), Is.EqualTo((true, true)));
+
+        File.WriteAllText(scene, "// mine");
+        await SampleGames.PrepareAsync(sample, _folder, null);
+        Assert.That(File.ReadAllText(scene), Is.EqualTo("// mine"), "a whole sample belongs to whoever plays with it");
     }
 
     [TestCaseSource(nameof(Samples))]

@@ -74,7 +74,7 @@ namespace GameEngine.Editor.ViewModels
             // Someone else's change is worth seeing even while the preview runs.
             Level.HighlightsChanged += () =>
             {
-                if (IsShowingLevel && Level.HighlightedIds.Count > 0)
+                if (IsEngineRunning && IsShowingLevel && Level.HighlightedIds.Count > 0)
                     PreviewLevel();
             };
         }

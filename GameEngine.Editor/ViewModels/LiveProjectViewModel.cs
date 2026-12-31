@@ -274,7 +274,7 @@ namespace GameEngine.Editor.ViewModels
             _editor.Code.LockFiles = LockFiles;
             _editor.Code.Saved -= RecordSave;
             _editor.Code.Saved += RecordSave;
-            _editor.Code.Open(SourceFiles);
+            _editor.Code.Open(SourceFiles(_files, _game));
             _editor.LevelEditor.RefreshLevelFileOptions();
 
             foreach (var past in _activity.Recent(ShownEvents))
@@ -296,7 +296,7 @@ namespace GameEngine.Editor.ViewModels
 
             if (_ticks++ % 5 == 0 || newEvents.Count > 0)
             {
-                _editor.Code.RefreshFiles();
+                _ = _editor.Code.LookForFilesAsync();
                 RefreshLevels();
                 _ = _editor.CheckAssetsAsync();
             }
@@ -322,13 +322,14 @@ namespace GameEngine.Editor.ViewModels
                 FollowOrWait(waiting.Done);
         }
 
-        private IEnumerable<CodeFile> SourceFiles() =>
-            _files == null
+        // Asked on another thread too, so it holds on to the game it was made for.
+        private static Func<IEnumerable<CodeFile>> SourceFiles(ConfinedFolder? files, GameProject? game) => () =>
+            files == null
                 ? []
-                : _files.Files()
+                : files.Files()
                     .Where(file => file.EndsWith(".cs", StringComparison.Ordinal))
-                    .Select(file => new CodeFile(file, _files.Relative(file)))
-                    .OrderBy(file => _game != null && file.Path.StartsWith(_game.Folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? 0 : 1)
+                    .Select(file => new CodeFile(file, files.Relative(file)))
+                    .OrderBy(file => game != null && file.Path.StartsWith(game.Folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? 0 : 1)
                     .ThenBy(file => file.Name, StringComparer.Ordinal);
 
         private void RefreshLevels()

@@ -40,13 +40,23 @@ namespace GameEngine.Editor.Services
         public static async Task<NewProjectResult> PrepareAsync(SampleGame sample, string folder, EnginePackages? packages)
         {
             var projectFile = ProjectCreator.ProjectPathFor(folder, sample.Key);
-            if (File.Exists(projectFile))
+            // There from before the game is made until it is whole. A full disk or a crash in between
+            // would otherwise leave an empty game that is taken for the sample from then on.
+            var unfinished = Path.Combine(folder, $"{sample.Key}.unfinished");
+            var isThere = File.Exists(projectFile);
+            if (isThere && !File.Exists(unfinished))
                 return new NewProjectResult(true, $"Opened {sample.Title}.", projectFile);
 
             Directory.CreateDirectory(folder);
-            var made = await ProjectCreator.CreateAsync(folder, sample.Key, packages, empty: true);
-            if (made.ProjectPath != null)
-                Fill(sample, Path.GetDirectoryName(made.ProjectPath)!);
+            await File.WriteAllTextAsync(unfinished, string.Empty);
+            var made = isThere
+                ? new NewProjectResult(true, $"Opened {sample.Title}.", projectFile)
+                : await ProjectCreator.CreateAsync(folder, sample.Key, packages, empty: true);
+            if (made.ProjectPath == null)
+                return made;
+
+            Fill(sample, Path.GetDirectoryName(made.ProjectPath)!);
+            File.Delete(unfinished);
             return made;
         }
 
@@ -91,7 +101,7 @@ namespace GameEngine.Editor.Services
                 .Where(animation => textures.Any(texture => texture.Key == animation.Value!["texture"]!.GetValue<string>()));
             // Asked for by name, or by a name that is put together from the part it begins with.
             animations = animations.Where(animation => code.Contains($"\"{animation.Key}\"")
-                || Regex.Matches(code, "\"(?<start>\\w+)\" \\+").Any(match => animation.Key.StartsWith(match.Groups["start"].Value, StringComparison.Ordinal)));
+                || NameStarts.Matches(code).Any(match => animation.Key.StartsWith(match.Groups["start"].Value, StringComparison.Ordinal)));
             var sounds = all["sounds"]!.AsObject().Where(sound => assets.Contains(sound.Value!.GetValue<string>()));
             var manifest = new JsonObject
             {
@@ -102,6 +112,9 @@ namespace GameEngine.Editor.Services
             };
             File.WriteAllText(Path.Combine(gameFolder, AssetManifest.DefaultFileName), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
         }
+
+        // "Start" + something, and $"Start{something}".
+        private static readonly Regex NameStarts = new("\"(?<start>\\w+)\" \\+|\\$\"(?<start>\\w+)\\{");
 
         private static IEnumerable<string> Names(SampleGame sample) =>
             Assembly.GetManifestResourceNames().Where(name => name.StartsWith($"{Root}{sample.Key}/", StringComparison.Ordinal));
