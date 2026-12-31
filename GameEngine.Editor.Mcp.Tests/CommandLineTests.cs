@@ -708,6 +708,36 @@ public class CommandLineTests
         }
     }
 
+    // An update deletes the folder of the version before it, and an assistant that was told to start the
+    // file in there could not start anything any more.
+    [Test]
+    public void AnAssistantIsToldTheCommandAndNotTheFolderOfAVersion()
+    {
+        var command = OperatingSystem.IsWindows() ? "gameengine.exe" : "gameengine";
+        var behind = _temporary.Write("tools/.store/gameengine.tool/0.1.0/gameengine.tool.any/0.1.0/tools/GameEngine.Editor.Mcp", "");
+        var alone = SetupCommand.Installed(behind);
+        var installed = _temporary.Write($"tools/{command}", "");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(alone, Is.EqualTo(behind), "without the command there is nothing better");
+            Assert.That(SetupCommand.Installed(behind), Is.EqualTo(installed));
+            Assert.That(SetupCommand.Installed(installed), Is.EqualTo(installed));
+        });
+    }
+
+    [Test]
+    public void AnEntryOfVersion010IsPutRight()
+    {
+        var file = _temporary.Write("old/client.json", """{ "mcpServers": { "gameengine": { "command": "/home/me/.dotnet/tools/.store/x/0.1.0/x.linux-x64/0.1.0/tools/net10.0/linux-x64/GameEngine.Editor.Mcp", "args": ["mcp", "--projects", "/home/me/Mine", "--read-only"] } } }""");
+
+        Program("setup", "json", "--write", file);
+
+        var entry = JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!["gameengine"]!;
+        Assert.That(entry["command"]!.GetValue<string>(), Does.Not.Contain(".store"));
+        Assert.That(entry["args"]!.ToJsonString(), Does.Contain("/home/me/Mine").And.Contain("--read-only"));
+    }
+
     [Test]
     [Platform(Include = "MacOsX")]
     public void AMacNamesOneFolderInTwoWays()

@@ -27,6 +27,9 @@
   <Import Project="../packaging/EnginePackages.props" />
   <Import Project="../artifacts/packaging/tool/Tool.props" Condition="Exists('../artifacts/packaging/tool/Tool.props')" />
   <ItemGroup>
+    <InternalsVisibleTo Include="GameEngine.Editor.Mcp.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <AssemblyMetadata Include="Command" Value="$(ToolCommandName)" />
   </ItemGroup>
   <ItemGroup>

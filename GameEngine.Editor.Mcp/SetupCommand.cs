@@ -85,8 +85,20 @@ internal static class SetupCommand
     // As an installed command it is a program of its own; otherwise dotnet runs its assembly.
     private static string[] ThisProgram()
     {
-        var program = Environment.ProcessPath!;
+        var program = Installed(Environment.ProcessPath!);
         return Path.GetFileNameWithoutExtension(program) == "dotnet" ? [program, typeof(SetupCommand).Assembly.Location] : [program];
+    }
+
+    // The system names the file behind an installed command. That lies in a folder of its version, which the
+    // next update deletes; the command beside the store stays where it is.
+    internal static string Installed(string program)
+    {
+        var store = program.IndexOf($"{Path.DirectorySeparatorChar}.store{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+        if (store < 0)
+            return program;
+
+        string[] endings = OperatingSystem.IsWindows() ? [".exe", ".cmd"] : [""];
+        return endings.Select(ending => Path.Combine(program[..store], Product.Command + ending)).FirstOrDefault(File.Exists) ?? program;
     }
 
     private static string[] Claude(string[] server) => ["claude", "mcp", "add", Product.Command, "--scope", "user", "--", .. server];
@@ -176,9 +188,10 @@ internal static class SetupCommand
         var name = Name(command);
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             name = name[..^4];
-        var assembly = typeof(SetupCommand).Assembly.GetName().Name + ".dll";
-        return name == Product.Command && arguments is ["mcp", ..] ? 0
-            : name == "dotnet" && arguments is [_, "mcp", ..] && Name(arguments[0]) == assembly ? 1
+        var assembly = typeof(SetupCommand).Assembly.GetName().Name;
+        // Version 0.1.0 wrote the file behind the command, which is called like the assembly.
+        return (name == Product.Command || name == assembly) && arguments is ["mcp", ..] ? 0
+            : name == "dotnet" && arguments is [_, "mcp", ..] && Name(arguments[0]) == assembly + ".dll" ? 1
             : null;
     }
 
