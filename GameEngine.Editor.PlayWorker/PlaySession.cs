@@ -159,7 +159,8 @@ internal sealed class PlaySession
     }
 
     private static HashSet<GeKeys> Keys(PlayStep step) =>
-        (step.Hold ?? []).Select(name => Enum.Parse<GeKeys>(name, ignoreCase: true)).ToHashSet();
+        (step.Hold ?? []).Select(PlayStep.KeyName).Select(name => Enum.TryParse<GeKeys>(name, ignoreCase: true, out var key) ? key
+            : throw new PlayException($"The engine this game uses is too old for the key '{name}'. It knows {string.Join(", ", Enum.GetNames<GeKeys>())}. Update the game's engine to use the others.")).ToHashSet();
 
     private void Point(Pointer.PointerEventType type, PlayPoint point) =>
         _engine.InputManager.HandlePointerEvent(type, new Pointer.PointerEvent(new Vec2(point.X, point.Y), 0, isCaptured: true));

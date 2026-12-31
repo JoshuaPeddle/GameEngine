@@ -1,18 +1,13 @@
 export function installKeyboard(interop) {
-    const swallowed = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
-    const held = new Set();
+    // Arrows and space scroll the page, which a game that fills the window never wants.
+    const scrolls = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
     document.addEventListener('keydown', event => {
-        if (swallowed.has(event.key)) event.preventDefault();
-        held.add(event.key);
-        interop.HandleKeyDown(event.key);
+        const taken = interop.HandleKeyDown(event.key, event.code, event.shiftKey, event.ctrlKey, event.metaKey);
+        if (taken || scrolls.has(event.key)) event.preventDefault();
     });
     document.addEventListener('keyup', event => {
-        if (swallowed.has(event.key)) event.preventDefault();
-        held.delete(event.key);
-        interop.HandleKeyUp(event.key);
+        if (scrolls.has(event.key)) event.preventDefault();
+        interop.HandleKeyUp(event.key, event.code, event.shiftKey, event.ctrlKey, event.metaKey);
     });
-    window.addEventListener('blur', () => {
-        for (const key of held) interop.HandleKeyUp(key);
-        held.clear();
-    });
+    window.addEventListener('blur', () => interop.ReleaseKeys());
 }

@@ -92,6 +92,12 @@ namespace GameEngine.Core
                 AddAction(key, actionName);
         }
 
+        /// <summary>
+        /// Whether the game uses this key. What shows the game leaves the others to the window
+        /// around it, where Tab moves the focus and Escape closes things.
+        /// </summary>
+        public bool IsMapped(GeKeys key) => actionMap.ContainsKey(key);
+
         /// <summary>Runs a handler once each time the action starts, and not again while it is held.</summary>
         public void OnPressed(string actionName, Action handler)
         {

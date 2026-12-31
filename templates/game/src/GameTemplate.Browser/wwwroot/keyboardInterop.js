@@ -1,20 +1,13 @@
-// The browser hands keyboard events to the page, not to the Avalonia control, so they are
-// forwarded into the engine here. Arrow keys and space scroll the page by default; a game
-// filling the window never wants that.
-const swallowed = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "]);
-
-async function interop() {
-    const { getAssemblyExports } = await globalThis.getDotnetRuntime(0);
-    const exports = await getAssemblyExports("GameTemplate.Browser.dll");
-    return exports.KeyboardInterop;
+export function installKeyboard(interop) {
+    // Arrows and space scroll the page, which a game that fills the window never wants.
+    const scrolls = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
+    document.addEventListener('keydown', event => {
+        const taken = interop.HandleKeyDown(event.key, event.code, event.shiftKey, event.ctrlKey, event.metaKey);
+        if (taken || scrolls.has(event.key)) event.preventDefault();
+    });
+    document.addEventListener('keyup', event => {
+        if (scrolls.has(event.key)) event.preventDefault();
+        interop.HandleKeyUp(event.key, event.code, event.shiftKey, event.ctrlKey, event.metaKey);
+    });
+    window.addEventListener('blur', () => interop.ReleaseKeys());
 }
-
-document.addEventListener("keydown", async event => {
-    if (swallowed.has(event.key)) event.preventDefault();
-    (await interop()).HandleKeyDown(event.key);
-});
-
-document.addEventListener("keyup", async event => {
-    if (swallowed.has(event.key)) event.preventDefault();
-    (await interop()).HandleKeyUp(event.key);
-});

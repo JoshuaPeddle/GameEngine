@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 using System.Text;
 using System.Text.Json;
+using GameEngine.Core;
 using GameEngine.Editor.Graph.Layout;
 using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Worker;
@@ -31,6 +32,7 @@ public sealed class PlayedScene : IDisposable
     private MemoryMappedFile? shared;
     private MemoryMappedViewAccessor? view;
     private long?[] watched = [];
+    private string[]? mappedKeys;
     private string? playing;
 
     // How long one step may take before the game counts as stuck.
@@ -54,6 +56,9 @@ public sealed class PlayedScene : IDisposable
     public string? Problem { get; private set; }
     public bool IsOnTracedScene => playing == null || playing == traced.Scene.Logic.FullName;
     public int ProcessId => process.Id;
+
+    // An engine that cannot say which keys the game uses knows none after the arrows.
+    public bool Uses(GeKeys key) => mappedKeys?.Contains(key.ToString()) ?? key <= GeKeys.Right;
 
     // Everything this run can write to without being told a full path.
     public string Folder => run;
@@ -221,7 +226,7 @@ public sealed class PlayedScene : IDisposable
         overflow = null;
         foreach (var line in answer.Log) Remember(line);
         if (answer.WouldUseRealFiles) { Kill(); Problem = "Play is off here, because this system would give the game your real saves."; return null; }
-        (playing, watched) = (answer.Scene, answer.Watched);
+        (playing, watched, mappedKeys) = (answer.Scene, answer.Watched, answer.MappedKeys);
         view!.ReadArray(SharedLayout.Header, counts, 0, counts.Length);
         if ((answer.Error ?? answer.Fault) is { } fault) Problem = "The game stopped: " + fault;
         return answer;

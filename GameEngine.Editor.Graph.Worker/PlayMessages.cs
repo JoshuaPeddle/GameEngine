@@ -49,6 +49,8 @@ public sealed record PlayResponse
     public string[] Digests { get; set; } = [];
     public string? Description { get; set; }
     public string[] Log { get; set; } = [];
+    // The keys the scene uses just now. Null when the game's engine is too old to say.
+    public string[]? MappedKeys { get; set; }
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

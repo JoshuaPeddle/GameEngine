@@ -87,6 +87,28 @@
             });
         }
 
+        // Compiled games hold the numbers, so a key may only ever be added at the end.
+        [Test]
+        public void KeysKeepTheirNumbers()
+        {
+            const string InOrder = "Q W E R T Y U I O P A S D F G H J K L Z X C V B N M Space Up Down Left Right "
+                + "Enter Escape Shift Ctrl Tab Backspace D0 D1 D2 D3 D4 D5 D6 D7 D8 D9";
+
+            Assert.That(Enum.GetValues<GeKeys>().Select(key => $"{(int)key} {key}"),
+                Is.EqualTo(InOrder.Split(' ').Select((name, number) => $"{number} {name}")));
+        }
+
+        [Test]
+        public void AGameSaysWhichKeysItUses()
+        {
+            var inputManager = new InputManager();
+            inputManager.MapKeys("Pause", GeKeys.Escape, GeKeys.P);
+
+            Assert.That(Enum.GetValues<GeKeys>().Where(inputManager.IsMapped), Is.EquivalentTo(new[] { GeKeys.Escape, GeKeys.P }));
+            inputManager.RemoveAction(GeKeys.Escape);
+            Assert.That(inputManager.IsMapped(GeKeys.Escape), Is.False);
+        }
+
         [Test]
         public void RemovingAnAction_UnbindsStatesAndCallbacks()
         {

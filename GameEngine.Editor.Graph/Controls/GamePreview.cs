@@ -1,4 +1,6 @@
+using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -7,6 +9,7 @@ using Avalonia.Platform;
 using GameEngine.Core;
 using GameEngine.Editor.Graph.Runtime;
 using GameEngine.Editor.Graph.Worker;
+using GameEngine.Runner.Avalonia;
 
 namespace GameEngine.Editor.Graph.Controls;
 
@@ -17,6 +20,8 @@ public sealed class GamePreview : Control, IDisposable
     private readonly List<string> down = [];
     private readonly List<string> up = [];
     private readonly List<PlayPointer> pointer = [];
+    private readonly HostKeys keys = new();
+    private readonly WayOut wayOut;
     private bool releaseAll;
     private PlayedScene? game;
     private WriteableBitmap? picture;
@@ -25,6 +30,8 @@ public sealed class GamePreview : Control, IDisposable
     {
         ClipToBounds = true;
         Focusable = true;
+        wayOut = new WayOut(this);
+        AutomationProperties.SetHelpText(this, "Shift+Escape goes back to the editor.");
     }
 
     public HeatMap? Heat { get; private set; }
@@ -85,19 +92,31 @@ public sealed class GamePreview : Control, IDisposable
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (game != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Press(key); e.Handled = true; }
+        if (wayOut.Take(e) || game is { } playing && keys.Press(e, playing.Uses, Press)) e.Handled = true;
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (game != null && Enum.TryParse<GeKeys>(e.Key.ToString(), out var key)) { Release(key); e.Handled = true; }
+        if (keys.Release(e, Release)) e.Handled = true;
+    }
+
+    protected override void OnGotFocus(FocusChangedEventArgs e)
+    {
+        base.OnGotFocus(e);
+        wayOut.Entered(e);
+        InvalidateVisual();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        // What is still waiting to be sent would arrive after everything was let go.
+        keys.ReleaseAll(_ => { });
+        down.Clear();
+        up.Clear();
         releaseAll = true;
+        InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -136,6 +155,7 @@ public sealed class GamePreview : Control, IDisposable
         if (game != null) Ended = game.Cleanup;
         game = null;
         Heat = null;
+        keys.ReleaseAll(_ => { });
         down.Clear();
         up.Clear();
         pointer.Clear();
@@ -146,5 +166,11 @@ public sealed class GamePreview : Control, IDisposable
     {
         context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
         if (game != null && picture != null) context.DrawImage(picture, new Rect(Bounds.Size));
+        // Nobody would guess it, and it is needed only when the game takes the usual ways.
+        if (!IsFocused || game is not { } playing || !playing.Uses(GeKeys.Tab) && !playing.Uses(GeKeys.Escape)) return;
+        var hint = new FormattedText("Shift+Escape: back to the editor", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 11, Brushes.White);
+        var place = new Rect(6, Bounds.Height - hint.Height - 10, hint.Width + 10, hint.Height + 4);
+        context.FillRectangle(new SolidColorBrush(Colors.Black, 0.65), place, 3);
+        context.DrawText(hint, place.Position + new Point(5, 2));
     }
 }

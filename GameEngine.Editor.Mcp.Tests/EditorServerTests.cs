@@ -309,6 +309,40 @@ public class EditorServerTests
     }
 
     [Test]
+    public async Task KeysAreHeldByNameAndADigitByItself()
+    {
+        await WriteScene("Keyed", """
+                private InputManager _input = null!;
+                private CTransform _seen = null!;
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    _input = i;
+                    _seen = e.CreateEntity("seen").AddComponent<CTransform>(new CTransform(Vec2.Zero));
+                    i.MapKeys("One", GeKeys.D1);
+                    i.MapKeys("Pause", GeKeys.Escape);
+                    i.MapKeys("Run", GeKeys.Shift);
+                }
+                public override void Update(EntityManager entities, SystemContainer systems, double dt) => _seen.Position =
+                    new Vec2((_input.IsActionActive("One") ? 1 : 0) + (_input.IsActionActive("Pause") ? 10 : 0) + (_input.IsActionActive("Run") ? 100 : 0), 0);
+            """);
+
+        async Task<double> Holding(params string[] keys)
+        {
+            var state = await _server.DoAsync("play_step", new { steps = new[] { new { hold = keys, ticks = 2 } } });
+            return state["entities"]!.AsArray().Single(entity => entity!["tag"]!.GetValue<string>() == "seen")!["CTransform"]!["position"]!["x"]!.GetValue<double>();
+        }
+
+        await _server.DoAsync("play_start", new { scene = "Keyed" });
+        var held = new[] { await Holding("1"), await Holding("D1", "Escape"), await Holding("escape", "shift"), await Holding("2") };
+        var refused = await _server.CallAsync("play_step", new { steps = new[] { new { hold = new[] { "12" } } } });
+        await _server.DoAsync("play_stop", new { });
+        await Undo();
+
+        Assert.That(held, Is.EqualTo(new[] { 1d, 11, 110, 0 }));
+        Assert.That(EditorServer.TextOf(refused), Does.Contain("unknown key '12'").And.Contain("Escape").And.Contain("D9"));
+    }
+
+    [Test]
     public async Task SlowCodeIsNamedAndOtherCodeIsNot()
     {
         await WriteScene("Slow", """

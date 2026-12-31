@@ -28,5 +28,9 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="GameEngine.Editor.Graph.Tests" />
+    <InternalsVisibleTo Include="GameEngine.Editor" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia\HostKeys.cs" Link="Controls\HostKeys.cs" />
   </ItemGroup>
 </Project>

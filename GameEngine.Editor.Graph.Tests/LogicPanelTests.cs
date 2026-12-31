@@ -287,4 +287,75 @@ public class LogicPanelTests
         Assert.That(panel.Status, Does.Contain("never ends"));
         panel.StopPlaying();
     }
+
+    // A snake that gets 77 points while Escape or 1 is held.
+    private static (Window Window, LogicPanel Panel) PlayWithKeys(string keys)
+    {
+        var panel = new LogicPanel();
+        var window = new Window { Width = 1500, Height = 900, Content = panel };
+        window.Show();
+        Wait(panel.OpenAsync(Edited("SceneSnake.cs", s => s.Replace("inputManager.AddAction(GeKeys.W, \"Up\");",
+            $"inputManager.AddAction(GeKeys.W, \"Up\"); inputManager.MapKeys(\"More\", {keys}); inputManager.BindAction(\"More\", held => cSnake.Score = held ? 77 : 5);")), "SceneSnake"));
+        Wait(panel.StartPlayingAsync(selfDriven: false));
+        Assert.That(panel.Preview.Game?.Problem, Is.Null);
+        return (window, panel);
+    }
+
+    private static bool HasMore(LogicPanel panel)
+    {
+        Wait(panel.StepAsync(1 / 60.0));
+        var asked = panel.Preview.Game!.AskAsync(new Worker.PlayRequest { Id = 0, Operation = Worker.PlayRequest.Describe });
+        Wait(asked);
+        TestContext.Out.WriteLine("SEEN " + string.Join(" | ", asked.Result!.Description!.Split((char)10).Where(l => l.Contains("77") || l.Contains("Score"))));
+        return asked.Result!.Description!.Contains("77", StringComparison.Ordinal);
+    }
+
+    [AvaloniaTest]
+    public void ThePreviewTakesOnlyTheKeysTheGameUses()
+    {
+        var (window, panel) = PlayWithKeys("GeKeys.D1");
+        bool escaped = false;
+        window.KeyDown += (_, e) => escaped |= e is { Key: Key.Escape, Handled: false };
+
+        window.KeyPress(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, null);
+        Assert.That(HasMore(panel), Is.True);
+        window.KeyPress(Key.D1, RawInputModifiers.None, PhysicalKey.Digit1, null);
+        window.KeyRelease(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, null);
+        Assert.That(HasMore(panel), Is.True, "the other 1 is still held");
+        window.KeyRelease(Key.D1, RawInputModifiers.None, PhysicalKey.Digit1, null);
+        Assert.That(HasMore(panel), Is.False);
+
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Assert.That(escaped, Is.True);
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        Assert.That(panel.Preview.IsFocused, Is.False, "Tab moves the focus on");
+        panel.StopPlaying();
+    }
+
+    [AvaloniaTest]
+    public void ShiftEscapeLeadsOutOfAGameThatTakesEveryKey()
+    {
+        var (window, panel) = PlayWithKeys("GeKeys.Escape, GeKeys.Tab, GeKeys.Shift, GeKeys.Enter");
+        panel.Canvas.Focus();
+        panel.Preview.Focus();
+
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Assert.That(HasMore(panel), Is.True);
+        window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Assert.That(panel.Preview.IsFocused, Is.True);
+
+        window.KeyPress(Key.LeftShift, RawInputModifiers.Shift, PhysicalKey.ShiftLeft, null);
+        window.KeyPress(Key.Escape, RawInputModifiers.Shift, PhysicalKey.Escape, null);
+        Assert.That(panel.Canvas.IsFocused, Is.True);
+        Assert.That(HasMore(panel), Is.False, "Shift is not left down in the game");
+
+        // Where it came from can be gone by now.
+        panel.Preview.Focus();
+        panel.Canvas.IsVisible = false;
+        window.KeyPress(Key.Escape, RawInputModifiers.Shift, PhysicalKey.Escape, null);
+        Assert.That(panel.Preview.IsFocused, Is.False);
+        panel.StopPlaying();
+    }
 }

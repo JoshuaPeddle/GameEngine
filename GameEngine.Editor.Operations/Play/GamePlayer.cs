@@ -179,7 +179,7 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
 
             foreach (var key in step.Hold ?? [])
             {
-                if (!keys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                if (!keys.Contains(PlayStep.KeyName(key), StringComparer.OrdinalIgnoreCase))
                     throw new OperationException($"{where}.hold has unknown key '{key}'. Keys the engine knows: {string.Join(", ", keys)}.");
             }
 

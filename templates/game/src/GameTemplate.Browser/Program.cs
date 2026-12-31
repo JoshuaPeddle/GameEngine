@@ -5,50 +5,28 @@ using GameEngine.Core;
 using GameEngine.Core.Systems;
 using GameEngine.Runner.Avalonia;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 
-// wwwroot/keyboardInterop.js forwards the page's keyboard events here. The map is built from
-// the engine's own key names, so a key added to GeKeys arrives without touching this file.
+// wwwroot/keyboardInterop.js hands the keys of the page to these, which only a method of the
+// program itself can be asked for. Which key is which is the engine's to know.
 public static partial class KeyboardInterop
 {
-    public static Dictionary<string, GeKeys> KeyMap { get; } = BuildKeyMap();
-
-    private static Dictionary<string, GeKeys> BuildKeyMap()
-    {
-        var map = new Dictionary<string, GeKeys>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var engineKey in Enum.GetValues<GeKeys>())
-            map[DomNameOf(engineKey)] = engineKey;
-
-        return map;
-    }
-
-    private static string DomNameOf(GeKeys key) => key switch
-    {
-        GeKeys.Space => " ",
-        GeKeys.Up or GeKeys.Down or GeKeys.Left or GeKeys.Right => "Arrow" + key,
-        _ => key.ToString().ToLowerInvariant()
-    };
+    [SupportedOSPlatform("browser")]
+    [JSExport]
+    public static bool HandleKeyDown(string? key, string? code, bool shift, bool ctrl, bool meta) =>
+        BrowserKeyboard.Down(key, code, shift, ctrl, meta);
 
     [SupportedOSPlatform("browser")]
     [JSExport]
-    public static void HandleKeyDown(string key)
-    {
-        if (KeyMap.TryGetValue(key, out var value))
-            GameView.Current?.Systems.TryGet<InputSystem>()?.KeyDown(value);
-    }
+    public static void HandleKeyUp(string? key, string? code, bool shift, bool ctrl, bool meta) =>
+        BrowserKeyboard.Up(key, code, shift, ctrl, meta);
 
     [SupportedOSPlatform("browser")]
     [JSExport]
-    public static void HandleKeyUp(string key)
-    {
-        if (KeyMap.TryGetValue(key, out var value))
-            GameView.Current?.Systems.TryGet<InputSystem>()?.KeyUp(value);
-    }
+    public static void ReleaseKeys() => BrowserKeyboard.ReleaseAll();
 }
 
 internal sealed partial class Program

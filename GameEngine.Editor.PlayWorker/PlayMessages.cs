@@ -16,11 +16,14 @@ public sealed record PlayStep
     [Description("Ticks to simulate in this step. Defaults to 1, or 2 for a tap and 10 for a drag.")]
     public int? Ticks { get; init; }
 
-    [Description("Keys held down for the whole step: A to Z, Space, Up, Down, Left, Right. A key also held in the next step is not released in between.")]
+    [Description("Keys held down for the whole step: A to Z, D0 to D9 or 0 to 9, Space, Enter, Escape, Shift, Ctrl, Tab, Backspace, Up, Down, Left, Right. A key also held in the next step is not released in between.")]
     public string[]? Hold { get; init; }
 
     [Description("Press the pointer here when the step starts and release it when the step ends.")]
     public PlayPoint? Tap { get; init; }
+
+    /// <summary>The engine's name of a key: "1" can only mean D1.</summary>
+    public static string KeyName(string name) => name is [>= '0' and <= '9'] ? "D" + name : name;
 
     [Description("Press at 'from', move in a straight line over the step, release at 'to'.")]
     public PlayDrag? Drag { get; init; }

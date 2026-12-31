@@ -50,10 +50,12 @@ namespace GameEngine.Runner.Avalonia
         // reference to the control — the browser head's JSExport interop, for one.
         public static Engine? Current { get; private set; }
 
+        // The view of that engine.
+        internal static GameView? CurrentView { get; private set; }
+
         private Engine? _gameEngine;
 
-        private static readonly Dictionary<Key, GeKeys> KeyMap = BuildKeyMap();
-        private readonly HashSet<GeKeys> _heldKeys = new();
+        private readonly HostKeys _keys = new();
         private readonly Dictionary<long, GeKeys> _syntheticKeys = new();
         private long _nextSyntheticSource;
 
@@ -226,6 +228,7 @@ namespace GameEngine.Runner.Avalonia
 
             _gameEngine.RequestFrame();
             Current = _gameEngine;
+            CurrentView = this;
             return _gameEngine;
         }
 
@@ -240,6 +243,8 @@ namespace GameEngine.Runner.Avalonia
 
             if (ReferenceEquals(Current, engine))
                 Current = null;
+            if (CurrentView == this)
+                CurrentView = null;
 
             if (_ownsEngine)
             {
@@ -255,14 +260,11 @@ namespace GameEngine.Runner.Avalonia
             _previousInvalidateAction = null;
         }
 
-        private void ReleaseHeldKeys()
+        internal void ReleaseHeldKeys()
         {
             var input = Input;
 
-            foreach (var key in _heldKeys)
-                input?.KeyUp(key);
-
-            _heldKeys.Clear();
+            _keys.ReleaseAll(key => input?.KeyUp(key));
             foreach (var key in _syntheticKeys) input?.KeyUp(key.Value, key.Key);
             _syntheticKeys.Clear();
         }
@@ -300,39 +302,26 @@ namespace GameEngine.Runner.Avalonia
             _gameEngine?.SizeChanged((int)size.X, (int)size.Y);
         }
 
-        private static Dictionary<Key, GeKeys> BuildKeyMap()
-        {
-            var map = new Dictionary<Key, GeKeys>();
+        private bool IsMapped(GeKeys key) => _gameEngine?.InputManager.IsMapped(key) == true;
 
-            foreach (var engineKey in Enum.GetValues<GeKeys>())
-            {
-                if (Enum.TryParse<Key>(engineKey.ToString(), out var avaloniaKey))
-                    map[avaloniaKey] = engineKey;
-            }
+        internal bool PressKey(GeKeys key, long source, KeyModifiers modifiers) =>
+            _keys.Press(key, source, modifiers, IsMapped, pressed => Input?.KeyDown(pressed));
 
-            return map;
-        }
+        internal void ReleaseKey(long source, KeyModifiers modifiers) =>
+            _keys.Release(source, modifiers, released => Input?.KeyUp(released));
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (KeyMap.TryGetValue(e.Key, out var key))
-            {
-                _heldKeys.Add(key);
-                Input?.KeyDown(key);
+            if (_keys.Press(e, IsMapped, key => Input?.KeyDown(key)))
                 e.Handled = true;
-            }
 
             base.OnKeyDown(e);
         }
 
         protected override void OnKeyUp(KeyEventArgs e)
         {
-            if (KeyMap.TryGetValue(e.Key, out var key))
-            {
-                _heldKeys.Remove(key);
-                Input?.KeyUp(key);
+            if (_keys.Release(e, key => Input?.KeyUp(key)))
                 e.Handled = true;
-            }
 
             base.OnKeyUp(e);
         }

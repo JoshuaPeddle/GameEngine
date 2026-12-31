@@ -90,10 +90,19 @@ for Avalonia, `App.StartupScene = () => new MyScene();`.
 
 ## Input
 
-`GeKeys` is the engine's key vocabulary: `A` to `Z`, `Space`, and `Up`/`Down`/`Left`/`Right`.
-Each runner builds its own map from those names (Avalonia and WinForms parse them against
-their own key enums, the browser head maps them to DOM key names), so a value added to
-`GeKeys` reaches every platform without touching a runner.
+`GeKeys` is the engine's key vocabulary: `A` to `Z`, `D0` to `D9` (the digits), `Space`,
+`Enter`, `Escape`, `Shift`, `Ctrl`, `Tab`, `Backspace`, and `Up`/`Down`/`Left`/`Right`.
+Either Shift, either Ctrl, and the digits and Enter of the number pad are the same key for a
+game, held until the last of them is released.
+
+Each runner turns its host's keys into these. Where the names agree they are matched by name,
+and a new key only needs a line in a runner where the host calls it something else
+(`HostKeys` for Avalonia, `BrowserKeyboard` for the page's events, `MainView` for WinForms).
+
+A game gets a key only if it mapped it. The others stay with the window or the page, where
+Tab moves the focus, and so do shortcuts with Cmd, or with Ctrl unless the game mapped `Ctrl`.
+A browser keeps a few for itself whatever the game does: Escape leaves full screen, and
+Ctrl+W closes the tab. In the editor Shift+Escape always leads out of a running game.
 
 Keys are bound to named actions, and **several keys can share one action**: an action stays
 active until the last key holding it is released, so binding both `D` and `Right` to

@@ -35,4 +35,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\GameEngine.Core\GameEngine.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GameEngine.Runner.Avalonia.Tests" />
+  </ItemGroup>
 </Project>

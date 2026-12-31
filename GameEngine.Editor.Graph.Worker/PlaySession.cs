@@ -17,8 +17,9 @@ internal sealed class PlaySession
     private readonly PlayWatch[] watch;
     private readonly int[] counts;
     private readonly StateDigest digest;
-    // Looked up, because the engine here is the game's own and an older one has no such method.
+    // Looked up, because the engine here is the game's own and an older one has no such methods.
     private readonly Action? releaseSnapshot;
+    private readonly Func<GeKeys, bool>? isMapped;
     private MemoryMappedFile? file;
     private MemoryMappedViewAccessor? shared;
     private string? mapped;
@@ -31,6 +32,7 @@ internal sealed class PlaySession
         counts = game.GetType(SharedLayout.Probe)?.GetField("Counts")?.GetValue(null) as int[] ?? [];
         digest = new StateDigest(game);
         releaseSnapshot = typeof(Engine).GetMethod("ReleaseRenderSnapshot", Type.EmptyTypes)?.CreateDelegate<Action>(engine);
+        isMapped = typeof(InputManager).GetMethod("IsMapped", [typeof(GeKeys)])?.CreateDelegate<Func<GeKeys, bool>>(engine.InputManager);
     }
 
     public static PlaySession Start(string gameAssembly, PlayRequest request)
@@ -81,6 +83,7 @@ internal sealed class PlaySession
         return new PlayResponse
         {
             Id = request.Id, Fault = engine.Fault?.ToString(), Scene = playing.GetType().FullName, Watched = watch.Select(w => Read(playing, w)).ToArray(),
+            MappedKeys = isMapped == null ? null : [.. Enum.GetValues<GeKeys>().Where(isMapped).Select(key => key.ToString())],
             Digests = [.. digests], Description = request.Operation == PlayRequest.Describe ? digest.Describe(engine, playing) : null
         };
     }

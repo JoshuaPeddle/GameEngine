@@ -7,17 +7,13 @@ using System.IO;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices.JavaScript;
-using GameEngine.Core.Systems;
-using System.Collections.Generic;
 using GameEngine.Core;
+using GameEngine.Core.Systems;
 
-// The browser delivers keyboard events through JS rather than through the Avalonia control,
-// so the map is built here from the engine's own key names: letters are the lowercase name,
-// Space is " ", and the arrows are DOM's "ArrowUp" and friends.
+// wwwroot/keyboardInterop.js hands the keys of the page to these, which only a method of the
+// program itself can be asked for. Which key is which is the engine's to know.
 public static partial class KeyboardInterop
 {
-    public static Dictionary<string, GeKeys> KeyMap { get; } = BuildKeyMap();
-
     [SupportedOSPlatform("browser")]
     [JSExport]
     public static string Diagnostics()
@@ -26,38 +22,19 @@ public static partial class KeyboardInterop
         return $"Input {engine?.InputManager.RealResolution} / virtual {engine?.InputManager.VirtualResolution} / fault {engine?.Fault?.Exception}";
     }
 
-    private static Dictionary<string, GeKeys> BuildKeyMap()
-    {
-        var map = new Dictionary<string, GeKeys>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var engineKey in Enum.GetValues<GeKeys>())
-            map[DomNameOf(engineKey)] = engineKey;
-
-        return map;
-    }
-
-    private static string DomNameOf(GeKeys key) => key switch
-    {
-        GeKeys.Space => " ",
-        GeKeys.Up or GeKeys.Down or GeKeys.Left or GeKeys.Right => "Arrow" + key,
-        _ => key.ToString().ToLowerInvariant()
-    };
+    [SupportedOSPlatform("browser")]
+    [JSExport]
+    public static bool HandleKeyDown(string? key, string? code, bool shift, bool ctrl, bool meta) =>
+        BrowserKeyboard.Down(key, code, shift, ctrl, meta);
 
     [SupportedOSPlatform("browser")]
     [JSExport]
-    public static void HandleKeyDown(string key)
-    {
-        if (KeyMap.TryGetValue(key, out GeKeys value))
-            GameView.Current?.Systems.TryGet<InputSystem>()?.KeyDown(value);
-    }
+    public static void HandleKeyUp(string? key, string? code, bool shift, bool ctrl, bool meta) =>
+        BrowserKeyboard.Up(key, code, shift, ctrl, meta);
 
     [SupportedOSPlatform("browser")]
     [JSExport]
-    public static void HandleKeyUp(string key)
-    {
-        if (KeyMap.TryGetValue(key, out GeKeys value))
-            GameView.Current?.Systems.TryGet<InputSystem>()?.KeyUp(value);
-    }
+    public static void ReleaseKeys() => BrowserKeyboard.ReleaseAll();
 }
 
 internal sealed partial class Program

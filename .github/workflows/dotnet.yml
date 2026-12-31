@@ -58,6 +58,9 @@ jobs:
     - name: Verify browser lifecycle and wake lock
       run: node --test tools/host-interop.test.mjs
 
+    - name: Test the browser's keyboard
+      run: node --test tools/keyboard-interop.test.mjs
+
     - name: Test Web Audio state transitions
       run: node --test scripts/audio-interop.test.mjs
 

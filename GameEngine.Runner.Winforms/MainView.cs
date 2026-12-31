@@ -47,6 +47,8 @@ namespace GameEngine
             skglControl1.MouseMove += OnPointerMoved;
             skglControl1.MouseUp += OnPointerReleased;
 
+            // Without this the form keeps Tab and the arrows for moving the focus.
+            skglControl1.PreviewKeyDown += (_, args) => args.IsInputKey |= KeyMap.TryGetValue(args.KeyCode, out GeKeys key) && _gameEngine.InputManager.IsMapped(key);
             skglControl1.KeyDown += KeyPressed;
             skglControl1.KeyUp += KeyReleased;
 
@@ -115,16 +117,18 @@ namespace GameEngine
         void KeyPressed(object? sender, KeyEventArgs args)
         {
             if (KeyMap.TryGetValue(args.KeyCode, out GeKeys value))
-                Input?.KeyDown(value);
-
+                Input?.KeyDown(value, SourceOf(args.KeyCode));
         }
 
         void KeyReleased(object? sender, KeyEventArgs args)
         {
-            
             if (KeyMap.TryGetValue(args.KeyCode, out GeKeys value))
-                Input?.KeyUp(value);
+                Input?.KeyUp(value, SourceOf(args.KeyCode));
         }
+
+        // The 1 above the letters and the one of the number pad are one key for the game, held
+        // until both are up. Swipes count upwards from 1, so keys count downwards.
+        private static long SourceOf(Keys key) => -(long)key;
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Dictionary<Keys, GeKeys> KeyMap { get; private set; } = BuildKeyMap();
@@ -134,13 +138,21 @@ namespace GameEngine
             var map = new Dictionary<Keys, GeKeys>();
 
             foreach (var engineKey in Enum.GetValues<GeKeys>())
-            {
-                if (Enum.TryParse<Keys>(engineKey.ToString(), out var winFormsKey))
+                foreach (var winFormsKey in HostKeysFor(engineKey))
                     map[winFormsKey] = engineKey;
-            }
 
             return map;
         }
+
+        // Keys.Shift and Keys.Control exist too, but they are modifiers and never a KeyCode.
+        private static Keys[] HostKeysFor(GeKeys key) => key switch
+        {
+            GeKeys.Shift => [Keys.ShiftKey],
+            GeKeys.Ctrl => [Keys.ControlKey],
+            GeKeys.Backspace => [Keys.Back],
+            >= GeKeys.D0 and <= GeKeys.D9 => [Keys.D0 + (key - GeKeys.D0), Keys.NumPad0 + (key - GeKeys.D0)],
+            _ => [Enum.Parse<Keys>(key.ToString())]
+        };
 
         private void OnPaintSurface(object? sender, SKPaintGLSurfaceEventArgs e)
         {
