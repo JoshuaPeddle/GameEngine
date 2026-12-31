@@ -1,5 +1,5 @@
 {
-  "instructions": "Makes 2D games, from a new project to a tested package. Paths are relative to the open project. engine_reference 'overview' explains how a game is written for this engine. play_start and play_step run the game without a window and return screenshots and state. Every change to a project can be undone. Builds and tests that take long answer with a job id for job_wait.",
+  "instructions": "Makes 2D games, from a new project to a tested package. Paths are relative to the open project. engine_reference 'overview' explains how a game is written for this engine. play_start and play_step run the game without a window and return screenshots and state. Get a first version that can be played early, look at it, and improve it from there. Every change to a project can be undone. Builds and tests that take long answer with a job id for job_wait.",
   "tools": [
     {
       "name": "project_create",
@@ -947,7 +947,7 @@
     {
       "name": "play_start",
       "title": "Start playing a scene or level",
-      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {\"steps\":[{\"hold\":[\"Right\"],\"ticks\":60},{\"hold\":[\"Space\"],\"ticks\":5},{\"ticks\":30,\"screenshot\":true}]}",
+      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played, timings, and which code is slow when some is. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {\"steps\":[{\"hold\":[\"Right\"],\"ticks\":60},{\"hold\":[\"Space\"],\"ticks\":5},{\"ticks\":30,\"screenshot\":true}]}",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1069,6 +1069,15 @@
           "height": {
             "type": "integer",
             "description": "Height of a level shown on its own. Defaults to the start scene's."
+          },
+          "saves": {
+            "enum": [
+              "fresh",
+              "keep",
+              "real"
+            ],
+            "type": "string",
+            "description": "Where the game saves. fresh (the default): in a folder of its own that is empty at the start, so that the same steps end the same way. keep: in that folder as the last play left it, to try out loading. real: in the player's real folders, which can change or lose their progress."
           },
           "view": {
             "type": "object",
@@ -1299,7 +1308,7 @@
     {
       "name": "tests_run",
       "title": "Run the project's tests",
-      "description": "Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics.",
+      "description": "Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics. What the tests save goes to a folder of their own, empty at the start, and not to the player's real ones.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1310,6 +1319,15 @@
           "timeoutSeconds": {
             "type": "integer",
             "description": "Stop the tests after this long, 10 to 1800 seconds. Defaults to 300."
+          },
+          "saves": {
+            "enum": [
+              "fresh",
+              "keep",
+              "real"
+            ],
+            "type": "string",
+            "description": "Where the game saves while it is tested: fresh, keep or real, as in play_start."
           },
           "waitSeconds": {
             "type": "integer",

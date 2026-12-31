@@ -29,6 +29,13 @@ public sealed record PlayStep
     public bool? Screenshot { get; init; }
 }
 
+public enum PlaySaves
+{
+    Fresh,
+    Keep,
+    Real
+}
+
 public sealed record PlayView
 {
     [Description("Entity tags to describe in full. Omit for every tag that has at most 3 entities.")]
@@ -63,6 +70,7 @@ public sealed record PlayRequest
     public PlayStep[] Steps { get; set; } = [];
     public PlayView View { get; set; } = new();
     public bool FinalScreenshot { get; set; } = true;
+    public bool RealSaves { get; set; }
 }
 
 public sealed record PlayImage(long Tick, int Width, int Height, byte[] Png);

@@ -34,6 +34,9 @@ internal static class SettingsFile
     public static bool HasKey(string text, string key) =>
         !string.IsNullOrWhiteSpace(text) && Find(Encoding.UTF8.GetBytes(text), key, string.Empty).ServersOpen != null;
 
+    /// <summary>Whether a file holds an object with nothing in it, not even a remark.</summary>
+    public static bool IsEmpty(string text) => text.Where(letter => !char.IsWhiteSpace(letter)).SequenceEqual("{}");
+
     /// <summary>What a file has under a name, or null.</summary>
     public static JsonNode? Read(string text, string key, string name) =>
         string.IsNullOrWhiteSpace(text) ? null : ((JsonNode.Parse(text, documentOptions: Documents) as JsonObject)?[key] as JsonObject)?[name];

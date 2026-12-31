@@ -120,12 +120,13 @@ public partial class AssetEditorWindow : Window
         EditorSettings.Current.Set(HeightSetting, Bounds.Height);
     }
 
-    // Closing by hand waits for a decision about unsaved work. Whoever closes the window from
-    // code has made one.
+    // Closing by hand waits for a decision about unsaved work. Whoever closes the window from code has
+    // made one, but quitting the program only looks like that: the Quit entry of a Mac's menu does it in code.
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        if (!e.Cancel && !e.IsProgrammatic)
+        var isQuitting = e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown;
+        if (!e.Cancel && (isQuitting || !e.IsProgrammatic))
             e.Cancel = !MayClose();
     }
 

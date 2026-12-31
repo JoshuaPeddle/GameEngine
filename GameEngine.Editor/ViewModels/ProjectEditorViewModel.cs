@@ -75,7 +75,10 @@ namespace GameEngine.Editor.ViewModels
             _parentViewModel.LevelEditor.Status.Message = $"Preparing {sample.Title}. The first time takes a moment.";
             try
             {
-                var made = await SampleGames.PrepareAsync(sample, SampleGames.FolderFor(EditorSettings.Current.Folder), EnginePackages.Find(null));
+                var samples = SampleGames.FolderFor(EditorSettings.Current.Folder);
+                var isThere = File.Exists(ProjectCreator.ProjectPathFor(samples, sample.Key));
+                var packages = isThere ? null : await EngineForGames.FindAsync(text => _parentViewModel.LevelEditor.Status.Message = text);
+                var made = await SampleGames.PrepareAsync(sample, samples, packages);
                 NewProjectStatus = made.Success ? string.Empty : made.Message;
                 if (made.ProjectPath is not { } projectFile)
                     return;
@@ -199,18 +202,30 @@ namespace GameEngine.Editor.ViewModels
         // point is a project the user owns rather than one they had to find.
         public async Task NewProject()
         {
-            if (_filePickerService == null) return;
+            if (_filePickerService == null || IsPreparing) return;
 
             var folder = await _filePickerService.PromptForFolderPath();
             if (folder == null) return;
 
-            NewProjectStatus = $"Creating {NewProjectName}...";
-            var result = await ProjectCreator.CreateAsync(folder, NewProjectName, EnginePackages.Find(null));
-            NewProjectStatus = result.Message;
-
-            if (!result.Success || result.ProjectPath == null) return;
-
-            await OpenAsync(result.ProjectPath);
+            IsPreparing = true;
+            try
+            {
+                NewProjectStatus = $"Creating {NewProjectName}...";
+                var packages = await EngineForGames.FindAsync(text => NewProjectStatus = text);
+                NewProjectStatus = $"Creating {NewProjectName}...";
+                var result = await ProjectCreator.CreateAsync(folder, NewProjectName, packages);
+                NewProjectStatus = result.Message;
+                if (result.Success && result.ProjectPath != null)
+                    await OpenAsync(result.ProjectPath);
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationException)
+            {
+                NewProjectStatus = $"{NewProjectName} could not be made: {problem.Message}";
+            }
+            finally
+            {
+                IsPreparing = false;
+            }
         }
 
         public async Task OpenProject()

@@ -259,6 +259,188 @@ public class EditorServerTests
             Is.EqualTo(("game_build", "The game compiles.")));
     }
 
+    // What an assistant shipped: art painted at double size, and only some of it scaled back.
+    [Test]
+    public async Task APicturePaintedTooLargeIsSeenInTheState()
+    {
+        await WriteScene("Sharp", """
+                private static CAnimation Picture(int width, int height) => new(new Animation(new SkiaSharp.SKBitmap(width, height), 1, 0));
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    e.CreateEntity("backdrop").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2))).With(Picture(VirtualWidth * 2, VirtualHeight * 2));
+                    e.CreateEntity("button").With(new CTransform(new Vec2(100, 50))).With(Picture(80, 40));
+                    e.CreateEntity("card").With(new CTransform(new Vec2(300, 200)) { Scale = new Vec2(0.5, 0.5) }).With(Picture(80, 40));
+                    e.CreateEntity("wash").With(new CTransform(new Vec2(0, 0)) { Scale = new Vec2(9000, 9000) }).With(Picture(1, 1));
+                }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Sharp", steps = new object[] { new { tap = new[] { 100, 50 } } } });
+        var later = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await Undo();
+
+        string Drawn(string tag) => state["entities"]!.AsArray().Single(entity => entity!["tag"]!.GetValue<string>() == tag)!["CAnimation"]!["drawn"]!.ToJsonString();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Drawn("button"), Is.EqualTo("""{"x":60,"y":30,"width":80,"height":40}"""));
+            Assert.That(Drawn("card"), Is.EqualTo("""{"x":280,"y":190,"width":40,"height":20}"""));
+            Assert.That(state["notes"]!.AsArray(), Has.Count.EqualTo(1));
+            Assert.That(state["notes"]![0]!.GetValue<string>(), Does.Contain("'backdrop' is drawn 640x360, and the screen is 320x180"));
+            Assert.That(later["notes"], Is.Null, "once is enough");
+        });
+    }
+
+    [Test]
+    public async Task WhoeverNeverLookedIsAskedToOnce()
+    {
+        await using var blind = await EditorServer.StartAsync(Projects, Path.Combine(_temporary.Path, "state-blind"));
+        await blind.DoAsync("project_open", new { name = "Hopper" });
+
+        var first = await blind.DoAsync("game_build", new { });
+        var second = await blind.DoAsync("game_build", new { });
+        await blind.DoAsync("play_start", new { });
+
+        await using var looking = await EditorServer.StartAsync(Projects, Path.Combine(_temporary.Path, "state-looking"));
+        await looking.DoAsync("project_open", new { name = "Hopper" });
+        await looking.DoAsync("play_start", new { });
+        var after = await looking.DoAsync("tests_run", new { });
+
+        Assert.That(first["suggestion"]!.GetValue<string>(), Does.Contain("play_start"));
+        Assert.That((second["suggestion"], after["suggestion"]), Is.EqualTo(((object?)null, (object?)null)));
+    }
+
+    [Test]
+    public async Task SlowCodeIsNamedAndOtherCodeIsNot()
+    {
+        await WriteScene("Slow", """
+                private double _sum;
+                public bool Calm { get; set; }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    for (var index = 0; index < 1500; index++)
+                        e.CreateEntity("dot").With(new CTransform(new Vec2(index, 0)));
+                    i.OnPressed(GeKeys.Space, () => Calm = true);
+                }
+                public override void Update(EntityManager entities, SystemContainer systems, double seconds)
+                {
+                    for (var round = 0; !Calm && round < 400; round++)
+                    {
+                        foreach (var entity in entities.GetEntities())
+                            _sum += entity.GetComponent<CTransform>().Position.X;
+                    }
+                }
+            """);
+
+        var slow = await _server.DoAsync("play_start", new { scene = "Slow", steps = new[] { new { ticks = 60 } } });
+        await _server.DoAsync("play_step", new { steps = new[] { new { hold = new[] { "Space" }, ticks = 5 } } });
+        var calm = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 120 } } });
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(slow["slowScripts"], Is.Not.Null, slow["timings"]?.ToJsonString());
+            Assert.That(slow["slowScripts"]!["causes"]!.ToJsonString(), Does.Contain("Slow.Update"));
+            Assert.That(slow["notes"]!.ToJsonString(), Does.Contain("slowScripts"));
+            Assert.That(calm["slowScripts"], Is.Null);
+        });
+    }
+
+    private const string WritesEverywhere = """
+                // Not those of the computer, such as /Applications.
+                private static bool OfAPerson(System.Environment.SpecialFolder folder) =>
+                    !new[] { "Common", "Program", "System", "Windows", "Admin" }.Any(folder.ToString().StartsWith) || folder == System.Environment.SpecialFolder.Programs;
+                public int Found { get; private set; }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    var folders = System.Enum.GetValues<System.Environment.SpecialFolder>().Where(OfAPerson).Select(System.Environment.GetFolderPath).ToList();
+                    folders.Add(System.IO.Path.GetTempPath());
+                    foreach (var name in new[] { "HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME" })
+                        folders.Add(System.Environment.GetEnvironmentVariable(name) ?? "");
+                    var files = folders.Where(folder => folder.Length > 0).Select(folder => System.IO.Path.Combine(folder, "MARK")).Distinct().ToList();
+                    Found = files.Count(System.IO.File.Exists);
+                    foreach (var file in files)
+                    {
+                        try { System.IO.File.WriteAllText(file, "x"); System.Console.WriteLine("landed " + file); }
+                        catch (System.Exception problem) when (problem is System.IO.IOException or System.UnauthorizedAccessException) { }
+                    }
+                }
+            """;
+
+    // The people whose games are tried out here have saves of their own.
+    [Test]
+    [Platform(Exclude = "Win", Reason = "There the system decides on the folders, and playing is refused until someone agrees.")]
+    public async Task NothingAPlayedGameSavesLandsInARealFolder()
+    {
+        var mark = "ge-mark-" + Guid.NewGuid().ToString("N");
+        await WriteScene("Everywhere", WritesEverywhere.Replace("MARK", mark));
+
+        var first = await _server.DoAsync("play_start", new { scene = "Everywhere", steps = new[] { new { ticks = 1 } } });
+        var again = await _server.DoAsync("play_start", new { scene = "Everywhere" });
+        var kept = await _server.DoAsync("play_start", new { scene = "Everywhere", saves = "keep" });
+        await Undo();
+
+        var own = System.Text.RegularExpressions.Regex.Match(first["saves"]!.GetValue<string>(), "player's: (.*?)/home\\.").Groups[1].Value;
+        var landed = first["log"]!.AsArray().Select(line => line!.GetValue<string>()).Where(line => line.StartsWith("landed ")).Select(line => line[7..]).ToArray();
+        var real = Enum.GetValues<Environment.SpecialFolder>().Where(folder => folder != Environment.SpecialFolder.ProgramFiles).Select(Environment.GetFolderPath).Append(Path.GetTempPath())
+            .Where(folder => folder.Length > 0).Select(folder => Path.Combine(folder, mark)).Where(File.Exists).ToArray();
+        foreach (var file in real)
+            File.Delete(file);
+        Assert.Multiple(() =>
+        {
+            Assert.That(real, Is.Empty, "a real folder was written to");
+            Assert.That(own, Is.Not.Empty, first["saves"]!.GetValue<string>());
+            Assert.That(landed, Has.Length.GreaterThan(5).And.All.StartsWith(own + "/"));
+            Assert.That(first["saves"]!.GetValue<string>(), Does.Contain("empty at the start").And.Contain(mark));
+            Assert.That(first["sceneState"]!["found"]!.GetValue<int>(), Is.Zero);
+            Assert.That(again["sceneState"]!["found"]!.GetValue<int>(), Is.Zero, "each start is a fresh one");
+            Assert.That(kept["sceneState"]!["found"]!.GetValue<int>(), Is.GreaterThan(5), "unless it goes on from the last");
+        });
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "There the system decides on the folders, and testing is refused until someone agrees.")]
+    public async Task NothingATestSavesLandsInARealFolder()
+    {
+        var mark = "ge-mark-" + Guid.NewGuid().ToString("N");
+        await _server.DoAsync("files_write", new
+        {
+            path = "tests/Hopper.Tests/SavesTests.cs",
+            content = $$"""
+                using NUnit.Framework;
+
+                namespace Hopper.Tests;
+
+                public class SavesTests
+                {
+                    [Test]
+                    public void Saves()
+                    {
+                        var file = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "{{mark}}");
+                        System.IO.File.WriteAllText(file, "x");
+                        Assert.Fail(file);
+                    }
+                }
+                """
+        });
+
+        var tested = await _server.DoAsync("tests_run", new { filter = "SavesTests" });
+        await Undo();
+
+        var message = tested["failures"]![0]!["message"]!.GetValue<string>();
+        var wrong = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), mark);
+        var landedThere = File.Exists(wrong);
+        if (landedThere)
+            File.Delete(wrong);
+        Assert.That(landedThere, Is.False);
+        Assert.That(message, Does.Contain(Path.Combine("tests", "home")).And.Contain(mark));
+
+        // The build before the tests has the real home, or it would get every package again for each run.
+        var home = Path.Combine("tests", "home");
+        var own = message[message.IndexOf(Path.DirectorySeparatorChar)..(message.IndexOf(home, StringComparison.Ordinal) + home.Length)];
+        Assert.That(Directory.Exists(own), Is.True, own);
+        Assert.That(Directory.Exists(Path.Combine(own, ".nuget")), Is.False);
+        Assert.That(tested["saves"]!.GetValue<string>(), Does.Contain(own).And.Contain(mark));
+    }
+
     [Test]
     public async Task ASeedReachesASceneThatTakesOne()
     {
@@ -673,7 +855,7 @@ public class EditorServerTests
             Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));
             Assert.That(backwards["summary"]!.GetValue<string>(), Does.StartWith("Warning: the game went back from engine 99.0.0"));
             Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
-            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain("With it went SkiaSharp 4.151.1 to "));
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain("With it, SkiaSharp went from 4.151.1 to "));
             Assert.That(after, Does.Contain("Include=\"Avalonia.iOS\" Version=\"9"), "what is ahead stays");
             Assert.That(after.Split('\n'), Has.Length.EqualTo(older.Split('\n').Length), "no line that the game did not have");
             Assert.That(after, Does.Contain(fresh.Split('\n').Single(line => line.Contains("Include=\"SkiaSharp\"")).Trim()));

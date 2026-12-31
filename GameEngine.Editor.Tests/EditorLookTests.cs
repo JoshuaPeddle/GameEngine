@@ -220,6 +220,27 @@ public class EditorLookTests
     }
 
     [AvaloniaTest]
+    public void WithoutAGraphicsChipItSaysSoOnce()
+    {
+        var before = Console.Error;
+        var said = new StringWriter();
+        Console.SetError(said);
+        try
+        {
+            Show(Sizes[0], withGame: false);
+            Settle();
+            Editor.SelectedTab = (int)EditorTab.Level;
+            Settle();
+        }
+        finally
+        {
+            Console.SetError(before);
+        }
+
+        Assert.That(said.ToString().Split('\n').Count(line => line.Contains(DrawingNote.OnTheProcessor)), Is.EqualTo(1));
+    }
+
+    [AvaloniaTest]
     public void APaneKeepsTheSizeItWasGiven()
     {
         Show(Sizes[0], withGame: false);

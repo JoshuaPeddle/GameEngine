@@ -426,12 +426,30 @@ little could reach it. An agent that plays its own game tends to miss that. Play
 report cheaply how long the player has been in one place without being touched, as a hint that a
 spot is safe.
 
-## Next: slow scripts
+## Saves
 
-The engine is gaining reports that name slow or allocating scene code. They belong in the state
-that `play_start` and `play_step` return, next to `performance`, as their documented JSON. The
-worker runs whatever engine the game references, so it has to ask for them in a way that an older
-engine can answer with nothing.
+A game that an agent plays or tests does not see what its player has saved. `play_start` and `tests_run`
+give it a home folder of its own, one for each project, below the state folder and empty at the start, so
+that the same steps end the same way. The answer says where it is and which files are in it. With
+`"saves":"keep"` a play goes on from what the last one left, to try out loading. Before anything of the
+game is loaded, `play_start` checks that every usual folder really lies there. Tests get the same folders
+through the settings of the test run, and the build before them keeps the person's own home, because it
+needs the packages there. A test that starts programs such as `git` finds no settings in its empty home.
+
+Windows gives a program its folders without asking the environment. So the first `play_start` or
+`tests_run` of a project is refused there, and the agent is told to ask the person. It goes ahead with
+`"saves":"real"`, which is remembered for that project until a call asks for `fresh` or `keep`.
+
+This holds for the usual folders of a person. A game can still write to a full path it names itself, or to
+a folder of the computer, such as `/Applications` on a Mac, which no environment moves.
+
+## Slow code
+
+When at least a quarter of the ticks of a play took longer than the engine's budget for game logic,
+the answer has `slowScripts`: how long they took, and up to three causes with the scene method, its
+share of the time and, where the counts prove it, what to do. It comes from the engine's
+[script reports](19-script-reports.md), which are always on here. Nothing is said when nothing was
+slow, and a game on an engine from before those reports plays as usual, without it.
 
 ## Publishing, as designed
 

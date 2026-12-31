@@ -100,7 +100,16 @@ public sealed class SyntheticWorld
         return world;
     }
 
-    private static double Distance(P2[] line, P2 p) => Enumerable.Range(1, line.Length - 1).Min(i => (Lines.Nearest(p, line[i - 1], line[i]) - p).Length);
+    private static double Distance(P2[] line, P2 p)
+    {
+        double least = double.MaxValue;
+        for (int i = 1; i < line.Length; i++)
+        {
+            var d = Lines.Nearest(p, line[i - 1], line[i]) - p;
+            least = Math.Min(least, d.Dot(d));
+        }
+        return Math.Sqrt(least);
+    }
 
     public static JsonElement Value(object value) => JsonSerializer.SerializeToElement(value);
 
@@ -153,7 +162,7 @@ public sealed class SyntheticWorld
     };
 
     // Streets fall two percent to both gutters, have a kerb, and lawns rise behind it. One sample is the mean over a square metre.
-    private double Ground(P2 p, IReadOnlyList<(TownRoad Road, Box Box)> near)
+    private double Ground(P2 p, (TownRoad Road, Box Box)[] near)
     {
         double sum = 0;
         for (int k = 0; k < 9; k++)
