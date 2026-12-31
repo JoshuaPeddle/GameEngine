@@ -108,17 +108,18 @@ internal sealed class ProjectOperations(EditorSession session)
 
         var engineBefore = EngineUpgrade.VersionOf(project);
         var warning = string.Empty;
+        var raised = new List<string>();
         if (updateEngine == true)
         {
             var packages = session.Packages ?? throw new OperationException("This server has no engine packages to update to. The doctor operation says how to add them.");
-            changes = [.. changes, .. EngineUpgrade.Change(project, packages)];
+            changes = [.. changes, .. EngineUpgrade.Change(project, packages, raised)];
             warning = Warning(packages);
         }
 
         var changed = await project.Journal.CommitAsync(updateEngine == true ? "update the engine" : "change project settings", changes, cancellation);
         return OperationResult.Of(
             changed.Count == 0 ? "The settings already had those values."
-                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.{warning}",
+                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}{(raised.Count > 0 ? $"With it went {string.Join(", ", raised)}. " : string.Empty)}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.{warning}",
             new { settings = settings.Read(), engine = EngineUpgrade.VersionOf(project), changed });
     }
 

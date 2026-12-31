@@ -62,7 +62,7 @@ internal static class SetupCommand
                 return Do(remove ? ["codex", "mcp", "remove", Product.Command] : Codex(server), write || remove);
 
             case ["json"] when write || remove:
-                return Change(options.ValueOf(write ? "--write" : "--remove"), key, write ? Entry(server, timeoutKey) : null);
+                return Change(options.ValueOf(write ? "--write" : "--remove"), key, write ? Entry(server, timeoutKey) : null, options);
 
             case ["json"]:
                 Console.WriteLine(Json(server, key, timeoutKey));
@@ -137,7 +137,42 @@ internal static class SetupCommand
         }
     }
 
-    private static int Change(string? file, string? key, JsonObject? entry)
+    // What the entry becomes. Its owner may have given the server other folders and options, and those are
+    // not this program's to take back: only where the program is, and what is asked for now.
+    private static JsonObject Merged(JsonObject there, JsonObject entry, IReadOnlyList<string> options)
+    {
+        var wanted = entry.DeepClone().AsObject();
+        if (options.Contains("--replace") || !there.ContainsKey("args"))
+            return wanted;
+
+        string[] ours = [.. entry["args"]!.AsArray().Select(argument => argument!.GetValue<string>())];
+        var theirs = there["args"] is JsonArray list && list.All(argument => argument?.GetValueKind() == JsonValueKind.String)
+            ? list.Select(argument => argument!.GetValue<string>()).ToList() : [];
+        if (theirs.IndexOf("mcp") is var begins && begins < 0)
+            throw new JsonException($"the entry's \"args\" are {there["args"]!.ToJsonString(Readable).ReplaceLineEndings(string.Empty)}, which this program did not write. With --replace it puts its own there");
+
+        theirs = [.. ours.TakeWhile(argument => argument != "mcp"), .. theirs.Skip(begins)];
+        if (options.ValueOf("--projects") != null)
+        {
+            var place = theirs.IndexOf("--projects");
+            if (place >= 0 && place + 1 < theirs.Count)
+                theirs[place + 1] = ours[^1];
+            else
+                theirs.AddRange(["--projects", ours[^1]]);
+        }
+
+        wanted["args"] = new JsonArray([.. theirs.Select(argument => JsonValue.Create(argument))]);
+        return wanted;
+    }
+
+    private static string Difference(JsonObject before, JsonObject after)
+    {
+        string Text(JsonNode? value) => value == null ? "nothing" : value is JsonArray list ? string.Join(' ', list.Select(part => part?.ToString())) : value.ToString();
+        return string.Concat(after.Where(field => !JsonNode.DeepEquals(field.Value, before[field.Key]))
+            .Select(field => $"\n  {field.Key}: {Text(before[field.Key])}\n      now {Text(field.Value)}"));
+    }
+
+    private static int Change(string? file, string? key, JsonObject? entry, IReadOnlyList<string> options)
     {
         if (file == null)
         {
@@ -147,12 +182,20 @@ internal static class SetupCommand
 
         try
         {
-            var exists = File.Exists(file);
+            // A link to a file that is not there yet counts as a file itself.
+            var exists = File.Exists(SettingsFile.Target(file));
             var bytes = exists ? File.ReadAllBytes(file) : [];
             var hasMark = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
             var text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(hasMark ? bytes.AsSpan(3) : bytes);
             key ??= SettingsFile.KeyIn(text);
-            var changed = entry != null ? SettingsFile.With(text, key, Product.Command, entry) : SettingsFile.Without(text, key, Product.Command);
+            var copy = file + ".before";
+            var there = SettingsFile.Read(text, key, Product.Command) as JsonObject;
+            if (entry != null && there != null)
+                entry = Merged(there, entry, options);
+
+            // A list of servers that was not there before this program came goes with it.
+            var changed = entry != null ? SettingsFile.With(text, key, Product.Command, entry)
+                : SettingsFile.Without(text, key, Product.Command, keyToo: !File.Exists(copy) || !SettingsFile.HasKey(File.ReadAllText(copy), key));
             if (changed == null)
             {
                 Console.WriteLine(entry != null ? $"{file} already has '{Product.Command}' as it should be." : $"{file} has no '{Product.Command}' to remove.");
@@ -160,15 +203,13 @@ internal static class SetupCommand
             }
 
             // The first copy is the one from before this program was here. A later one would replace it.
-            var copy = file + ".before";
             var isFirst = exists && !File.Exists(copy);
             if (isFirst)
                 File.Copy(file, copy);
             SettingsFile.Write(file, changed, hasMark);
-            var wasThere = SettingsFile.Has(text, key, Product.Command);
-            Console.WriteLine($"{(entry == null ? "Removed" : wasThere ? "Updated" : "Added")} '{Product.Command}' {(entry == null ? "from" : wasThere ? "in" : "to")} {file}."
+            Console.WriteLine($"{(entry == null ? "Removed" : there != null ? "Updated" : "Added")} '{Product.Command}' {(entry == null ? "from" : there != null ? "in" : exists ? "to" : "to the new file")} {file}."
                 + (isFirst ? $" What it was before is in {copy}." : File.Exists(copy) ? $" {copy} is still from before the first change." : string.Empty)
-                + (wasThere && entry != null ? " Your own additions to the entry are as they were." : string.Empty)
+                + (there != null && entry != null ? $"\nChanged in the entry, and nothing else:{Difference(there, entry)}" : string.Empty)
                 + (entry != null ? $"\nIf the client allows tools one by one, '{Product.Command} setup names' prints them. '{Product.Command} doctor --config {file}' tries the entry out." : string.Empty));
             return 0;
         }

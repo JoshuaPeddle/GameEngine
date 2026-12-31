@@ -22,15 +22,38 @@ concurrency:
   group: nuget
   cancel-in-progress: false
 
+# The actions are named by commit, because a tag can be moved to other code.
 jobs:
+  # Before anything is made, and before the job that names the environment: GitHub would make a
+  # missing one by itself, open to everybody who can start a workflow.
+  protected:
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Publishing needs a person's approval and the branch master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          environment=repos/$GITHUB_REPOSITORY/environments/nuget
+          gh api "$environment" > environment.json || echo '{}' > environment.json
+          gh api "$environment/deployment-branch-policies" > policies.json || echo '{}' > policies.json
+          python3 tools/check-release-protection.py environment.json policies.json
+
   pack:
+    needs: protected
+    # Without publishing there is nothing to protect, and that job is left out.
+    if: ${{ !cancelled() && (needs.protected.result == 'success' || needs.protected.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
       - name: Check the version
@@ -72,32 +95,32 @@ jobs:
           dotnet tool install "$id" --version "$VERSION" --source "$PWD/packages" --tool-path "$RUNNER_TEMP/tool"
           dotnet run site/build.cs -- start "$RUNNER_TEMP/tool/$command"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages
           path: packages/*
           if-no-files-found: error
 
   publish:
-    needs: pack
-    if: inputs.publish && !endsWith(inputs.version, '-trial') && github.ref == 'refs/heads/master'
+    needs: [protected, pack]
+    if: inputs.publish && needs.protected.result == 'success' && needs.pack.result == 'success' && !endsWith(inputs.version, '-trial') && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    # Settings > Environments can ask for a person's approval here.
+    # It waits here until the required reviewer approves.
     environment: nuget
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: packages
           path: packages
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
       # Trusted publishing: nuget.org knows this repository and workflow, so no key is stored.
       - name: Get a key for this one run
         id: login
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
         with:
           user: ${{ vars.NUGET_USER }}
       # The package that names all the others goes last, or an install in between would fail.

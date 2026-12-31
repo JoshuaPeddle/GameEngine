@@ -57,7 +57,10 @@ public sealed class ProjectState
         if (Environment.GetEnvironmentVariable(FolderVariable) is { Length: > 0 } configured)
             return Path.GetFullPath(configured);
 
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        // On a Mac .NET asks the system for this folder, which knows nothing of a HOME set for one program.
+        var local = OperatingSystem.IsMacOS()
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support")
+            : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return local.Length > 0
             ? Path.Combine(local, "GameEngine", "Editor")
             : Path.Combine(Path.GetTempPath(), $"GameEngine-Editor-{Environment.UserName}");

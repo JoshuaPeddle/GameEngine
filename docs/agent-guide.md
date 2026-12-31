@@ -13,7 +13,7 @@ GameEngine is a free, MIT licensed 2D game engine with an MCP server. With its t
 - **git**, to fetch the source.
 - A folder for games, such as `~/Games`. It is made if it does not exist. It cannot be your home folder or a whole disk.
 - A connection to nuget.org for the first build of a game.
-- About 1.5 GB of disk space, and more once you build packages.
+- About 3.5 GB of disk space, measured with one game made and packaged for the desktop. 2 GB of it are .NET packages, which other projects share, and 0.8 GB are the source and its build. Packages for phones need more.
 - macOS or Linux. Windows is meant to work and has not been tested.
 
 You do not need a display, a graphics card, an account or an API key.
@@ -136,14 +136,14 @@ On Windows, where nobody has tried it yet:
 
 ### Where does the entry go?
 
-In the file where the assistant keeps its MCP servers. Ask the assistant itself: "In which file do you keep your MCP servers, and what does an entry look like?" Or search its help for "MCP". If you know the file, this adds the entry, and then starts the server from what the file says:
+In the file where the assistant keeps its MCP servers. Ask the assistant itself: "In which file do you keep your MCP servers, and what does an entry look like?" Or search its help for "MCP". If you know the file, this puts the entry into it, or makes the file if there is none yet, and then starts the server from what the file says:
 
 ```bash
 gameengine setup json --write <file> --projects ~/Games
 gameengine doctor --config <file>
 ```
 
-Comments, other servers and everything else outside this entry stay as they are. Running `--write` again keeps what you added to the entry by hand. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
+Comments, other servers and everything else outside this entry stay as they are. Running `--write` again keeps what you added to the entry by hand, the server's own options included: it changes only where the program is, and the games folder if you give `--projects`, and it lists what it changed. `--replace` writes the entry anew. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
 
 ### The file looks different
 
@@ -356,5 +356,8 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 1. Run `gameengine setup claude --remove`, or `codex` in place of `claude`. For any other assistant, `gameengine setup json --remove <file>`.
 2. Run `dotnet tool uninstall --global gameengine`.
-3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. Delete `~/.gameengine` and the folder you cloned.
+3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. Delete `~/.gameengine` and the folder you cloned. The next two are easily forgotten.
+4. Delete the copy of your assistant's settings from before the first change, if you do not need it. It lies beside them and ends in `.before`.
+5. NuGet keeps the packages it fetched in `~/.nuget/packages`, about 2 GB, for all .NET projects on the computer. To remove only the engine, delete the folders there that are named like the files in a game's `engine-packages` folder. If you have no other .NET projects, `dotnet nuget locals all --clear` empties it.
+
 Your games stay in the games folder. They do not need the tool to build: each one carries its own copy of the engine.

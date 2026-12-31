@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using GameEngine.Editor.Operations.Projects;
+using GameEngine.Editor.Operations.Workspace;
 
 namespace GameEngine.Editor.Mcp.Tests;
 
@@ -369,12 +370,168 @@ public class CommandLineTests
         Assert.Multiple(() =>
         {
             Assert.That(updated.ExitCode, Is.Zero, updated.Errors);
-            Assert.That(updated.Output, Does.StartWith("Updated 'gameengine' in").And.Contain("Your own additions").And.Contain("setup names"));
+            Assert.That(updated.Output, Does.StartWith("Updated 'gameengine' in").And.Contain("args: mcp --projects /old/Games").And.Contain("setup names"));
             Assert.That(text, Does.Contain("// moved since").And.Contain("\"allow\": [\"play_start\"]").And.Contain("\"callLimitMs\": 1000").And.Not.Contain("/old/"));
             Assert.That(again.Output, Does.Contain("already has"));
             Assert.That(limited.ExitCode, Is.Zero, limited.Errors);
             Assert.That((entry["callLimitMs"]!.GetValue<int>(), entry["allow"]!.AsArray().Count, entry["args"]!.AsArray()[^1]!.GetValue<string>()), Is.EqualTo((330_000, 1, _temporary.Path)));
         });
+    }
+
+    private JsonNode Entry(string file) => JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!["gameengine"]!;
+
+    [Test]
+    public void SetupMakesAFileThatIsNotThereYet()
+    {
+        var file = Path.Combine(_temporary.Path, "new", "folder", "client.json");
+
+        var written = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var there = File.Exists(file) && Entry(file)["command"] != null && !File.Exists(file + ".before");
+        var removed = Program("setup", "json", "--remove", file);
+
+        Assert.That((written.ExitCode, there, removed.ExitCode), Is.EqualTo((0, true, 0)), written.Errors + removed.Errors);
+        Assert.That(written.Output, Does.Contain("to the new file"));
+        Assert.That(JsonNode.Parse(File.ReadAllText(file))!.AsObject(), Is.Empty);
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "Links are different there.")]
+    public void SetupFollowsARelativeLinkGivenByARelativePath()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_temporary.Path, "linked", "settings")).FullName;
+        File.WriteAllText(Path.Combine(folder, "real.json"), "{}");
+        File.CreateSymbolicLink(Path.Combine(_temporary.Path, "linked", "client.json"), "settings/real.json");
+        File.CreateSymbolicLink(Path.Combine(_temporary.Path, "linked", "dangling.json"), "settings/later.json");
+        var here = Directory.GetCurrentDirectory();
+        try
+        {
+            Directory.SetCurrentDirectory(Path.Combine(_temporary.Path, "linked"));
+            foreach (var link in new[] { "client.json", "dangling.json" })
+            {
+                var (code, _, errors) = Program("setup", "json", "--write", link, "--projects", _temporary.Path);
+                Assert.That(code, Is.Zero, errors);
+                Assert.That(new FileInfo(link).LinkTarget, Does.StartWith("settings/"), "it is still a link");
+            }
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(here);
+        }
+
+        Assert.That(Entry(Path.Combine(folder, "real.json"))["command"], Is.Not.Null);
+        Assert.That(Entry(Path.Combine(folder, "later.json"))["command"], Is.Not.Null);
+    }
+
+    [Test]
+    public void SetupKeepsTheOptionsSomeoneGaveTheServer()
+    {
+        var file = _temporary.Write("options/client.json", """{ "mcpServers": { "gameengine": { "command": "/old/gameengine", "args": ["mcp", "--pass-environment", "MY_SDK", "--projects", "/their/Games"] } } }""");
+        string[] Arguments() => [.. Entry(file)["args"]!.AsArray().Select(argument => argument!.GetValue<string>()).SkipWhile(argument => argument != "mcp")];
+
+        var moved = Program("setup", "json", "--write", file);
+        var kept = Arguments();
+        Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var asked = Arguments();
+        var again = Program("setup", "json", "--write", file);
+        Program("setup", "json", "--write", file, "--projects", _temporary.Path, "--replace");
+        var replaced = Arguments();
+        File.WriteAllText(file, """{ "mcpServers": { "gameengine": { "command": "wrapper", "args": ["--quiet"] } } }""");
+        var (code, _, errors) = Program("setup", "json", "--write", file);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(kept, Is.EqualTo(new[] { "mcp", "--pass-environment", "MY_SDK", "--projects", "/their/Games" }), moved.Errors);
+            Assert.That(moved.Output, Does.Contain("command: /old/gameengine").And.Contain("nothing else"));
+            Assert.That(asked, Is.EqualTo(new[] { "mcp", "--pass-environment", "MY_SDK", "--projects", _temporary.Path }));
+            Assert.That(again.Output, Does.Contain("already has"));
+            Assert.That(replaced, Is.EqualTo(new[] { "mcp", "--projects", _temporary.Path }));
+            Assert.That((code, File.ReadAllText(file).Contains("wrapper")), Is.EqualTo((1, true)));
+            Assert.That(errors, Does.Contain("--quiet").And.Contain("--replace"));
+        });
+    }
+
+    [TestCase("{ \"a\": 1, \"a\": 2 }")]
+    [TestCase("{ \"mcpServers\": { \"x\": { \"command\": \"1\", \"command\": \"2\" } } }")]
+    [TestCase("{ \"mcpServers\": { \"gameengine\": {}, \"gameengine\": {} } }")]
+    public void SetupSaysWhenANameIsThereTwice(string text)
+    {
+        var file = _temporary.Write("twice/client.json", text);
+
+        foreach (var way in new[] { "--write", "--remove" })
+        {
+            var (code, _, errors) = Program("setup", "json", way, file);
+            Assert.That((code, File.ReadAllText(file)), Is.EqualTo((1, text)));
+            Assert.That(errors, Does.Contain("was left as it is").And.Not.Contain("Unhandled"));
+        }
+
+        Assert.That(Program("doctor", "--config", file).Output, Does.StartWith("missing  entry"));
+    }
+
+    [Test]
+    public void SetupTouchesOnlyWhatItPutsInWhenLineEndingsAreMixed()
+    {
+        const string text = "{\r\n  \"a\": 1,\n  \"b\": 2\r\n}\n";
+        var file = _temporary.Write("mixed/client.json", text);
+
+        Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var written = File.ReadAllText(file);
+        Program("setup", "json", "--remove", file);
+
+        Assert.That(written, Does.EndWith("  \"a\": 1,\n  \"b\": 2\r\n}\n"));
+        Assert.That(File.ReadAllText(file), Is.EqualTo(text), "the list of servers was not there before, and is gone again");
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "Links and modes are different there.")]
+    public void SetupRespectsReadOnlyFilesAndOtherNames()
+    {
+        var locked = _temporary.Write("other/locked.json", "{}");
+        File.SetAttributes(locked, FileAttributes.ReadOnly);
+        var file = _temporary.Write("other/client.json", "{}");
+        var other = Path.Combine(_temporary.Path, "other", "same.json");
+        using (var link = Process.Start("ln", [file, other]))
+            link.WaitForExit();
+
+        var refused = Program("setup", "json", "--write", locked);
+        Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        File.SetAttributes(locked, FileAttributes.Normal);
+
+        Assert.That((refused.ExitCode, File.ReadAllText(locked)), Is.EqualTo((1, "{}")));
+        Assert.That(refused.Errors, Does.Contain("read-only"));
+        Assert.That(File.ReadAllText(other), Is.EqualTo(File.ReadAllText(file)).And.Contain("gameengine"));
+    }
+
+    [Test]
+    [Platform("MacOsX", Reason = "The system keeps such things about a file there.")]
+    public void SetupKeepsWhatTheSystemKnowsAboutAFile()
+    {
+        var file = _temporary.Write("tagged/client.json", "{}");
+        using (var tag = Process.Start("xattr", ["-w", "com.example.tag", "mine", file]))
+            tag.WaitForExit();
+
+        Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+
+        using var read = Process.Start(new ProcessStartInfo("xattr", ["-p", "com.example.tag", file]) { RedirectStandardOutput = true })!;
+        Assert.That(read.StandardOutput.ReadToEnd().Trim(), Is.EqualTo("mine"));
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "HOME means nothing there.")]
+    public void TheStateFolderIsInTheHomeOfWhoeverRunsIt()
+    {
+        var (home, configured) = (Environment.GetEnvironmentVariable("HOME"), Environment.GetEnvironmentVariable(ProjectState.FolderVariable));
+        try
+        {
+            Environment.SetEnvironmentVariable("HOME", _temporary.Path);
+            Environment.SetEnvironmentVariable(ProjectState.FolderVariable, null);
+
+            Assert.That(ProjectState.DefaultFolder(), Does.StartWith(_temporary.Path + Path.DirectorySeparatorChar));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HOME", home);
+            Environment.SetEnvironmentVariable(ProjectState.FolderVariable, configured);
+        }
     }
 
     [TestCase("{ \"servers\": { \"a\": { \"command\": \"x\" } } }", null, "servers")]

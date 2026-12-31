@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using GameEngine.Editor.Operations.Workspace;
 
 namespace GameEngine.Editor.Operations.Projects;
@@ -69,7 +71,8 @@ public static partial class EngineUpgrade
         return (numbers, halves.Length > 1 ? halves[1].Split('.') : []);
     }
 
-    public static IReadOnlyList<FileChange> Change(OpenProject project, EnginePackages packages)
+    /// <param name="raised">Takes what else had to move with the engine, in words.</param>
+    public static IReadOnlyList<FileChange> Change(OpenProject project, EnginePackages packages, List<string> raised)
     {
         var folder = Path.Combine(project.Files.Root, EnginePackages.FolderName);
         if (VersionOf(project) is not { } current || !Directory.Exists(folder))
@@ -81,11 +84,17 @@ public static partial class EngineUpgrade
         var versions = Path.Combine(project.Files.Root, VersionsFile);
         var changed = EnginePackage().Replace(File.ReadAllText(versions), match => match.Value.Replace(match.Groups["version"].Value, packages.Version));
 
-        // A package that the game's own list lacks cannot be restored, and newer engines have more.
-        foreach (var name in packages.ForProjects.Select(file => Path.GetFileName(file)[..^($".{packages.Version}.nupkg".Length)]))
+        // The engine draws with SkiaSharp and Avalonia, and so does the game, which names their versions
+        // itself. They have to be at least those of the engine, or the game no longer compiles.
+        foreach (var (name, version) in PlatformOf(packages))
         {
-            if (!changed.Contains($"Include=\"{name}\"", StringComparison.Ordinal))
-                changed = LastEnginePackage().Replace(changed, match => $"{match.Value}\n    <PackageVersion Include=\"{name}\" Version=\"{packages.Version}\" />", 1);
+            changed = Regex.Replace(changed, $"""(?<=<PackageVersion\s+Include="{Regex.Escape(name)}"\s+Version=")[^"]+(?=")""", match =>
+            {
+                if (!IsOlder(match.Value, version))
+                    return match.Value;
+                raised.Add($"{name} {match.Value} to {version}");
+                return version;
+            });
         }
 
         return
@@ -98,9 +107,18 @@ public static partial class EngineUpgrade
         ];
     }
 
+    // As new games get them.
+    private static IEnumerable<(string Name, string Version)> PlatformOf(EnginePackages packages)
+    {
+        using var template = ZipFile.OpenRead(packages.Template);
+        if (template.Entries.FirstOrDefault(entry => entry.Name == VersionsFile) is not { } list)
+            return [];
+
+        using var content = list.Open();
+        return [.. XDocument.Load(content).Descendants("ItemGroup").Where(group => (string?)group.Attribute("Label") == "Platform").Elements("PackageVersion")
+            .Select(package => ((string)package.Attribute("Include")!, (string)package.Attribute("Version")!))];
+    }
+
     [GeneratedRegex("""<PackageVersion\s+Include="GameEngine\.[^"]*"\s+Version="(?<version>[^"]+)"\s*/>""")]
     private static partial Regex EnginePackage();
-
-    [GeneratedRegex("""<PackageVersion\s+Include="GameEngine\.[^"]*"\s+Version="[^"]+"\s*/>(?![\s\S]*Include="GameEngine\.)""")]
-    private static partial Regex LastEnginePackage();
 }
