@@ -32,6 +32,24 @@ namespace GameEngine.Editor.Magic
             _assets = assets;
         }
 
+        /// <summary>The pictures are read, so that the level can be shown in a moment.</summary>
+        public bool IsPrepared { get; private set; }
+
+        /// <summary>Reads the pictures the level is drawn with, on whichever thread has time for it.</summary>
+        public void Prepare()
+        {
+            try
+            {
+                _assets();
+            }
+            catch (Exception)
+            {
+                // Showing the level runs into the same problem, and tells it.
+            }
+
+            IsPrepared = true;
+        }
+
         public override int VirtualWidth { get; }
 
         public override int VirtualHeight { get; }

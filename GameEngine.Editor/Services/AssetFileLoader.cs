@@ -26,10 +26,12 @@ namespace GameEngine.Editor.Services
             foreach (var texture in manifest.Textures)
             {
                 var texturePath = Path.Combine(projectFileFolder, "assets", texture.Path);
+                // Looked at first: a picture written during the reading then counts as newer.
+                var written = File.GetLastWriteTimeUtc(texturePath);
                 assetCollection.Textures.Add(
                     new Texture(texture.Name, texturePath, Task.FromResult(new Bitmap(texturePath)))
                     {
-                        Written = File.GetLastWriteTimeUtc(texturePath)
+                        Written = written
                     });
             }
 

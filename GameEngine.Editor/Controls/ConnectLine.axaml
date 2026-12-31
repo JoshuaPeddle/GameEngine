@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
+             x:Class="GameEngine.Editor.Controls.ConnectLine">
+  <StackPanel Spacing="8">
+    <DockPanel>
+      <Button x:Name="CopyButton" DockPanel.Dock="Right" Click="Copy" AutomationProperties.Name="Copy the command">
+        <StackPanel Classes="Labelled">
+          <theme:Icon x:Name="CopyIcon" Kind="Copy" Width="14" Height="14"/>
+          <TextBlock x:Name="CopyText" Text="Copy"/>
+        </StackPanel>
+      </Button>
+      <ComboBox x:Name="Client" SelectedIndex="0" Width="180" HorizontalAlignment="Left" AutomationProperties.Name="Which assistant">
+        <ComboBoxItem Content="Claude Code"/>
+        <ComboBoxItem Content="Codex"/>
+        <ComboBoxItem Content="Any other assistant"/>
+      </ComboBox>
+    </DockPanel>
+    <TextBlock x:Name="What" Classes="Quiet" TextWrapping="Wrap"/>
+    <!-- Wrapped, because a command that is cut off looks broken. -->
+    <TextBox x:Name="Command" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" FontFamily="{DynamicResource CodeFont}" FontSize="12"
+             AutomationProperties.Name="Command that connects an assistant"/>
+  </StackPanel>
+</UserControl>

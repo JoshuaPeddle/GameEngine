@@ -1,4 +1,4 @@
-﻿using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
 using ReactiveUI.Binding;
 using System;
@@ -28,6 +28,9 @@ namespace GameEngine.Editor.ViewModels
             }
         }
 
+        /// <summary>The file's name, with a mark while it has edits that are not saved.</summary>
+        public string Title => $"{Path.GetFileName(FilePath)}{(IsDirty ? " (not saved)" : string.Empty)}";
+
         private string _sourceCode = "// Loading...";
         public string SourceCode
         {
@@ -53,6 +56,7 @@ namespace GameEngine.Editor.ViewModels
             {
                 this.RaiseAndSetIfChanged(ref _isDirty, value);
                 this.RaisePropertyChanged(nameof(WindowTitle));
+                this.RaisePropertyChanged(nameof(Title));
             }
         }
 
@@ -91,7 +95,8 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>Shows a change someone else made to the file. Unsaved edits are never replaced.</summary>
         public void CheckDisk()
         {
-            if (!File.Exists(FilePath) || File.GetLastWriteTimeUtc(FilePath) == _loadedWriteTime)
+            // Before it has been read there is nothing here that could be older than the file.
+            if (!_initialized || !File.Exists(FilePath) || File.GetLastWriteTimeUtc(FilePath) == _loadedWriteTime)
                 return;
 
             _loadedWriteTime = File.GetLastWriteTimeUtc(FilePath);
@@ -260,6 +265,7 @@ namespace GameEngine.Editor.ViewModels
         {
             FilePath = newPath;
             this.RaisePropertyChanged(nameof(WindowTitle));
+                this.RaisePropertyChanged(nameof(Title));
         }
 
         public void MarkSaved(string? newPath = null)
@@ -291,7 +297,14 @@ namespace GameEngine.Editor.ViewModels
             }
         }
 
-        private async Task SaveAsync()
+        /// <summary>Saves the file if there is anything to save.</summary>
+        public void Save()
+        {
+            if (IsDirty && !IsBusy)
+                SaveCommand.Execute().Subscribe(Theme.Nothing.Instance);
+        }
+
+        public async Task SaveAsync()
         {
             try
             {

@@ -21,7 +21,7 @@ namespace GameEngine.Editor.Services
 
         public RecentProjectsService()
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GameEngine.Editor");
+            var dir = EditorSettings.Current.Folder;
             Directory.CreateDirectory(dir);
             _filePath = Path.Combine(dir, "recentProjects.json");
         }

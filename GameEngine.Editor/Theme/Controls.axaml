@@ -1,0 +1,241 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:theme="clr-namespace:GameEngine.Editor.Theme">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ControlTheme x:Key="{x:Type theme:RailItem}" TargetType="theme:RailItem">
+        <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource SmallSize}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Margin" Value="6,2"/>
+        <Setter Property="Height" Value="52"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border x:Name="Field" Background="{TemplateBinding Background}" CornerRadius="7">
+              <Panel>
+                <Border x:Name="Pipe" Width="3" Margin="0,14" CornerRadius="1.5" HorizontalAlignment="Left"/>
+                <StackPanel VerticalAlignment="Center" Spacing="4">
+                  <theme:Icon Kind="{TemplateBinding Kind}" Width="18" Height="18" HorizontalAlignment="Center"/>
+                  <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Header}" HorizontalAlignment="Center"/>
+                </StackPanel>
+              </Panel>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+          <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+        </Style>
+        <Style Selector="^:selected">
+          <Setter Property="Background" Value="{DynamicResource ControlBrush}"/>
+          <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+          <Style Selector="^ /template/ Border#Pipe">
+            <Setter Property="Background" Value="{DynamicResource FocusBrush}"/>
+          </Style>
+        </Style>
+      </ControlTheme>
+
+      <!-- A folder is an arrow and a name, a file a drawing and a name, both starting at the same
+           place, so that a deep tree still leaves room for long names. -->
+      <ControlTheme x:Key="TreeArrow" TargetType="ToggleButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="Transparent" Width="20" Height="28">
+              <theme:Icon x:Name="Arrow" Kind="Next" Width="12" Height="12" Foreground="{DynamicResource QuietBrush}" HorizontalAlignment="Left"/>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:checked /template/ theme|Icon#Arrow">
+          <Setter Property="Kind" Value="Down"/>
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="{x:Type TreeViewItem}" TargetType="TreeViewItem">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <StackPanel>
+              <Border x:Name="PART_LayoutRoot" Background="{TemplateBinding Background}" CornerRadius="5" MinHeight="{DynamicResource TargetSize}" Padding="6,0" Focusable="True">
+                <DockPanel>
+                  <ToggleButton x:Name="PART_ExpandCollapseChevron" DockPanel.Dock="Left" Theme="{StaticResource TreeArrow}"
+                                IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"/>
+                  <ContentPresenter x:Name="PART_HeaderPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                    VerticalAlignment="Center" Focusable="False"/>
+                </DockPanel>
+              </Border>
+              <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" IsVisible="{TemplateBinding IsExpanded}" Margin="12,0,0,0"/>
+            </StackPanel>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:empty /template/ ToggleButton#PART_ExpandCollapseChevron">
+          <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="^ /template/ Border#PART_LayoutRoot:pointerover">
+          <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+          <Setter Property="Background" Value="{DynamicResource ChosenBrush}"/>
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="{x:Type theme:EmptyState}" TargetType="theme:EmptyState">
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <StackPanel Spacing="8" Margin="16" MaxWidth="320">
+              <theme:Icon Kind="{TemplateBinding Icon}" Width="28" Height="28" Foreground="{DynamicResource DisabledBrush}" HorizontalAlignment="Center"/>
+              <TextBlock Text="{TemplateBinding Title}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
+              <TextBlock Text="{TemplateBinding Text}" Foreground="{DynamicResource QuietBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
+            </StackPanel>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource PaneBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+    <Setter Property="FontFamily" Value="{DynamicResource TextFont}"/>
+    <Setter Property="FontSize" Value="{DynamicResource BodySize}"/>
+  </Style>
+
+  <Style Selector="Button, ToggleButton, RepeatButton">
+    <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.Primary">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource PrimaryHoverBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+  </Style>
+  <Style Selector="Button.Play">
+    <Setter Property="Background" Value="{DynamicResource RunningFillBrush}"/>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RunningFillHoverBrush}"/>
+    </Style>
+  </Style>
+  <Style Selector="Button.Plain, ToggleButton.Plain">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="Button.IconOnly, ToggleButton.IconOnly">
+    <Setter Property="Width" Value="30"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <!-- A drawing and a word in one button. -->
+  <Style Selector="StackPanel.Labelled">
+    <Setter Property="Orientation" Value="Horizontal"/>
+    <Setter Property="Spacing" Value="7"/>
+  </Style>
+  <Style Selector="StackPanel.Labelled > TextBlock">
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+
+  <Style Selector="CheckBox">
+    <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
+    <Setter Property="Padding" Value="7,0,0,0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="NumericUpDown">
+    <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
+  </Style>
+
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="4"/>
+  </Style>
+  <Style Selector="ListBoxItem">
+    <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
+    <Setter Property="CornerRadius" Value="5"/>
+  </Style>
+  <Style Selector="TreeView">
+    <Setter Property="Padding" Value="4"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+  </Style>
+
+  <Style Selector="GridSplitter">
+    <Setter Property="Background" Value="{DynamicResource EdgeBrush}"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+  </Style>
+  <Style Selector="GridSplitter:pointerover, GridSplitter:focus-visible">
+    <Setter Property="Background" Value="{DynamicResource FocusBrush}"/>
+  </Style>
+
+  <Style Selector="TextBlock.Quiet">
+    <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+  </Style>
+  <Style Selector="TextBlock.Small">
+    <Setter Property="FontSize" Value="{DynamicResource SmallSize}"/>
+  </Style>
+  <Style Selector="TextBlock.Title">
+    <Setter Property="FontSize" Value="{DynamicResource TitleSize}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="TextBlock.Display">
+    <Setter Property="FontSize" Value="{DynamicResource DisplaySize}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="TextBlock.Failed">
+    <Setter Property="Foreground" Value="{DynamicResource FailedBrush}"/>
+  </Style>
+  <Style Selector="TextBlock.Changed">
+    <Setter Property="Foreground" Value="{DynamicResource ChangedInkBrush}"/>
+  </Style>
+  <!-- On a chosen row. After the styles above, because the last one that fits wins. -->
+  <Style Selector="ListBoxItem:selected TextBlock.Quiet, ListBoxItem:selected TextBlock.Failed">
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+  </Style>
+  <Style Selector="ListBoxItem:selected TextBlock.Changed, TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter TextBlock.Changed">
+    <Setter Property="Foreground" Value="{DynamicResource ChangedOnChosenBrush}"/>
+  </Style>
+
+  <!-- A letter or a unit inside a field. -->
+  <Style Selector="TextBlock.Inner">
+    <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="8,0,0,0"/>
+  </Style>
+
+  <!-- The line with a pane's name and what can be done in it. -->
+  <Style Selector="Border.PaneHead">
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="Padding" Value="12,0,6,0"/>
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
+  </Style>
+  <Style Selector="Border.PaneHead TextBlock.Head">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Border.Toolbar">
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    <Setter Property="Padding" Value="10,6"/>
+  </Style>
+  <Style Selector="Border.Card">
+    <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="18"/>
+  </Style>
+  <!-- Somebody else changed what you have unsaved work in: you decide. -->
+  <Style Selector="Border.Notice">
+    <Setter Property="Background" Value="{DynamicResource ChangedFillBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ChangedBrush}"/>
+    <Setter Property="BorderThickness" Value="3,0,0,0"/>
+    <Setter Property="Padding" Value="12,6"/>
+  </Style>
+  <Style Selector="Border.Changed">
+    <Setter Property="Background" Value="{DynamicResource ChangedFillBrush}"/>
+    <Setter Property="CornerRadius" Value="4"/>
+  </Style>
+</Styles>

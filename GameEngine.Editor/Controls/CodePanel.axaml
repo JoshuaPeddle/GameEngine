@@ -1,54 +1,90 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:edit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
              xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
              x:Class="GameEngine.Editor.Controls.CodePanel"
              x:DataType="vm:CodeWorkspaceViewModel">
-  <Grid ColumnDefinitions="260,5,*" Margin="8">
-    <Border Grid.Column="0" BorderBrush="#444" BorderThickness="1" Padding="4">
-      <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Files" FontWeight="Bold" Margin="2"/>
-        <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
-                 AutomationProperties.Name="Source files">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:CodeFile">
-              <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Path}" TextTrimming="PrefixCharacterEllipsis"/>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </DockPanel>
-    </Border>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="230" MinWidth="130" MaxWidth="340" theme:Remember.Size="code.files"/>
+      <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="*" MinWidth="140"/>
+    </Grid.ColumnDefinitions>
 
-    <GridSplitter Grid.Column="1" Width="5" Background="#333" ResizeDirection="Columns"/>
+    <DockPanel Background="{DynamicResource RaisedBrush}">
+      <Border DockPanel.Dock="Top" Classes="PaneHead">
+        <TextBlock Classes="Head" Text="Files"/>
+      </Border>
+      <Panel>
+        <theme:EmptyState Icon="Code" Title="No code here yet" Text="Open a game to see its files." IsVisible="{Binding !Files.Count}"/>
+        <TreeView x:Name="FileTree" ItemsSource="{Binding Tree.Roots}" SelectedItem="{Binding Tree.Selected, Mode=TwoWay}"
+                  AutomationProperties.Name="Source files">
+          <TreeView.Styles>
+            <Style Selector="TreeViewItem" x:DataType="vm:FileNode">
+              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+            </Style>
+          </TreeView.Styles>
+          <TreeView.ItemTemplate>
+            <TreeDataTemplate x:DataType="vm:FileNode" ItemsSource="{Binding Children}">
+              <DockPanel>
+                <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Margin="6,0,2,0" Fill="{DynamicResource ChangedInkBrush}" IsVisible="{Binding IsUnsaved}"
+                         ToolTip.Tip="Not saved yet"/>
+                <theme:Icon DockPanel.Dock="Left" Kind="File" Width="14" Height="14" Margin="0,0,6,0" IsVisible="{Binding !IsFolder}" Foreground="{DynamicResource QuietBrush}"/>
+                <TextBlock Text="{Binding Name}" Classes.Changed="{Binding IsChanged}" ToolTip.Tip="{Binding File.Name, FallbackValue={x:Null}}"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              </DockPanel>
+            </TreeDataTemplate>
+          </TreeView.ItemTemplate>
+        </TreeView>
+      </Panel>
+    </DockPanel>
+
+    <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between files and code"/>
 
     <DockPanel Grid.Column="2">
-      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
-        <Button x:Name="SaveButton" Content="Save" Command="{Binding Document.SaveCommand}" HotKey="Ctrl+S"/>
-        <Button x:Name="SaveAsButton" Content="Save As..." HotKey="Ctrl+Shift+S"/>
-        <TextBlock Text="{Binding Document.WindowTitle}" VerticalAlignment="Center" AutomationProperties.Name="Open file"/>
-      </StackPanel>
-      <Border DockPanel.Dock="Top" Background="#5A3E16" Padding="8,6" CornerRadius="3" Margin="0,0,0,6"
-              IsVisible="{Binding Document.ChangedOnDisk, FallbackValue=False}">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="This file was changed outside the editor while you have unsaved edits." VerticalAlignment="Center"/>
+      <Border DockPanel.Dock="Top" Classes="PaneHead">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+            <Button x:Name="SaveButton" Command="{Binding Document.SaveCommand}" AutomationProperties.Name="Save">
+              <StackPanel Classes="Labelled">
+                <theme:Icon Kind="Save" Width="14" Height="14"/>
+                <TextBlock Text="Save"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="SaveAsButton" Classes="Plain" Content="Save as..."/>
+          </StackPanel>
+          <TextBlock Classes="Head" Text="{Binding Document.Title, FallbackValue='No file open'}" ToolTip.Tip="{Binding Document.FilePath, FallbackValue={x:Null}}"
+                     TextTrimming="CharacterEllipsis" AutomationProperties.Name="Open file"/>
+        </DockPanel>
+      </Border>
+      <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding Document.ChangedOnDisk, FallbackValue=False}">
+        <WrapPanel ItemSpacing="8" LineSpacing="4">
+          <TextBlock Text="This file was changed outside the editor while you have unsaved edits." VerticalAlignment="Center" TextWrapping="Wrap"/>
           <Button Content="Take that version" Click="TakeTheirs"/>
           <Button Content="Keep mine" Click="KeepMine"/>
-        </StackPanel>
+        </WrapPanel>
       </Border>
-      <TextBlock DockPanel.Dock="Top" Text="{Binding Document.SaveProblem, FallbackValue={x:Null}}" Foreground="#E08070" Margin="0,0,0,6"
-                 IsVisible="{Binding Document.SaveProblem, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"/>
-      <Border DockPanel.Dock="Bottom" Padding="6" Background="#2A2A2A">
-        <TextBlock x:Name="CaretStatus" Text="Ln 1, Col 1" AutomationProperties.Name="Caret position"/>
+      <Border DockPanel.Dock="Top" Background="{DynamicResource FailedFillBrush}" Padding="12,6"
+              IsVisible="{Binding Document.SaveProblem, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+        <TextBlock Text="{Binding Document.SaveProblem, FallbackValue={x:Null}}" TextWrapping="Wrap"/>
       </Border>
-      <edit:TextEditor x:Name="Editor"
-                       ShowLineNumbers="True"
-                       FontFamily="Cascadia Code,Consolas,Menlo,Monospace"
-                       FontSize="14"
-                       Background="#1E1E1E"
-                       Foreground="#FFFFFF"
-                       HorizontalScrollBarVisibility="Auto"
-                       VerticalScrollBarVisibility="Auto"
-                       AutomationProperties.Name="Source code"/>
+      <Panel Background="{DynamicResource GroundBrush}">
+        <edit:TextEditor x:Name="Editor"
+                         ShowLineNumbers="True"
+                         FontFamily="{DynamicResource CodeFont}"
+                         FontSize="13"
+                         Padding="4,6,0,0"
+                         Background="Transparent"
+                         Foreground="{DynamicResource InkBrush}"
+                         LineNumbersForeground="#8490A4"
+                         HorizontalScrollBarVisibility="Auto"
+                         VerticalScrollBarVisibility="Auto"
+                         IsVisible="{Binding Document, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         AutomationProperties.Name="Source code"/>
+        <theme:EmptyState Icon="File" Title="Choose a file" Text="Its code opens here, with a graph of what it does beside it."
+                          IsVisible="{Binding Document, Converter={x:Static ObjectConverters.IsNull}}"/>
+      </Panel>
     </DockPanel>
   </Grid>
 </UserControl>

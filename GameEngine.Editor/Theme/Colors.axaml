@@ -1,0 +1,159 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Surfaces, from the furthest back to the closest. They are the logic graph's own colours. -->
+  <SolidColorBrush x:Key="GroundBrush" Color="#14161B"/>
+  <SolidColorBrush x:Key="PaneBrush" Color="#191C22"/>
+  <SolidColorBrush x:Key="RaisedBrush" Color="#1D2027"/>
+  <SolidColorBrush x:Key="CardBrush" Color="#21252E"/>
+  <SolidColorBrush x:Key="ControlBrush" Color="#2C323E"/>
+  <SolidColorBrush x:Key="ControlHoverBrush" Color="#373E4C"/>
+  <SolidColorBrush x:Key="ControlPressedBrush" Color="#424A5A"/>
+  <SolidColorBrush x:Key="EdgeBrush" Color="#2B303A"/>
+  <SolidColorBrush x:Key="StrongEdgeBrush" Color="#3A4150"/>
+  <SolidColorBrush x:Key="InputEdgeBrush" Color="#5F6A7E"/>
+
+  <!-- Text comes in two strengths. -->
+  <SolidColorBrush x:Key="InkBrush" Color="#E8ECF3"/>
+  <SolidColorBrush x:Key="QuietBrush" Color="#9AA5B8"/>
+  <SolidColorBrush x:Key="DisabledBrush" Color="#667085"/>
+
+  <!-- Any other colour means something, and the same thing everywhere. -->
+  <!-- Blue: where you are and what you chose. -->
+  <SolidColorBrush x:Key="FocusBrush" Color="#7FB2FF"/>
+  <SolidColorBrush x:Key="ChosenBrush" Color="#2B4C7E"/>
+  <SolidColorBrush x:Key="PrimaryBrush" Color="#2F69BD"/>
+  <SolidColorBrush x:Key="PrimaryHoverBrush" Color="#3A78D0"/>
+  <!-- Mint: running. -->
+  <SolidColorBrush x:Key="RunningBrush" Color="#7CFFB2"/>
+  <SolidColorBrush x:Key="RunningFillBrush" Color="#1F5B41"/>
+  <SolidColorBrush x:Key="RunningFillHoverBrush" Color="#277050"/>
+  <!-- Amber: just changed. -->
+  <SolidColorBrush x:Key="ChangedBrush" Color="#C98A2B"/>
+  <SolidColorBrush x:Key="ChangedInkBrush" Color="#E3AC5C"/>
+  <SolidColorBrush x:Key="ChangedOnChosenBrush" Color="#F3C681"/>
+  <SolidColorBrush x:Key="ChangedFillBrush" Color="#3D2E17"/>
+  <!-- Red: failed. -->
+  <SolidColorBrush x:Key="FailedBrush" Color="#FF8A7A"/>
+  <SolidColorBrush x:Key="FailedFillBrush" Color="#45242A"/>
+
+  <!-- Behind pictures, so that what is see-through can be told from what is dark. -->
+  <VisualBrush x:Key="CheckerBrush" TileMode="Tile" SourceRect="0,0,16,16" DestinationRect="0,0,16,16" Stretch="None">
+    <VisualBrush.Visual>
+      <Canvas Width="16" Height="16" Background="#262A33">
+        <Rectangle Width="8" Height="8" Fill="#303642"/>
+        <Rectangle Width="8" Height="8" Fill="#303642" Canvas.Left="8" Canvas.Top="8"/>
+      </Canvas>
+    </VisualBrush.Visual>
+  </VisualBrush>
+
+  <FontFamily x:Key="TextFont">Helvetica Neue,Segoe UI,Inter,Noto Sans,DejaVu Sans,Liberation Sans</FontFamily>
+  <FontFamily x:Key="CodeFont">Cascadia Code,Menlo,Consolas,DejaVu Sans Mono,Liberation Mono,monospace</FontFamily>
+  <x:Double x:Key="SmallSize">12</x:Double>
+  <x:Double x:Key="BodySize">13</x:Double>
+  <x:Double x:Key="TitleSize">15</x:Double>
+  <x:Double x:Key="DisplaySize">26</x:Double>
+
+  <!-- Spacing goes in steps of 4. Nothing to press is smaller than 28. -->
+  <x:Double x:Key="TargetSize">28</x:Double>
+  <x:Double x:Key="BarHeight">44</x:Double>
+
+  <!-- What the standard controls use, set to the same colours. -->
+  <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
+  <x:Double x:Key="ToolTipContentThemeFontSize">12</x:Double>
+  <CornerRadius x:Key="ControlCornerRadius">5</CornerRadius>
+  <CornerRadius x:Key="OverlayCornerRadius">7</CornerRadius>
+  <StaticResource x:Key="SystemControlFocusVisualPrimaryBrush" ResourceKey="FocusBrush"/>
+  <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="Transparent"/>
+
+  <Thickness x:Key="ButtonPadding">10,4</Thickness>
+  <StaticResource x:Key="ButtonBackground" ResourceKey="ControlBrush"/>
+  <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="ControlHoverBrush"/>
+  <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="ControlPressedBrush"/>
+  <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#21252E"/>
+  <StaticResource x:Key="ButtonForeground" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="ButtonForegroundDisabled" ResourceKey="DisabledBrush"/>
+  <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
+  <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+  <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
+  <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent"/>
+
+  <StaticResource x:Key="ToggleButtonBackground" ResourceKey="ControlBrush"/>
+  <StaticResource x:Key="ToggleButtonBackgroundPointerOver" ResourceKey="ControlHoverBrush"/>
+  <StaticResource x:Key="ToggleButtonBackgroundPressed" ResourceKey="ControlPressedBrush"/>
+  <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="ChosenBrush"/>
+  <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#345A93"/>
+  <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#24406B"/>
+  <StaticResource x:Key="ToggleButtonForeground" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="InkBrush"/>
+
+  <x:Double x:Key="TextControlThemeMinHeight">28</x:Double>
+  <Thickness x:Key="TextControlThemePadding">8,5,6,4</Thickness>
+  <Thickness x:Key="TextControlBorderThemeThicknessFocused">1</Thickness>
+  <StaticResource x:Key="TextControlBackground" ResourceKey="GroundBrush"/>
+  <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="GroundBrush"/>
+  <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="GroundBrush"/>
+  <StaticResource x:Key="TextControlBackgroundDisabled" ResourceKey="CardBrush"/>
+  <StaticResource x:Key="TextControlForeground" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="TextControlBorderBrush" ResourceKey="InputEdgeBrush"/>
+  <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="FocusBrush"/>
+  <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="TextControlPlaceholderForegroundPointerOver" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="TextControlPlaceholderForegroundFocused" ResourceKey="QuietBrush"/>
+
+  <x:Double x:Key="ComboBoxMinHeight">28</x:Double>
+  <Thickness x:Key="ComboBoxPadding">10,4,0,4</Thickness>
+  <Thickness x:Key="ComboBoxItemThemePadding">10,6</Thickness>
+  <StaticResource x:Key="ComboBoxBackground" ResourceKey="GroundBrush"/>
+  <StaticResource x:Key="ComboBoxBackgroundPointerOver" ResourceKey="CardBrush"/>
+  <StaticResource x:Key="ComboBoxBackgroundPressed" ResourceKey="CardBrush"/>
+  <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="InputEdgeBrush"/>
+  <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="ComboBoxBorderBrushPressed" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="ComboBoxForeground" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="ComboBoxPlaceHolderForeground" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="ComboBoxDropDownGlyphForeground" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="CardBrush"/>
+  <StaticResource x:Key="ComboBoxDropDownBorderBrush" ResourceKey="StrongEdgeBrush"/>
+  <StaticResource x:Key="ComboBoxItemBackgroundPointerOver" ResourceKey="ControlHoverBrush"/>
+  <StaticResource x:Key="ComboBoxItemBackgroundSelected" ResourceKey="ChosenBrush"/>
+  <StaticResource x:Key="ComboBoxItemBackgroundSelectedPointerOver" ResourceKey="ChosenBrush"/>
+
+  <Thickness x:Key="ListBoxItemPadding">10,5</Thickness>
+  <SolidColorBrush x:Key="SystemControlBackgroundChromeMediumLowBrush" Color="Transparent"/>
+  <SolidColorBrush x:Key="SystemControlHighlightListLowBrush" Color="#262B35"/>
+  <SolidColorBrush x:Key="SystemControlHighlightListMediumBrush" Color="#2C323E"/>
+  <StaticResource x:Key="SystemControlHighlightListAccentLowBrush" ResourceKey="ChosenBrush"/>
+  <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush" Color="#315590"/>
+  <StaticResource x:Key="SystemControlHighlightListAccentHighBrush" ResourceKey="ChosenBrush"/>
+
+  <StaticResource x:Key="ToolTipBackground" ResourceKey="ControlBrush"/>
+  <StaticResource x:Key="ToolTipForeground" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="ToolTipBorderBrush" ResourceKey="StrongEdgeBrush"/>
+  <Thickness x:Key="ToolTipBorderThemePadding">9,6</Thickness>
+  <x:Double x:Key="ToolTipContentMaxWidth">340</x:Double>
+
+  <x:Double x:Key="ExpanderMinHeight">32</x:Double>
+  <Thickness x:Key="ExpanderHeaderPadding">10,0,4,0</Thickness>
+  <Thickness x:Key="ExpanderContentPadding">10</Thickness>
+  <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent"/>
+  <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#262B35"/>
+  <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#2C323E"/>
+  <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="Transparent"/>
+  <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPointerOver" Color="Transparent"/>
+  <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPressed" Color="Transparent"/>
+  <SolidColorBrush x:Key="ExpanderContentBackground" Color="Transparent"/>
+  <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="Transparent"/>
+
+  <StaticResource x:Key="CheckBoxCheckBackgroundFillUnchecked" ResourceKey="GroundBrush"/>
+  <StaticResource x:Key="CheckBoxCheckBackgroundStrokeUnchecked" ResourceKey="InputEdgeBrush"/>
+  <StaticResource x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" ResourceKey="QuietBrush"/>
+  <StaticResource x:Key="CheckBoxCheckBackgroundFillChecked" ResourceKey="PrimaryBrush"/>
+  <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" ResourceKey="PrimaryHoverBrush"/>
+  <StaticResource x:Key="CheckBoxForegroundUnchecked" ResourceKey="InkBrush"/>
+  <StaticResource x:Key="CheckBoxForegroundChecked" ResourceKey="InkBrush"/>
+</ResourceDictionary>

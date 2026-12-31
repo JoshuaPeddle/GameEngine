@@ -2,200 +2,116 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
              x:Class="GameEngine.Editor.Controls.ImageGeneratorControl">
-    
-    <UserControl.Styles>
-        <Style Selector="TextBlock.SectionHeader">
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Margin" Value="0,10,0,5"/>
-        </Style>
-        <Style Selector="TextBlock.Label">
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-        </Style>
-    </UserControl.Styles>
-    
-    <Grid RowDefinitions="*,Auto" Margin="10">
-        <!-- Main Content -->
-        <ScrollViewer Grid.Row="0">
-            <StackPanel Spacing="5">
-                
-                <!-- Prompt Section -->
-                <TextBlock Text="Prompt" Classes="SectionHeader"/>
-                <TextBox Name="PromptTextBox" 
-                         PlaceholderText="Enter your prompt here..."
-                         MinHeight="60"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"/>
-                
-                <TextBlock Text="Negative Prompt" Classes="SectionHeader"/>
-                <TextBox Name="NegativePromptTextBox" 
-                         Text="text, watermark"
-                         PlaceholderText="Elements to avoid..."
-                         MinHeight="40"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"/>
-                
-                <!-- Model Settings -->
-                <TextBlock Text="Model Settings" Classes="SectionHeader"/>
-                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
-                    
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Model Type:" Classes="Label"/>
-                    <ComboBox Grid.Row="0" Grid.Column="1" Name="ModelTypeComboBox" 
-                              SelectedIndex="0" HorizontalAlignment="Stretch">
-                        <ComboBoxItem Content="SD 1.5 (512x512)"/>
-                        <ComboBoxItem Content="SDXL (1024x1024)"/>
-                        <ComboBoxItem Content="Custom"/>
-                    </ComboBox>
-                    
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Checkpoint:" Classes="Label" Margin="0,5,10,0"/>
-                    <TextBox Grid.Row="1" Grid.Column="1" Name="CheckpointTextBox" 
-                             Text="v1-5-pruned-emaonly-fp16.safetensors"
-                             PlaceholderText="Model checkpoint file"
-                             Margin="0,5,0,0"/>
-                    
-                    <CheckBox Grid.Row="2" Grid.Column="1" Name="RemoveBackgroundCheckBox" 
-                              Content="Remove Background" 
-                              IsChecked="True"
-                              Margin="0,5,0,0"/>
-                </Grid>
-                
-                <!-- Image Size -->
-                <TextBlock Text="Image Size" Classes="SectionHeader"/>
-                <Grid ColumnDefinitions="Auto,*,10,Auto,*" RowDefinitions="Auto">
-                    <TextBlock Grid.Column="0" Text="Width:" Classes="Label"/>
-                    <NumericUpDown Grid.Column="1" Name="WidthNumeric" 
-                                   Value="512" Minimum="64" Maximum="2048" 
-                                   Increment="64"/>
-                    
-                    <TextBlock Grid.Column="3" Text="Height:" Classes="Label"/>
-                    <NumericUpDown Grid.Column="4" Name="HeightNumeric" 
-                                   Value="512" Minimum="64" Maximum="2048" 
-                                   Increment="64"/>
-                </Grid>
-                
-                <!-- Generation Settings -->
-                <TextBlock Text="Generation Settings" Classes="SectionHeader"/>
-                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-                    
-                    <!-- Steps -->
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Steps:" Classes="Label"/>
-                    <Slider Grid.Row="0" Grid.Column="1" Name="StepsSlider" 
-                            Minimum="1" Maximum="300" Value="20"
-                            TickFrequency="1" IsSnapToTickEnabled="True"/>
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding #StepsSlider.Value}" 
-                               Width="40" TextAlignment="Right"/>
-                    
-                    <!-- CFG Scale -->
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="CFG Scale:" Classes="Label" Margin="0,5,10,0"/>
-                    <Slider Grid.Row="1" Grid.Column="1" Name="CfgSlider" 
-                            Minimum="1" Maximum="20" Value="8"
-                            TickFrequency="0.5" Margin="0,5,0,0"/>
-                    <TextBlock Grid.Row="1" Grid.Column="2" 
-                               Text="{Binding #CfgSlider.Value, StringFormat='{}{0:F1}'}" 
-                               Width="40" TextAlignment="Right" Margin="0,5,0,0"/>
-                    
-                    <!-- Batch Size -->
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Batch Size:" Classes="Label" Margin="0,5,10,0"/>
-                    <NumericUpDown Grid.Row="2" Grid.Column="1" Name="BatchSizeNumeric" 
-                                   Value="1" Minimum="1" Maximum="8"
-                                   Margin="0,5,0,0"/>
-                    
-                    <!-- Sampler -->
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Sampler:" Classes="Label" Margin="0,5,10,0"/>
-                    <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" 
-                              Name="SamplerComboBox" 
-                              SelectedIndex="0" 
-                              Margin="0,5,0,0">
-                        <ComboBoxItem Content="euler"/>
-                        <ComboBoxItem Content="euler_a"/>
-                        <ComboBoxItem Content="dpmpp_2m"/>
-                        <ComboBoxItem Content="dpmpp_2m_sde"/>
-                        <ComboBoxItem Content="dpmpp_3m_sde"/>
-                        <ComboBoxItem Content="ddim"/>
-                        <ComboBoxItem Content="ddpm"/>
-                    </ComboBox>
-                    
-                    <!-- Scheduler -->
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Scheduler:" Classes="Label" Margin="0,5,10,0"/>
-                    <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" 
-                              Name="SchedulerComboBox" 
-                              SelectedIndex="0"
-                              Margin="0,5,0,0">
-                        <ComboBoxItem Content="normal"/>
-                        <ComboBoxItem Content="karras"/>
-                        <ComboBoxItem Content="exponential"/>
-                        <ComboBoxItem Content="sgm_uniform"/>
-                    </ComboBox>
-                </Grid>
-                
-                <!-- Seed -->
-                <TextBlock Text="Seed" Classes="SectionHeader"/>
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBox Grid.Column="0" Name="SeedTextBox" 
-                             PlaceholderText="Random (leave empty for random seed)"/>
-                    <Button Grid.Column="1" Content="Random" 
-                            Name="RandomSeedButton"
-                            Margin="5,0,0,0" Padding="10,5"/>
-                </Grid>
-                
-                <!-- Generated Image Preview -->
-                <TextBlock Text="Generated Image" Classes="SectionHeader"/>
-                <Border BorderBrush="Gray" BorderThickness="1" 
-                        MinHeight="300" Background="#222"
-                        CornerRadius="4">
-                    <Grid>
-                        <Image Name="GeneratedImage" 
-                               Stretch="Uniform"
-                               MaxWidth="800"
-                               MaxHeight="600"
-                               IsVisible="{Binding #GeneratedImage.Source, Converter={x:Static ObjectConverters.IsNotNull}}"/>
-                        <TextBlock Text="No image generated yet" 
-                                   HorizontalAlignment="Center" 
-                                   VerticalAlignment="Center"
-                                   Foreground="Gray"
-                                   IsVisible="{Binding #GeneratedImage.Source, Converter={x:Static ObjectConverters.IsNull}}"/>
-                    </Grid>
-                </Border>
-                
-                <!-- Status -->
-                <TextBlock Name="StatusTextBlock" 
-                           Text="" 
-                           Foreground="LightBlue"
-                           TextWrapping="Wrap"
-                           IsVisible="False"/>
-                
-            </StackPanel>
-        </ScrollViewer>
-        
-        <!-- Bottom Action Bar -->
-        <Border Grid.Row="1" 
-                BorderBrush="Gray" 
-                BorderThickness="0,1,0,0" 
-                Padding="0,10,0,0"
-                Margin="0,10,0,0">
-            <Grid ColumnDefinitions="*,Auto,Auto">
-                <ProgressBar Grid.Column="0" 
-                             Name="ProgressBar"
-                             IsIndeterminate="True"
-                             IsVisible="False"
-                             Margin="0,0,10,0"/>
-                
-                <Button Grid.Column="1" 
-                        Content="Generate Image" 
-                        Name="GenerateButton"
-                        Padding="20,10"
-                        Margin="0,0,10,0"/>
-                
-                <Button Grid.Column="2" 
-                        Content="Save Image" 
-                        Name="SaveButton"
-                        Padding="20,10"
-                        IsEnabled="{Binding #GeneratedImage.Source, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+  <UserControl.Styles>
+    <Style Selector="TextBlock.Label">
+      <Setter Property="Foreground" Value="{DynamicResource QuietBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="380" MinWidth="300" MaxWidth="560" theme:Remember.Size="images.settings"/>
+      <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="*" MinWidth="240"/>
+    </Grid.ColumnDefinitions>
+
+    <DockPanel Background="{DynamicResource RaisedBrush}">
+      <Border DockPanel.Dock="Top" Classes="PaneHead">
+        <TextBlock Classes="Head" Text="Make a picture"/>
+      </Border>
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="0,1,0,0" Padding="12,10">
+        <StackPanel Spacing="8">
+          <TextBlock Name="StatusTextBlock" Text="" TextWrapping="Wrap" IsVisible="False" AutomationProperties.Name="Image status" AutomationProperties.LiveSetting="Polite"/>
+          <ProgressBar Name="ProgressBar" IsIndeterminate="True" IsVisible="False"/>
+          <Button Content="Generate image" Name="GenerateButton" Classes="Primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="32"/>
+        </StackPanel>
+      </Border>
+      <ScrollViewer>
+        <StackPanel Spacing="8" Margin="12,4,14,14">
+          <TextBlock Classes="Small Quiet" TextWrapping="Wrap" Text="Uses ComfyUI, a free program that runs on this computer. Start it first."/>
+          <TextBlock Text="What it shows" FontWeight="SemiBold"/>
+          <TextBox Name="PromptTextBox" PlaceholderText="For example: a small blue slime, seen from the side, on a plain background" MinHeight="96" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Prompt"/>
+          <TextBlock Text="What to leave out" FontWeight="SemiBold" Margin="0,4,0,0"/>
+          <TextBox Name="NegativePromptTextBox" Text="text, watermark" PlaceholderText="Things to avoid" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Negative prompt"/>
+          <CheckBox Name="RemoveBackgroundCheckBox" Content="Remove the background" IsChecked="True"/>
+
+          <Grid ColumnDefinitions="96,*,Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+            <TextBlock Classes="Label" Text="Model"/>
+            <ComboBox Grid.Column="1" Grid.ColumnSpan="3" Name="ModelTypeComboBox" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Model">
+              <ComboBoxItem Content="SD 1.5 (512x512)"/>
+              <ComboBoxItem Content="SDXL (1024x1024)"/>
+              <ComboBoxItem Content="Custom"/>
+            </ComboBox>
+            <TextBlock Grid.Row="1" Classes="Label" Text="Size"/>
+            <NumericUpDown Grid.Row="1" Grid.Column="1" Name="WidthNumeric" Value="512" Minimum="64" Maximum="2048" Increment="64" ShowButtonSpinner="False" AutomationProperties.Name="Width"/>
+            <TextBlock Grid.Row="1" Grid.Column="2" Classes="Label" Text="by"/>
+            <NumericUpDown Grid.Row="1" Grid.Column="3" Name="HeightNumeric" Value="512" Minimum="64" Maximum="2048" Increment="64" ShowButtonSpinner="False" AutomationProperties.Name="Height"/>
+            <TextBlock Grid.Row="2" Classes="Label" Text="Seed"/>
+            <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Name="SeedTextBox" PlaceholderText="Empty for a random one" AutomationProperties.Name="Seed"/>
+            <Button Grid.Row="2" Grid.Column="3" Content="Random" Name="RandomSeedButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4"/>
+          </Grid>
+
+          <Expander Header="More settings" HorizontalAlignment="Stretch" Margin="-10,0,0,0">
+            <Grid ColumnDefinitions="96,*,40" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+              <TextBlock Classes="Label" Text="Checkpoint"/>
+              <TextBox Grid.Column="1" Grid.ColumnSpan="2" Name="CheckpointTextBox" Text="v1-5-pruned-emaonly-fp16.safetensors" PlaceholderText="Model file" AutomationProperties.Name="Checkpoint"/>
+              <TextBlock Grid.Row="1" Classes="Label" Text="Steps"/>
+              <Slider Grid.Row="1" Grid.Column="1" Name="StepsSlider" Minimum="1" Maximum="300" Value="20" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="Steps"/>
+              <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding #StepsSlider.Value}" TextAlignment="Right" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="2" Classes="Label" Text="CFG scale"/>
+              <Slider Grid.Row="2" Grid.Column="1" Name="CfgSlider" Minimum="1" Maximum="20" Value="8" TickFrequency="0.5" ToolTip.Tip="How closely the picture keeps to the words" AutomationProperties.Name="CFG scale"/>
+              <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding #CfgSlider.Value, StringFormat='{}{0:F1}'}" TextAlignment="Right" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="3" Classes="Label" Text="Batch size"/>
+              <NumericUpDown Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Name="BatchSizeNumeric" Value="1" Minimum="1" Maximum="8" AutomationProperties.Name="Batch size"/>
+              <TextBlock Grid.Row="4" Classes="Label" Text="Sampler"/>
+              <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Name="SamplerComboBox" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Sampler">
+                <ComboBoxItem Content="euler"/>
+                <ComboBoxItem Content="euler_a"/>
+                <ComboBoxItem Content="dpmpp_2m"/>
+                <ComboBoxItem Content="dpmpp_2m_sde"/>
+                <ComboBoxItem Content="dpmpp_3m_sde"/>
+                <ComboBoxItem Content="ddim"/>
+                <ComboBoxItem Content="ddpm"/>
+              </ComboBox>
+              <TextBlock Grid.Row="5" Classes="Label" Text="Scheduler"/>
+              <ComboBox Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Name="SchedulerComboBox" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Scheduler">
+                <ComboBoxItem Content="normal"/>
+                <ComboBoxItem Content="karras"/>
+                <ComboBoxItem Content="exponential"/>
+                <ComboBoxItem Content="sgm_uniform"/>
+              </ComboBox>
             </Grid>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+
+    <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between settings and picture"/>
+
+    <DockPanel Grid.Column="2">
+      <Border DockPanel.Dock="Top" Classes="PaneHead" Background="{DynamicResource PaneBrush}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Name="SaveButton" IsEnabled="{Binding #GeneratedImage.Source, Converter={x:Static ObjectConverters.IsNotNull}}" AutomationProperties.Name="Save image">
+            <StackPanel Classes="Labelled">
+              <theme:Icon Kind="Save" Width="14" Height="14"/>
+              <TextBlock Text="Save image..."/>
+            </StackPanel>
+          </Button>
+          <TextBlock Classes="Head" Text="Result"/>
+        </DockPanel>
+      </Border>
+      <Panel Background="{DynamicResource GroundBrush}">
+        <theme:EmptyState Icon="Generate" Title="No image yet" Text="Describe a picture on the left and press Generate image."
+                          IsVisible="{Binding #GeneratedImage.Source, Converter={x:Static ObjectConverters.IsNull}}"/>
+        <Border Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource CheckerBrush}"
+                IsVisible="{Binding #GeneratedImage.Source, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <Image Name="GeneratedImage" Stretch="Uniform" StretchDirection="DownOnly" AutomationProperties.Name="Generated image"/>
         </Border>
-    </Grid>
-    
+      </Panel>
+    </DockPanel>
+  </Grid>
 </UserControl>
