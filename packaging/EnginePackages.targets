@@ -21,7 +21,7 @@
   <Target Name="PackEnginePackages" Condition="!Exists('$(EnginePackagesFolder)complete')">
     <Error Condition="'$(_EngineVersionIsKnown)' != 'true'" Text="Import packaging/EnginePackages.props before anything that can set Version." />
     <RemoveDir Directories="$(MSBuildProjectDirectory)/obj/engine-packages" />
-    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet $(_EngineVersion) -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -p:DebugType=none -o &quot;$(EnginePackagesFolder)&quot;" EnvironmentVariables="PackEveryPlatform=" />
+    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet $(_EngineVersion) -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -p:DebugType=none $(EnginePackArguments) -o &quot;$(EnginePackagesFolder)&quot;" EnvironmentVariables="PackEveryPlatform=" />
     <Touch Files="$(EnginePackagesFolder)complete" AlwaysCreate="true" />
   </Target>
   <!-- The platforms are packed at the same time, so what they share is made before the first of
@@ -39,8 +39,9 @@
     <!-- Left from an earlier version, they would go into the package again. -->
     <RemoveDir Directories="$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))engine-packages" />
     <ItemGroup>
-      <!-- Packing the engine takes its symbols away after the program was built with them. -->
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+      <!-- Packing the engine takes its symbols away after the program was built with them, unless it is
+           told to build elsewhere. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb' and '$(EnginePackArguments)' == ''" />
       <EnginePackageFile Include="$(EnginePackagesFolder)*.nupkg" />
       <EnginePackageProjectName Include="@(EnginePackageProject->'%(Filename)')" />
       <ResolvedFileToPublish Include="@(EnginePackageFile)" RelativePath="engine-packages/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
