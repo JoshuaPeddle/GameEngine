@@ -51,34 +51,6 @@
         </Style>
       </ControlTheme>
 
-      <ControlTheme x:Key="{x:Type TreeViewItem}" TargetType="TreeViewItem">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Template">
-          <ControlTemplate>
-            <StackPanel>
-              <Border x:Name="PART_LayoutRoot" Background="{TemplateBinding Background}" CornerRadius="5" MinHeight="{DynamicResource TargetSize}" Padding="6,0" Focusable="True">
-                <DockPanel>
-                  <ToggleButton x:Name="PART_ExpandCollapseChevron" DockPanel.Dock="Left" Theme="{StaticResource TreeArrow}"
-                                IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"/>
-                  <ContentPresenter x:Name="PART_HeaderPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                    VerticalAlignment="Center" Focusable="False"/>
-                </DockPanel>
-              </Border>
-              <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" IsVisible="{TemplateBinding IsExpanded}" Margin="12,0,0,0"/>
-            </StackPanel>
-          </ControlTemplate>
-        </Setter>
-        <Style Selector="^:empty /template/ ToggleButton#PART_ExpandCollapseChevron">
-          <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="^ /template/ Border#PART_LayoutRoot:pointerover">
-          <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
-        </Style>
-        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
-          <Setter Property="Background" Value="{DynamicResource ChosenBrush}"/>
-        </Style>
-      </ControlTheme>
-
       <ControlTheme x:Key="{x:Type theme:EmptyState}" TargetType="theme:EmptyState">
         <Setter Property="HorizontalAlignment" Value="Center"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
@@ -155,10 +127,6 @@
     <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
     <Setter Property="CornerRadius" Value="5"/>
   </Style>
-  <Style Selector="TreeView">
-    <Setter Property="Padding" Value="4"/>
-    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-  </Style>
 
   <Style Selector="GridSplitter">
     <Setter Property="Background" Value="{DynamicResource EdgeBrush}"/>
@@ -193,7 +161,7 @@
   <Style Selector="ListBoxItem:selected TextBlock.Quiet, ListBoxItem:selected TextBlock.Failed">
     <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
   </Style>
-  <Style Selector="ListBoxItem:selected TextBlock.Changed, TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter TextBlock.Changed">
+  <Style Selector="ListBoxItem:selected TextBlock.Changed">
     <Setter Property="Foreground" Value="{DynamicResource ChangedOnChosenBrush}"/>
   </Style>
 

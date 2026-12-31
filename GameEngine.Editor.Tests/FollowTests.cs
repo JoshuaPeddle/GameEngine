@@ -103,13 +103,19 @@ public class FollowTests
     }
 
     [AvaloniaTest]
-    public void AfterAPauseItIsShownAndLettersTypedThenLandNowhere()
+    public void AfterSavingAndAPauseItIsShownAndLettersTypedThenLandNowhere()
     {
         Code.TextArea.Focus();
         Type("one ");
         AssistantChanges("src/Hop/B.cs", "// changed\n");
 
         _window.TypingPause = TimeSpan.Zero;
+        Editor.Live.Tick();
+        Settle();
+        Assert.That((OpenFile, Editor.Live.WaitingText), Is.EqualTo(("src/Hop/A.cs", "B.cs changed")), "somebody who thinks for a while goes on where they were");
+
+        Editor.Code.Document!.Save();
+        Settle();
         Editor.Live.Tick();
         Settle();
         Type("two ");
@@ -119,7 +125,8 @@ public class FollowTests
             Assert.That(OpenFile, Is.EqualTo("src/Hop/B.cs"));
             Assert.That(Code.Text, Is.EqualTo("// changed\n"));
             Assert.That(Editor.Live.Waiting, Is.Null);
-            Assert.That(Editor.Code.Unsaved.Select(file => file.SourceCode), Is.EqualTo(new[] { "one // a\n" }));
+            Assert.That(Editor.Code.Unsaved, Is.Empty);
+            Assert.That(File.ReadAllText(Path.Combine(_folder, "src", "Hop", "A.cs")), Is.EqualTo("one // a\n"));
         });
     }
 
@@ -171,6 +178,45 @@ public class FollowTests
         AssistantChanges("src/Hop/A.cs", "// other\n");
 
         Assert.That((Code.Text, Editor.Live.Waiting, Code.TextArea.IsKeyboardFocusWithin), Is.EqualTo(("// other\n", (ActivityItem?)null, true)));
+    }
+
+    private void Undo()
+    {
+        Code.Undo();
+        Settle();
+    }
+
+    [AvaloniaTest]
+    public void WhatWasTypedCanBeUndoneAfterLookingAtAnotherFile()
+    {
+        Code.TextArea.Focus();
+        Type("one ");
+        Editor.Code.Show(Path.Combine(_folder, "src", "Hop", "B.cs"));
+        Settle();
+        Assert.That((Code.Text, Code.CanUndo), Is.EqualTo(("// b\n", false)), "there is nothing to undo in a file that was only opened");
+
+        Editor.Code.Show(Path.Combine(_folder, "src", "Hop", "A.cs"));
+        Settle();
+        Assert.That((Code.Text, Code.CaretOffset), Is.EqualTo(("one // a\n", 4)));
+        Undo();
+
+        Assert.That(Code.Text, Is.EqualTo("// a\n"));
+    }
+
+    [AvaloniaTest]
+    public void AnAssistantsChangeCanBeUndoneLikeOnesOwnAndThenWhatWasTypedBefore()
+    {
+        Code.TextArea.Focus();
+        Type("one ");
+        Editor.Code.Document!.Save();
+        Settle();
+        AssistantChanges("src/Hop/A.cs", "one // a\n// theirs\n");
+        Assert.That((Code.Text, Code.CaretOffset), Is.EqualTo(("one // a\n// theirs\n", 4)));
+
+        Undo();
+        Assert.That((Code.Text, Editor.Code.Document.IsDirty), Is.EqualTo(("one // a\n", true)));
+        Undo();
+        Assert.That(Code.Text, Is.EqualTo("// a\n"));
     }
 
     // Quitting the program, as with Cmd+Q: the system asks the application, and that closes the windows.

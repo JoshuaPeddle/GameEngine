@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using GameEngine.Core.Utils;
 using ReactiveUI;
 
 namespace GameEngine.Editor.ViewModels
@@ -74,6 +75,12 @@ namespace GameEngine.Editor.ViewModels
         public event Action<LevelComponentViewModel, ComponentState>? Edited;
 
         public ComponentState State => new(_type, _rawJson);
+
+        /// <summary>What the level was last given for this component, and the state it was read from.</summary>
+        internal (ComponentState State, ComponentData Data)? LastRead { get; set; }
+
+        /// <summary>The text without its spacing, and the text it was made from.</summary>
+        internal (string RawJson, string Content)? LastCompared { get; set; }
 
         /// <summary>Puts the component back to a recorded state without recording the move.</summary>
         public void Restore(ComponentState state)

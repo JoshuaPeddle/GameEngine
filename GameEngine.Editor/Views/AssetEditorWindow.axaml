@@ -37,7 +37,7 @@
     </Border>
     <Border x:Name="PlayNotice" DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding Game.AsksBeforePlaying}">
       <WrapPanel ItemSpacing="8" LineSpacing="4">
-        <TextBlock Text="Your game runs here as if you had started it. It uses and changes your real saves. Play and trace, beside the code, keeps them apart." VerticalAlignment="Center" TextWrapping="Wrap"
+        <TextBlock Text="{x:Static vm:GameStateViewModel.AboutSaves}" VerticalAlignment="Center" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite"/>
         <Button x:Name="StartButton" Classes="Primary" Content="Play" Command="{Binding Game.StartCommand}" AutomationProperties.Name="Play with your real saves"/>
         <Button Classes="Plain" Content="Not now" Command="{Binding Game.NotNowCommand}"/>
