@@ -2,17 +2,17 @@
 
 # Sample games
 
-These games were written in C# with the engine, before the agent tools existed. Their code is in [`GameEngine.Demo`](https://github.com/JoshuaPeddle/GameEngine/tree/master/GameEngine.Demo).
+These games were written in C# with the engine, before the agent tools existed. Their code is in [`GameEngine.Demo`](https://github.com/JoshuaPeddle/UnscriptedEngine/tree/master/GameEngine.Demo).
 
 ## Play in the browser
 
-[Play Emberbrook](https://joshuapeddle.com/GameEngine/). It opens the game directly, and **Q** leads to a menu with all the others. The first visit downloads the .NET runtime and the pictures, which takes a while on a slow connection. Progress is saved in that browser. This page needs JavaScript and WebAssembly.
+[Play Emberbrook](https://joshuapeddle.com/UnscriptedEngine/). It opens the game directly, and **Q** leads to a menu with all the others. The first visit downloads the .NET runtime and the pictures, which takes a while on a slow connection. Progress is saved in that browser. This page needs JavaScript and WebAssembly.
 
 ## Run them on a desktop
 
 ```bash
-git clone https://github.com/JoshuaPeddle/GameEngine.git
-cd GameEngine
+git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
+cd UnscriptedEngine
 dotnet run --project GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Desktop
 ```
 
@@ -41,8 +41,8 @@ with a persistent status for failures. The Sound button mutes feedback cues.
 This chapter uses version 6 saves and requires a fresh adventure for older saves.
 Desktop saves live under local application data at
 `GameEngine/Emberbrook/save.json`; browser disk saves are not supported yet.
-See [the RPG play guide](https://github.com/JoshuaPeddle/GameEngine/blob/master/GameEngine.Demo/Emberbrook/README.md) for recipes, quests,
-controls, and verification, and [the design plan](https://github.com/JoshuaPeddle/GameEngine/blob/master/GameEngine.Demo/Emberbrook/DESIGN.md)
+See [the RPG play guide](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/GameEngine.Demo/Emberbrook/README.md) for recipes, quests,
+controls, and verification, and [the design plan](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/GameEngine.Demo/Emberbrook/DESIGN.md)
 for the chapter's rationale and remaining human playtest questions.
 
 ## Void Bastion

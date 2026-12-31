@@ -12,6 +12,7 @@ export NUGET_PACKAGES=${NUGET_PACKAGES:-$HOME/.nuget/packages}
 export HOME=$place DOTNET_CLI_HOME=$place DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 PATH=$place/.dotnet/tools:$PATH
 echo "$commands"
 eval "$commands"
-version=$(gameengine --version)
-python3 tools/try-tool.py make "$HOME/.dotnet/tools/gameengine" "$HOME/Tried" "$HOME/state" "$version"
+command=$(jq -r .command site/product.json)
+version=$("$command" --version)
+python3 tools/try-tool.py make "$HOME/.dotnet/tools/$command" "$HOME/Tried" "$HOME/state" "$version"
 echo "== $1 works as written, with $version"

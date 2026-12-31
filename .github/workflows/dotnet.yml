@@ -336,7 +336,7 @@ jobs:
       if: matrix.rid == 'linux-x64'
       run: |
         sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb x11-utils imagemagick
-        bash scripts/open-published.sh "$RUNNER_TEMP/editor/GameEngine.Editor.Desktop" GameEngine "$RUNNER_TEMP/editor.png"
+        bash scripts/open-published.sh "$RUNNER_TEMP/editor/GameEngine.Editor.Desktop" "$(jq -r .name site/product.json)" "$RUNNER_TEMP/editor.png"
         dotnet publish GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Desktop/GameEngine.Runner.Avalonia.Desktop.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/runner"
         bash scripts/open-published.sh "$RUNNER_TEMP/runner/GameEngine.Runner.Avalonia.Desktop" "GameEngine.Runner.Avalonia" "$RUNNER_TEMP/runner.png"
     - uses: actions/upload-artifact@v7

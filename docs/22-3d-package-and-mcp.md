@@ -12,7 +12,7 @@ and imported models, shadows, sky and physics, on desktop and one phone.
   3D needs a host with a loop of its own, and sound has not been tried there.
 - **One separate MCP server with 8 tools** for models, worlds, looking and measuring. Projects, code,
   tests, playing, undo and releases stay in
-  [the 2D server](https://github.com/JoshuaPeddle/GameEngine/pull/109).
+  [the 2D server](https://github.com/JoshuaPeddle/UnscriptedEngine/pull/109).
 - **Agents can see 3D without a GPU.** Tested: the same renderer drew in a Linux container with no GPU,
   display, network or root, in 35 ms a picture, about 1 % of pixels visibly different from a Mac's GPU.
 - **No change to the engine was needed** for 3D to appear in its own headless capture.
@@ -250,7 +250,7 @@ What we found, and what follows:
 ### Rules learned from the earlier spike
 
 1. Never divide one `Vector3` by another: some .NET builds for Android then
-   [give wrong answers](https://github.com/JoshuaPeddle/GameEngine/pull/115). Banned at build time. In that
+   [give wrong answers](https://github.com/JoshuaPeddle/UnscriptedEngine/pull/115). Banned at build time. In that
    test the CoreCLR runtime was right, and
    [.NET 11 makes CoreCLR the default for MAUI apps on Android](https://devblogs.microsoft.com/dotnet/coreclr-progress-and-mono-timeline-dotnet-maui/).
 2. WebGPUSharp 0.6.0 never frees objects it creates, so [the package owns its GPU handles](#gpu-objects-belong-to-the-package).
@@ -361,7 +361,7 @@ measure        { "scene": "FogScene", "seed": 5, "between": [["player", "key 1"]
 | Which project? | Both start with the same `--projects` folder. `scene3d_create` takes the project's name and remembers it. With several projects and no name given, a tool refuses and lists them. |
 | Who saves files? | Both write through the same journal and locks, so `history` and `undo` of the 2D server cover 3D files. Undoing across two servers needs its own test. |
 | How is it played? | With `play_start`, `play_step`, `play_save` and `tests_run`. Their pictures include 3D. |
-| How does `look` see a moment of play? | Every play leaves a recording, and one session can [continue another's](https://github.com/JoshuaPeddle/GameEngine/pull/113). `lastPlay` runs it again in the 3D server's own process and stops at the same tick. The state's hash is compared, and a difference is reported with the picture. |
+| How does `look` see a moment of play? | Every play leaves a recording, and one session can [continue another's](https://github.com/JoshuaPeddle/UnscriptedEngine/pull/113). `lastPlay` runs it again in the 3D server's own process and stops at the same tick. The state's hash is compared, and a difference is reported with the picture. |
 | Only one of them connected? | The 3D server says in its instructions which tools belong to the other. The 2D server mentions 3D in one line of its `overview`. |
 
 `scene3d_create` also points all four platform projects at the new scene and removes the template's own scene and

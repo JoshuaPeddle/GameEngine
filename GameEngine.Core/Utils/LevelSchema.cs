@@ -9,7 +9,7 @@ namespace GameEngine.Core.Utils
     public static class LevelSchema
     {
         public const string Url =
-            "https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/GameEngine.Core/levels/level.schema.json";
+            "https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/GameEngine.Core/levels/level.schema.json";
 
         public static string Generate()
         {

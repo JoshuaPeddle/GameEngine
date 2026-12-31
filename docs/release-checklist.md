@@ -15,7 +15,7 @@ What only the owner can do to make the tool public, in order. Everything else is
 
 ## 2. Get the web address
 
-The site works where it is, at https://joshuapeddle.com/GameEngine/, at no cost. An address of its own is optional.
+The site works where it is, at https://joshuapeddle.com/UnscriptedEngine/, at no cost. An address of its own is optional.
 
 - **Needs:** a domain registrar account and a yearly fee, then [a custom domain in the Pages settings](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site), then `site` in `site/product.json`.
 - **Do it before publishing the package.** The address is inside the package and in the MCP registry, and old versions keep the old one.
@@ -84,7 +84,7 @@ mcp-publisher publish
 | Setting | Value |
 |---|---|
 | Description | Describe a 2D game. Your AI agent builds it, plays it and packages it. Free, MIT licensed game engine for .NET with an MCP server. |
-| Website | https://joshuapeddle.com/GameEngine/, or the new address |
+| Website | https://joshuapeddle.com/UnscriptedEngine/, or the new address |
 | Topics (19 of at most 20) | mcp, mcp-server, model-context-protocol, ai-agents, claude-code, codex, game-engine, gamedev, game-development, 2d-game-engine, 2d, csharp, dotnet, dotnet-tool, skiasharp, avalonia, ecs, webassembly, android |
 | Social preview | `site/assets/social.png`, 1280 by 640, under 1 MB. Settings, General, Social preview. |
 | Required checks for `master` | `Pages are current` and `Ready for the public`. Without this a pull request with a false claim can still be merged, although the site will not show it. |

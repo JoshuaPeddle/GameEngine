@@ -99,4 +99,17 @@
       <SubType>Code</SubType>
     </Compile>
   </ItemGroup>
+  <!-- The name of the product, from the one file that holds it. -->
+  <PropertyGroup>
+    <_ProductFile>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../site/product.json'))</_ProductFile>
+    <_ProductName>$([System.Text.RegularExpressions.Regex]::Match($(_ProductFile), '(?&lt;=%22name%22: %22)[^%22]+').Value)</_ProductName>
+    <_ProductCommand>$([System.Text.RegularExpressions.Regex]::Match($(_ProductFile), '(?&lt;=%22command%22: %22)[^%22]+').Value)</_ProductCommand>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="ProductName" Value="$(_ProductName)" />
+    <AssemblyMetadata Include="ProductCommand" Value="$(_ProductCommand)" />
+  </ItemGroup>
+  <Target Name="TheProductHasAName" BeforeTargets="BeforeBuild" Condition="'$(_ProductName)' == '' or '$(_ProductCommand)' == ''">
+    <Error Text="site/product.json holds no name or no command." />
+  </Target>
 </Project>

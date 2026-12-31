@@ -1,6 +1,6 @@
 # GameTemplate
 
-A 2D game built on [GameEngine](https://github.com/JoshuaPeddle/GameEngine).
+A 2D game built on [GameEngine](https://github.com/JoshuaPeddle/UnscriptedEngine).
 
 ## Run it
 
