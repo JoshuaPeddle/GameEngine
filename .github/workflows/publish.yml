@@ -71,7 +71,11 @@ jobs:
         run: |
           cd artifacts
           for dir in */; do
+            # Needed only to read a crash report, and so a download of their own.
+            mkdir "../${dir%/}-symbols"
+            find "$dir" -name '*.pdb' -exec mv {} "../${dir%/}-symbols/" \;
             tar -czf "../${dir%/}.tar.gz" "${dir%/}"
+            tar -czf "../${dir%/}-symbols.tar.gz" -C .. "${dir%/}-symbols"
           done
 
       - uses: actions/upload-artifact@v7

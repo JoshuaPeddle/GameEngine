@@ -1,0 +1,11 @@
+<Project>
+  <!-- Goes with EnginePackages.targets. A version given on the command line holds for every project,
+       and one that a project sets only for itself. The engine is packed by a second build that writes to
+       the same folders, so it has to be told the first kind and not the second, or it leaves an engine
+       there with another version than the one the program was compiled against, and the program does not
+       start. So import this before anything that can set Version. -->
+  <PropertyGroup>
+    <_EngineVersion Condition="'$(Version)' != ''">-p:Version=$(Version)</_EngineVersion>
+    <_EngineVersionIsKnown>true</_EngineVersionIsKnown>
+  </PropertyGroup>
+</Project>
