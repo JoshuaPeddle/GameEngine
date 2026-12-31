@@ -12,7 +12,7 @@ blockMovement means solid:
 
 There is no bounce or friction. To bounce, set the velocity yourself in Update from VelocityA or VelocityB.
 
-CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall. To jump, set a negative Y velocity while standing on something. A contact does not say from which side it came, so compare the boxes, which have been pushed apart by the time Update runs:
+CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall. To jump, set a negative Y velocity while standing on something. With gravity g, a jump at speed v rises v * v / (2 * g): 700 at 1100 is 223 pixels. Check that against the level, because a ledge has to be lower than that. Do not steer such a hero with MapDirections (see 'input'). A contact does not say from which side it came, so compare the boxes, which have been pushed apart by the time Update runs:
 
   bool standing = false;
   foreach (var contact in systems.Get<PhysicsSystem>().CollisionEvents)

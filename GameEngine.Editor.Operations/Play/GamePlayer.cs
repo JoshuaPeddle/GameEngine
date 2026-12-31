@@ -51,6 +51,9 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
     /// <summary>Whether it was told that it has not.</summary>
     public bool WasAskedToLook { get; set; }
 
+    /// <summary>Whether this session was reminded to play the game to its end.</summary>
+    public bool WasAskedToFinish { get; set; }
+
     /// <summary>Where the running game saves.</summary>
     public string? Saves => _running is { } running ? _saves.Say(running.Saves) : null;
 

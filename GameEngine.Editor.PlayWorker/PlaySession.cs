@@ -100,7 +100,7 @@ internal sealed class PlaySession
         var state = describe.ToJson(_tick, _tick * _tickSeconds, _problem);
         PlayDescription.AddTimings(state, _tickMilliseconds, _allocatedBytes, images.Count > 0 ? _drawMilliseconds : null);
         PlayDescription.AddLogs(state, _log, _sounds);
-        foreach (var note in describe.TooLarge().Where(_said.Add))
+        foreach (var note in describe.TooLarge().Concat(describe.NotMoving()).Where(_said.Add))
             notes.Add(note);
         if (_slow.Report() is { } slow)
         {

@@ -305,7 +305,73 @@ public class EditorServerTests
         var after = await looking.DoAsync("tests_run", new { });
 
         Assert.That(first["suggestion"]!.GetValue<string>(), Does.Contain("play_start"));
-        Assert.That((second["suggestion"], after["suggestion"]), Is.EqualTo(((object?)null, (object?)null)));
+        Assert.That(second["suggestion"], Is.Null);
+        var again = await looking.DoAsync("tests_run", new { });
+        Assert.That(after["suggestion"]!.GetValue<string>(), Does.Contain("as its player will"), "a game that starts is not yet one that can be won");
+        Assert.That(again["suggestion"], Is.Null);
+    }
+
+    // Assistants forget the component that moves things, and wonder why nothing flies.
+    [Test]
+    public async Task AVelocityThatMovesNothingIsSaid()
+    {
+        await WriteScene("Still", """
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    e.CreateEntity("rocket").With(new CTransform(new Vec2(50, 50), velocity: new Vec2(0, -90)));
+                    e.CreateEntity("bird").With(new CTransform(new Vec2(90, 50), velocity: new Vec2(5, 0))).With(new CMovement(0, 90));
+                    e.CreateEntity("rock").With(new CTransform(new Vec2(20, 20)));
+                }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Still", steps = new[] { new { ticks = 5 } } });
+        await Undo();
+
+        var notes = state["notes"]!.AsArray().Select(note => note!.GetValue<string>()).ToArray();
+        Assert.That(notes, Has.Length.EqualTo(1));
+        Assert.That(notes[0], Does.StartWith("'rocket' has a velocity but no CMovement"));
+    }
+
+    // The guide's way to steer a hero with gravity. With MapDirections, holding Up made one fly.
+    [Test]
+    public async Task AHeroSeenFromTheSideJumpsAndDoesNotFly()
+    {
+        var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "input" } }))["text"]!.GetValue<string>();
+        var lines = guide.Split('\n').Where(line => line.Contains("steering", StringComparison.Ordinal) || line.Contains("\"Jump\", GeKeys", StringComparison.Ordinal))
+            .Select(line => line.Split("   the hero's", 2)[0]);
+        await WriteScene("Side", $$"""
+                private CTransform body = null!;
+                private int jumps;
+                public double Depth => body.Position.Y;
+                public double Sideways => body.Position.X;
+                public override void Initialize(EntityManager e, InputManager input, AudioSystem? a, Action<Scene?> r)
+                {
+                    {{string.Join('\n', lines)}}
+                    body = new CTransform(new Vec2(100, 100));
+                    e.CreateEntity("hero").With(body).With(new CMovement(900, 700)).With(new CGravity { Acceleration = 1100 }).With(steering);
+                }
+                private void Jump() { if (jumps++ == 0) body.Velocity = new Vec2(body.Velocity.X, -300); }
+            """);
+
+        var held = await _server.DoAsync("play_start", new { scene = "Side", steps = new[] { new { hold = new[] { "Up", "Right" }, ticks = 120 } } });
+        await Undo();
+
+        Assert.That(held["succeeded"]!.GetValue<bool>(), Is.True, held.ToJsonString());
+        Assert.That(held["sceneState"]!["depth"]!.GetValue<double>(), Is.GreaterThan(300), "gravity wins while the key is held");
+        Assert.That(held["sceneState"]!["sideways"]!.GetValue<double>(), Is.GreaterThan(150));
+    }
+
+    [Test]
+    public async Task ALevelIsNamedAsTheGameNamesIt()
+    {
+        var changes = new object[] { new { action = "add", tag = "sign", components = new[] { new { type = "CTransform", position = new { x = 8, y = 8 } } } } };
+
+        var made = await _server.DoAsync("level_edit", new { level = "levels/cellar.json", create = true, changes });
+        var read = await _server.DoAsync("level_read", new { level = "levels/cellar.json" });
+        await Undo();
+
+        Assert.That(made["path"]!.GetValue<string>(), Is.EqualTo("src/Hopper/levels/cellar.json"));
+        Assert.That(read["path"]!.GetValue<string>(), Is.EqualTo("src/Hopper/levels/cellar.json"));
     }
 
     [Test]

@@ -3,7 +3,9 @@ A level is JSON: metadata and a list of entities, each with a tag and components
 Load one in Initialize:
   LevelManager.LoadLevelIntoScene("levels/level1.json", entities, input, audio, LoadAssets());   needs: using GameEngine.Core.Utils;
 
-Then find its entities by tag, from Update or after the first tick:
+The file lies in the levels folder of the game's own folder, such as src/MyGame/levels/level1.json. level_edit puts it there when you say level1 or levels/level1.json.
+
+Its entities cannot be found yet in Initialize, nor can any other new one before the next tick. Find them by tag from Update, or after the first tick:
   entities.RequireEntityWithTag("exit"), entities.GetEntitiesWithTag("coin")
 
 To set up entities as they are made, use a loader:

@@ -40,6 +40,7 @@ internal static class ServerCommand
                     + "engine_reference 'overview' explains how a game is written for this engine. "
                     + "play_start and play_step run the game without a window and return screenshots and state. "
                     + "Get a first version that can be played early, look at it, and improve it from there. "
+                    + "Before you call a game done, play it as its player will: to the end and into a second round, with every key and touch it has, and show that its goal can be reached. "
                     + "Every change to a project can be undone. Builds and tests that take long answer with a job id for job_wait.",
                 ToolCollection = []
             };

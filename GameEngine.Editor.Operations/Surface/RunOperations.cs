@@ -159,7 +159,7 @@ internal sealed class RunOperations(EditorSession session)
                 errorsNotShown = NotShown(outcome.Errors.Count, MaxDiagnostics),
                 warnings = outcome.Warnings.Count > 0 ? outcome.Warnings.Take(MaxDiagnostics) : null,
                 warningsNotShown = NotShown(outcome.Warnings.Count, MaxDiagnostics)
-            }));
+            }), isTested: true);
         }, cancellation);
     }
 
@@ -177,9 +177,22 @@ internal sealed class RunOperations(EditorSession session)
 
     // Tests and compilers pass a game whose parts lie on top of each other. Said once, because more
     // would only be in the way.
-    private static OperationResult SuggestLooking(OpenProject project, OperationResult result)
+    private static OperationResult SuggestLooking(OpenProject project, OperationResult result, bool isTested = false)
     {
-        if (project.Player.WasSeen || project.Player.WasAskedToLook || result.Data["succeeded"]?.GetValue<bool>() != true)
+        if (result.Data["succeeded"]?.GetValue<bool>() != true)
+            return result;
+
+        // The next reminder, once it has been seen: assistants stop when a game starts, and its player
+        // finds the coin that cannot be reached.
+        if (project.Player.WasSeen && isTested && !project.Player.WasAskedToFinish)
+        {
+            project.Player.WasAskedToFinish = true;
+            result.Data["suggestion"] = "Before you call the game done, play it as its player will: from the start to the end and into a second round, with every key and touch it has. "
+                + "Show from the state that the goal can be reached and that each rule does what it says. Then think of what a player cannot see or would not know, and say what you did not check.";
+            return result;
+        }
+
+        if (project.Player.WasSeen || project.Player.WasAskedToLook)
             return result;
 
         project.Player.WasAskedToLook = true;

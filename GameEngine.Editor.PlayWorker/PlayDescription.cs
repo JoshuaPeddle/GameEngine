@@ -165,6 +165,13 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         }
     }
 
+    /// <summary>Velocities that nothing acts on. The game runs, and what should fly stands still.</summary>
+    public IEnumerable<string> NotMoving() =>
+        engine.EntityManager.GetEntities()
+            .Where(entity => entity.TryGetComponent<CTransform>(out var body) && (body.Velocity.X != 0 || body.Velocity.Y != 0) && !entity.TryGetComponent<CMovement>(out _))
+            .Select(entity => entity.Tag).Distinct()
+            .Select(tag => $"'{tag}' has a velocity but no CMovement, so the engine does not move it. A body that just flies takes new CMovement(0, its top speed). If the scene moves it itself, all is well.");
+
     // Nearly every entity has these values, and repeating them hides the ones that matter.
     private static readonly Dictionary<string, string> Defaults = new()
     {
