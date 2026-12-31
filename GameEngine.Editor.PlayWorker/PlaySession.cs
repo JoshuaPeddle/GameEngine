@@ -40,6 +40,7 @@ internal sealed class PlaySession
 
     // For the answer to the first request only.
     private string? _note;
+    private readonly HashSet<string> _said = [];
 
     public static PlaySession Start(string gameAssembly, PlayRequest request, PlayLog log)
     {
@@ -96,6 +97,8 @@ internal sealed class PlaySession
         var state = describe.ToJson(_tick, _tick * _tickSeconds, _problem);
         PlayDescription.AddTimings(state, _tickMilliseconds, _allocatedBytes, images.Count > 0 ? _drawMilliseconds : null);
         PlayDescription.AddLogs(state, _log, _sounds);
+        foreach (var note in describe.TooLarge().Where(_said.Add))
+            notes.Add(note);
         if (notes.Count > 0)
             state["notes"] = notes;
 

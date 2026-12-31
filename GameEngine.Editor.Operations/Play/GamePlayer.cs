@@ -42,6 +42,12 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         public SourceState? Sources { get; init; }
     }
 
+    /// <summary>Whether this session has seen a picture of the game.</summary>
+    public bool WasSeen { get; set; }
+
+    /// <summary>Whether it was told that it has not.</summary>
+    public bool WasAskedToLook { get; set; }
+
     public PlayRecording? Recording => _running?.Recording;
 
     /// <summary>Files of the project that are no longer what the running game was built from.</summary>

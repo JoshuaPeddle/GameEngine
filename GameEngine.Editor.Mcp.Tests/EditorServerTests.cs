@@ -259,6 +259,55 @@ public class EditorServerTests
             Is.EqualTo(("game_build", "The game compiles.")));
     }
 
+    // What an assistant shipped: art painted at double size, and only some of it scaled back.
+    [Test]
+    public async Task APicturePaintedTooLargeIsSeenInTheState()
+    {
+        await WriteScene("Sharp", """
+                private static CAnimation Picture(int width, int height) => new(new Animation(new SkiaSharp.SKBitmap(width, height), 1, 0));
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    e.CreateEntity("backdrop").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2))).With(Picture(VirtualWidth * 2, VirtualHeight * 2));
+                    e.CreateEntity("button").With(new CTransform(new Vec2(100, 50))).With(Picture(80, 40));
+                    e.CreateEntity("card").With(new CTransform(new Vec2(300, 200)) { Scale = new Vec2(0.5, 0.5) }).With(Picture(80, 40));
+                    e.CreateEntity("wash").With(new CTransform(new Vec2(0, 0)) { Scale = new Vec2(9000, 9000) }).With(Picture(1, 1));
+                }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Sharp", steps = new object[] { new { tap = new[] { 100, 50 } } } });
+        var later = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await Undo();
+
+        string Drawn(string tag) => state["entities"]!.AsArray().Single(entity => entity!["tag"]!.GetValue<string>() == tag)!["CAnimation"]!["drawn"]!.ToJsonString();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Drawn("button"), Is.EqualTo("""{"x":60,"y":30,"width":80,"height":40}"""));
+            Assert.That(Drawn("card"), Is.EqualTo("""{"x":280,"y":190,"width":40,"height":20}"""));
+            Assert.That(state["notes"]!.AsArray(), Has.Count.EqualTo(1));
+            Assert.That(state["notes"]![0]!.GetValue<string>(), Does.Contain("'backdrop' is drawn 640x360, and the screen is 320x180"));
+            Assert.That(later["notes"], Is.Null, "once is enough");
+        });
+    }
+
+    [Test]
+    public async Task WhoeverNeverLookedIsAskedToOnce()
+    {
+        await using var blind = await EditorServer.StartAsync(Projects, Path.Combine(_temporary.Path, "state-blind"));
+        await blind.DoAsync("project_open", new { name = "Hopper" });
+
+        var first = await blind.DoAsync("game_build", new { });
+        var second = await blind.DoAsync("game_build", new { });
+        await blind.DoAsync("play_start", new { });
+
+        await using var looking = await EditorServer.StartAsync(Projects, Path.Combine(_temporary.Path, "state-looking"));
+        await looking.DoAsync("project_open", new { name = "Hopper" });
+        await looking.DoAsync("play_start", new { });
+        var after = await looking.DoAsync("tests_run", new { });
+
+        Assert.That(first["suggestion"]!.GetValue<string>(), Does.Contain("play_start"));
+        Assert.That((second["suggestion"], after["suggestion"]), Is.EqualTo(((object?)null, (object?)null)));
+    }
+
     [Test]
     public async Task ASeedReachesASceneThatTakesOne()
     {
