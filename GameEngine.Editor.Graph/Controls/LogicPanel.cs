@@ -117,7 +117,8 @@ public sealed class LogicPanel : UserControl
         AutomationProperties.SetName(scenes, "Scene shown in the graph");
         AutomationProperties.SetName(contents, "Parts of the scene");
         AutomationProperties.SetName(Canvas, "Drawing of the scene's steps");
-        AutomationProperties.SetHelpText(Canvas, "Arrow keys move from step to step. Space goes to a step's code. Enter opens what it leads to. Turn on As a list to read the steps as text.");
+        Canvas.MapChanged += () => AutomationProperties.SetItemStatus(Canvas, Canvas.MapPlace == null ? "All of it is on screen" : "Part of it is on screen, with a map of the scene");
+        AutomationProperties.SetHelpText(Canvas, "Arrow keys move from step to step. Space goes to a step's code. Enter opens what it leads to. When only part of the scene is on screen, a small map of all of it stands at the edge; it is for the mouse. Turn on As a list to read the steps as text.");
         AutomationProperties.SetName(status, "What the graph shows");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         asList.IsCheckedChanged += (_, _) =>
@@ -139,7 +140,9 @@ public sealed class LogicPanel : UserControl
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
-        SizeChanged += (_, _) => Explain();
+        // After the layout and not during it: a text that goes in the middle of one leaves its gap
+        // behind. What the others need for the new width is known by then too.
+        SizeChanged += (_, _) => ExplainSoon();
         DockPanel.SetDock(back, Dock.Left);
         DockPanel.SetDock(tools, Dock.Right);
         heading.Margin = new Thickness(12, 0);
@@ -195,14 +198,16 @@ public sealed class LogicPanel : UserControl
 
     private void OfferPlay()
     {
-        play.IsEnabled = !isWindows || allowRealSaves;
-        playNote.Text = play.IsEnabled ? PlayNote : NoPlayNote;
+        play.IsEnabled = CanPlayHere && scene != null;
+        playNote.Text = CanPlayHere ? PlayNote : NoPlayNote;
         TellAboutPlay();
     }
 
+    private bool CanPlayHere => !isWindows || allowRealSaves;
+
     private void TellAboutPlay()
     {
-        aboutPlay.IsVisible = ShowsPlay && hasPlayed && play.IsEnabled;
+        aboutPlay.IsVisible = ShowsPlay && hasPlayed && CanPlayHere;
         playNote.IsVisible = ShowsPlay && !previewFrame.IsVisible && (!aboutPlay.IsVisible || aboutPlay.IsChecked == true);
     }
 
@@ -410,6 +415,7 @@ public sealed class LogicPanel : UserControl
             }, cancel.Token);
             if (cancel.IsCancellationRequested) return;
             scene = read;
+            OfferPlay();
             shown = from;
             Changes = changes;
             previous = changes.Any ? before : null;
@@ -490,6 +496,10 @@ public sealed class LogicPanel : UserControl
         contents.Items.Clear();
         Canvas.Clear();
         list.Show(null);
+        // Another game: whoever wrote it, what Play does has to be said again.
+        hasPlayed = false;
+        aboutPlay.IsChecked = false;
+        OfferPlay();
         status.Text = "";
         Say("Reading the game's code\u2026", "The first time takes a few seconds.");
     }
@@ -552,7 +562,19 @@ public sealed class LogicPanel : UserControl
     }
 
     // The note about brackets is for the drawing, and gives way to it where there is little room.
-    private void Explain() => legend.IsVisible = !list.IsVisible && Bounds.Height is (0 or >= 380);
+    // Playing ends in the middle of a layout too, when the window gets too small for the graph.
+    private void ExplainSoon() => Dispatcher.UIThread.Post(Explain);
+
+    // In a very small panel the line about what this is goes too.
+    private void Explain()
+    {
+        if (Bounds.Height < 1) return;
+        double taken = bar.DesiredSize.Height + (compact ? tools.DesiredSize.Height + status.DesiredSize.Height : 0) + (playNote.IsVisible ? playNote.DesiredSize.Height : 0) + (previewFrame.IsVisible && compact ? previewFrame.Height : 0);
+        double left = Bounds.Height - taken;
+        bool isPlayingBeside = compact && previewFrame.IsVisible;
+        about.IsVisible = !isPlayingBeside && left >= 240;
+        legend.IsVisible = !list.IsVisible && (isPlayingBeside || left >= 300);
+    }
 
     // Beside the code a large scene cannot be read whole, so it opens on what changed last, or at
     // its beginning. The caret then takes it to the method it is in.
@@ -606,7 +628,7 @@ public sealed class LogicPanel : UserControl
     public async Task StartPlayingAsync(bool selfDriven = true)
     {
         if (shown is not { } from || scene is not { } read) return;
-        if (!play.IsEnabled) { status.Text = NoPlayNote; return; }
+        if (!CanPlayHere) { status.Text = NoPlayNote; return; }
         starting?.Cancel();
         ending = null;
         var cancel = starting = new CancellationTokenSource();
@@ -620,7 +642,7 @@ public sealed class LogicPanel : UserControl
             previewFrame.IsVisible = true;
             hasPlayed = true;
             TellAboutPlay();
-            about.IsVisible = !compact;
+            Explain();
             await Preview.PlayAsync(traced, cancel.Token, AllowRealSaves);
             // Beside the code the graph needs the room, and the note was there before the press.
             status.Text = (from == project ? "Playing. " : "Playing the last version without errors. ") + (compact ? "Its saves go to a temporary folder." : PlayNote);
@@ -653,7 +675,7 @@ public sealed class LogicPanel : UserControl
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
         TellAboutPlay();
-        about.IsVisible = true;
+        ExplainSoon();
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
         if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
     }

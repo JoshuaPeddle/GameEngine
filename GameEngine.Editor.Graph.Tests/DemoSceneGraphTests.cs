@@ -66,6 +66,30 @@ public class DemoSceneGraphTests
         }
     }
 
+    private static void NothingRunsOverTheEdge(GraphNode node)
+    {
+        float room = node.Bounds.Width - GraphMetrics.Padding * 2;
+        foreach (var line in node.TitleLines) Assert.That(GraphMetrics.TitleFont.MeasureText(line), Is.LessThanOrEqualTo(room), line);
+        foreach (var row in node.Rows)
+        {
+            var font = row.Kind is RowKind.Code or RowKind.Detail ? GraphMetrics.CodeFont : GraphMetrics.TextFont;
+            foreach (var line in row.Lines) Assert.That(GraphMetrics.ChipWidth + row.Indent + font.MeasureText(line), Is.LessThanOrEqualTo(room + 1), line);
+        }
+    }
+
+    // As in the template's first scene, where the call ran out of its card.
+    [Test]
+    public void ACallThatIsWiderThanItsCardIsBrokenAtItsDots()
+    {
+        const string call = "LevelManager.LoadLevelIntoScene(\"levels/level1.json\", entityManager, assets)";
+        var lines = GraphMetrics.Wrap(call, GraphMetrics.CodeFont, 200);
+
+        Assert.That(string.Concat(lines).Replace(" ", ""), Is.EqualTo(call.Replace(" ", "")), "nothing of it is lost");
+        Assert.That(lines[0], Does.EndWith("."));
+        Assert.That(lines.Select(l => GraphMetrics.CodeFont.MeasureText(l)), Is.All.LessThanOrEqualTo(200));
+        Assert.That(GraphMetrics.Wrap(new string('W', 90), GraphMetrics.TextFont, 100, 2).Select(l => GraphMetrics.TextFont.MeasureText(l)), Is.All.LessThanOrEqualTo(100).And.Exactly(2).Items);
+    }
+
     [TestCaseSource(nameof(Scenes))]
     public void NothingOverlapsInAnyView(string name)
     {
@@ -76,6 +100,7 @@ public class DemoSceneGraphTests
         foreach (var view in views)
         {
             Assert.That(view.Nodes.Select(n => n.Id), Is.Unique);
+            foreach (var node in view.Nodes) NothingRunsOverTheEdge(node);
             for (int i = 0; i < view.Nodes.Count; i++)
                 for (int j = i + 1; j < view.Nodes.Count; j++)
                     Assert.That(view.Nodes[i].Bounds.IntersectsWith(view.Nodes[j].Bounds), Is.False, $"{view.Nodes[i].Id} over {view.Nodes[j].Id}");

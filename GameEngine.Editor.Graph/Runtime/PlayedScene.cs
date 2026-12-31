@@ -207,11 +207,13 @@ public sealed class PlayedScene : IDisposable
         if (disposed != 0) return null;
         if (answer == null)
         {
+            // How it ended is only known when it ended by itself, which it is about to.
+            bool aborted = await EndedByAbort();
             Kill();
             // Its last words can still be on their way.
-            for (int i = 0; i < 20 && overflow is null or ""; i++) await Task.Delay(10, CancellationToken.None);
+            for (int i = 0; i < 20 && aborted && overflow is null or ""; i++) await Task.Delay(10, CancellationToken.None);
             string said = string.Join('\n', printed.TakeLast(4));
-            Problem = overflow != null
+            Problem = aborted && overflow != null
                 ? (overflow.Length > 0 ? $"The game overflowed its stack, because {string.Join('.', overflow.Split('.').TakeLast(2))} calls itself" : "The game overflowed its stack, because a method calls itself") + " without ever stopping."
                 : "The game closed by itself. That happens when it calls Environment.Exit, overflows the stack or runs out of memory." + (said.Length > 0 ? "\n" + said : "");
             return null;
@@ -223,6 +225,19 @@ public sealed class PlayedScene : IDisposable
         view!.ReadArray(SharedLayout.Header, counts, 0, counts.Length);
         if ((answer.Error ?? answer.Fault) is { } fault) Problem = "The game stopped: " + fault;
         return answer;
+    }
+
+    // A stack that overflowed makes .NET abort the process, which its exit code tells. A game that
+    // prints the same words and then leaves has another.
+    private async Task<bool> EndedByAbort()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await process.WaitForExitAsync(limit.Token);
+            return process.ExitCode is 128 + 6 or unchecked((int)0xC00000FD);
+        }
+        catch (Exception unknown) when (unknown is OperationCanceledException or InvalidOperationException) { return false; }
     }
 
     // Copies the last picture, as rows of BGRA pixels.
