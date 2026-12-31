@@ -261,7 +261,9 @@ namespace GameEngine.Editor.ViewModels
         {
             Level.SelectedLevelFile = path;
             Level.LoadLevelFileCommand.Execute().Subscribe(Theme.Nothing.Instance);
-            ShowLevel();
+            // The first level of a game may be made by somebody else while the game is being played.
+            if (!IsShowingGame)
+                ShowLevel();
         }
 
         private string? _fault;

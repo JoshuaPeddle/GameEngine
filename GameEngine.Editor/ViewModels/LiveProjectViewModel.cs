@@ -169,7 +169,8 @@ namespace GameEngine.Editor.ViewModels
             }
         }
 
-        private string _latest = "Nothing has been done to this project from outside the editor yet.";
+        private const string NothingYet = "No assistant has worked on this game yet.";
+        private string _latest = NothingYet;
         public string Latest
         {
             get => _latest;
@@ -213,6 +214,7 @@ namespace GameEngine.Editor.ViewModels
         {
             Activity.Clear();
             HideAgentPicture();
+            Latest = NothingYet;
             LatestItem = null;
             HasAssistant = false;
             UndoProblem = null;
