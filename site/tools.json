@@ -1070,6 +1070,15 @@
             "type": "integer",
             "description": "Height of a level shown on its own. Defaults to the start scene's."
           },
+          "saves": {
+            "enum": [
+              "fresh",
+              "keep",
+              "real"
+            ],
+            "type": "string",
+            "description": "Where the game saves. fresh (the default): in a folder of its own that is empty at the start, so that the same steps end the same way. keep: in that folder as the last play left it, to try out loading. real: in the player's real folders, which can change or lose their progress."
+          },
           "view": {
             "type": "object",
             "properties": {
@@ -1299,7 +1308,7 @@
     {
       "name": "tests_run",
       "title": "Run the project's tests",
-      "description": "Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics.",
+      "description": "Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics. What the tests save goes to a folder of their own, empty at the start, and not to the player's real ones.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1310,6 +1319,15 @@
           "timeoutSeconds": {
             "type": "integer",
             "description": "Stop the tests after this long, 10 to 1800 seconds. Defaults to 300."
+          },
+          "saves": {
+            "enum": [
+              "fresh",
+              "keep",
+              "real"
+            ],
+            "type": "string",
+            "description": "Where the game saves while it is tested: fresh, keep or real, as in play_start."
           },
           "waitSeconds": {
             "type": "integer",

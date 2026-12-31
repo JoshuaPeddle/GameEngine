@@ -142,14 +142,4 @@ internal sealed class PlaySession
         }
         return null;
     }
-
-    // The owner gives this process folders of its own, but a system can decide some of them
-    // without asking the environment. What the game would really get is checked, not assumed.
-    public static bool FilesAreApart()
-    {
-        if (Environment.GetEnvironmentVariable("SCENE_LOGIC_RUN") is not { Length: > 0 } run) return false;
-        Environment.SpecialFolder[] asked = [Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.MyDocuments];
-        string root = Path.GetFullPath(run) + Path.DirectorySeparatorChar;
-        return asked.Select(Environment.GetFolderPath).Append(Path.GetTempPath()).All(f => f.Length == 0 || Path.GetFullPath(f).StartsWith(root, StringComparison.OrdinalIgnoreCase));
-    }
 }

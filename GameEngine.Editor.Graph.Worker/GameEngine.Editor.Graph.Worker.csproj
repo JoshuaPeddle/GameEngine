@@ -19,6 +19,7 @@
        uses, found at run time by GameLoadContext, never the editor's copies. -->
   <ItemGroup>
     <PackageReference Include="SkiaSharp" ExcludeAssets="runtime;native" PrivateAssets="all" />
+    <Compile Include="..\GameEngine.Editor.PlayWorker\GameFolders.cs" Link="GameFolders.cs" />
     <ProjectReference Include="..\GameEngine.Core\GameEngine.Core.csproj" Private="false" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>
