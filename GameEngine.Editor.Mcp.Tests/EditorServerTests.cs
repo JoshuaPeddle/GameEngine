@@ -438,6 +438,7 @@ public class EditorServerTests
         var own = message[message.IndexOf(Path.DirectorySeparatorChar)..(message.IndexOf(home, StringComparison.Ordinal) + home.Length)];
         Assert.That(Directory.Exists(own), Is.True, own);
         Assert.That(Directory.Exists(Path.Combine(own, ".nuget")), Is.False);
+        Assert.That(tested["saves"]!.GetValue<string>(), Does.Contain(own).And.Contain(mark));
     }
 
     [Test]

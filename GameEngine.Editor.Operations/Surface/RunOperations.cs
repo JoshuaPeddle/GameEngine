@@ -152,7 +152,7 @@ internal sealed class RunOperations(EditorSession session)
                 outcome.Failed,
                 outcome.Skipped,
                 outcome.Seconds,
-                saves = savesTo == PlaySaves.Real ? "The tests used the player's real save folders, as was asked for." : null,
+                outcome.Saves,
                 failures = outcome.Failures.Count > 0 ? outcome.Failures : null,
                 failuresNotShown = NotShown(outcome.Failed, outcome.Failures.Count),
                 errors = outcome.Errors.Count > 0 ? outcome.Errors.Take(MaxDiagnostics) : null,

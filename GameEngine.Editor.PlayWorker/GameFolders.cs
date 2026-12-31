@@ -51,8 +51,17 @@ public static class GameFolders
         if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } root)
             return false;
 
-        var own = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
-        return OfAPerson.Select(Environment.GetFolderPath).Append(Path.GetTempPath())
-            .All(folder => folder.Length == 0 || Path.GetFullPath(folder).StartsWith(own, StringComparison.OrdinalIgnoreCase));
+        return OfAPerson.Select(Environment.GetFolderPath).Append(Path.GetTempPath()).All(folder => folder.Length == 0 || IsBelow(root, folder));
+    }
+
+    public static bool IsBelow(string root, string folder) =>
+        Plain(folder).StartsWith(Plain(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    // A Mac names some of these folders without the /private that they are really in, and others with it.
+    private static string Plain(string path)
+    {
+        const string hidden = "/private";
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return OperatingSystem.IsMacOS() && full.StartsWith(hidden + "/", StringComparison.Ordinal) ? full[hidden.Length..] : full;
     }
 }

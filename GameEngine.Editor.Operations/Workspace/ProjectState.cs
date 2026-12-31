@@ -14,7 +14,9 @@ public sealed class ProjectState
     {
         MakePrivate(stateFolder);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(projectRoot)))[..12];
-        Folder = Path.Combine(stateFolder, "projects", $"{Path.GetFileName(projectRoot)}-{hash}");
+        // Builds and tests get this path too, and MSBuild reads some characters as its own.
+        var name = string.Concat(Path.GetFileName(projectRoot).Select(letter => letter is '%' or '@' or '$' or ';' ? '_' : letter));
+        Folder = Path.Combine(stateFolder, "projects", $"{name}-{hash}");
         Directory.CreateDirectory(Folder);
         DeleteOldResults(Folder);
     }

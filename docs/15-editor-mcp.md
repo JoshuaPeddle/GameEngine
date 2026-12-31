@@ -432,11 +432,13 @@ A game that an agent plays or tests does not see what its player has saved. `pla
 give it a home folder of its own, one for each project, below the state folder and empty at the start, so
 that the same steps end the same way. The answer says where it is and which files are in it. With
 `"saves":"keep"` a play goes on from what the last one left, to try out loading. Before anything of the
-game is loaded, the play process checks that every usual folder really lies there.
+game is loaded, `play_start` checks that every usual folder really lies there. Tests get the same folders
+through the settings of the test run, and the build before them keeps the person's own home, because it
+needs the packages there. A test that starts programs such as `git` finds no settings in its empty home.
 
 Windows gives a program its folders without asking the environment. So the first `play_start` or
-`tests_run` of a project is refused there, and goes ahead with `"saves":"real"`, which is remembered for
-that project.
+`tests_run` of a project is refused there, and the agent is told to ask the person. It goes ahead with
+`"saves":"real"`, which is remembered for that project until a call asks for `fresh` or `keep`.
 
 This holds for the usual folders of a person. A game can still write to a full path it names itself, or to
 a folder of the computer, such as `/Applications` on a Mac, which no environment moves.

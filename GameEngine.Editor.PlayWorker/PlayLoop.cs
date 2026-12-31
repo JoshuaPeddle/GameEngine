@@ -38,7 +38,7 @@ internal static class PlayLoop
                 // Before anything of the game is loaded: a constructor can already write a file.
                 if (request is { Operation: PlayRequest.Start, RealSaves: false } && !GameFolders.AreApart())
                     throw new PlayException("On this computer a game cannot be given save folders of its own, so it would read and change what "
-                        + "its player has saved. Nothing was started. With \"saves\":\"real\" it is played all the same.");
+                        + "its player has saved. Nothing was started. Another state folder may help: --state, or GAMEENGINE_STATE_FOLDER.");
                 if (request.Operation == PlayRequest.Start)
                     session = PlaySession.Start(gameAssembly, request, log);
 

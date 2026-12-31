@@ -697,6 +697,7 @@ public class CommandLineTests
             Assert.That(OwnSaves.Choose(project, PlaySaves.Real), Is.EqualTo(PlaySaves.Real));
             Assert.That(OwnSaves.Choose(project, null), Is.EqualTo(PlaySaves.Real), "it was agreed to");
             Assert.That(() => OwnSaves.Choose(project, PlaySaves.Fresh), Throws.TypeOf<OperationException>(), "what cannot be is still not promised");
+            Assert.That(() => OwnSaves.Choose(project, null), Throws.TypeOf<OperationException>(), "asking for a folder of its own takes the agreement back");
 
             OwnSaves.SystemDecides = false;
             Assert.That(OwnSaves.Choose(project, null), Is.EqualTo(PlaySaves.Fresh), "agreeing means nothing where games are kept apart");
@@ -705,6 +706,19 @@ public class CommandLineTests
         {
             OwnSaves.SystemDecides = before;
         }
+    }
+
+    [Test]
+    [Platform(Include = "MacOsX")]
+    public void AMacNamesOneFolderInTwoWays()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GameFolders.IsBelow("/private/tmp/state/play", "/tmp/state/play/home/Library/Application Support"), Is.True);
+            Assert.That(GameFolders.IsBelow("/tmp/state/play", "/private/tmp/state/play/temp/"), Is.True);
+            Assert.That(GameFolders.IsBelow("/private/tmp/state/play", "/tmp/state/player/home"), Is.False);
+            Assert.That(GameFolders.IsBelow("/private/tmp/state/play", "/Users/somebody/Library/Application Support"), Is.False);
+        });
     }
 
     [Test]
