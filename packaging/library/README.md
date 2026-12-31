@@ -10,6 +10,6 @@ These packages are parts of [Unscripted](https://joshuapeddle.com/UnscriptedEngi
 | `GameEngine.UI.Avalonia` | Buttons, panels and themes for games |
 | `GameEngine.Templates` | The `dotnet new` template for a game |
 
-- [Write a game in C#](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/write-in-csharp.md)
+- [Write a game in C#](https://joshuapeddle.com/UnscriptedEngine/csharp/)
 - [Engine reference](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/engine-reference.md)
 - [Source](https://github.com/JoshuaPeddle/UnscriptedEngine) and [issues](https://github.com/JoshuaPeddle/UnscriptedEngine/issues)

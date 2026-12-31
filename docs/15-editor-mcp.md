@@ -9,7 +9,8 @@ in the normal editor while it happens, or read afterwards what was done.
 One program holds everything: the server, the same operations as commands, the engine as NuGet
 packages for the games it makes, and the play worker. It needs the .NET 10 SDK and nothing else.
 
-It is not on nuget.org yet, so it is installed from a checkout:
+The [agent guide](agent-guide.md) installs it from nuget.org. To use one with changes of your own, install it
+from a checkout:
 
 ```bash
 PACKAGE=$(jq -r .packageId site/product.json)

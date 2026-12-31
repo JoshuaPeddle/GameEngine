@@ -6,7 +6,7 @@
   "command": "unscripted",
 
   "_published": "The version on nuget.org that the public pages may tell people to install, or null. The release gate asks nuget.org and refuses a version that is not there.",
-  "published": null,
+  "published": "0.1.1",
 
   "owner": "JoshuaPeddle",
   "author": "Joshua Peddle",
@@ -29,7 +29,7 @@
   "comparisonChecked": "2026-12-29",
 
   "_siteIsLive": "Set to true once the new site is deployed. Until then the README, llms.txt and docs link to files in this repository, because a link to a page that is not there yet helps nobody.",
-  "siteIsLive": false,
+  "siteIsLive": true,
 
   "_coreTools": "A suggestion for a client that allows only a few tools.",
   "coreTools": ["doctor", "project_create", "project_open", "engine_reference", "files_find", "files_read", "files_write", "files_edit", "files_delete", "level_edit", "asset_add", "game_build", "play_start", "play_step", "tests_run", "job_wait", "release_build", "undo"],

@@ -4,38 +4,27 @@
 
 Unscripted is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same. **If you are an agent setting this up for someone,** tell them what you are about to install and where, do steps 1 and 2, and ask them to start a new session.
 
-- Plain text of this page: https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md
-- Every tool with its arguments: https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-tools.md
+- Plain text of this page: https://joshuapeddle.com/UnscriptedEngine/agents.md
+- Every tool with its arguments: https://joshuapeddle.com/UnscriptedEngine/tools.md
+- Everything in one file: https://joshuapeddle.com/UnscriptedEngine/llms-full.txt
 
 ## What you need
 
 - The **.NET 10 SDK**. Check with `dotnet --list-sdks`: one line has to start with `10.`. Get it from https://dotnet.microsoft.com/download/dotnet/10.0.
-- **git**, to fetch the source.
 - A folder for games, such as `~/Games`. It is made if it does not exist. It cannot be your home folder or a whole disk.
 - A connection to nuget.org for the first build of a game.
-- About 3.5 GB of disk space, measured with one game made and packaged for the desktop. 2 GB of it are .NET packages, which other projects share, and 0.8 GB are the source and its build. Packages for phones need more.
+- About 2.5 GB of disk space, measured with one game made and packaged for the desktop. 2 GB of it are .NET packages, which other projects share. Packages for phones need more.
 - macOS or Linux. Windows is meant to work and has not been tested.
 
 You do not need a display, a graphics card, an account or an API key.
 
 ## 1. Install
 
-The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
-
 ```bash
-git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
-cd UnscriptedEngine
+dotnet tool install --global UnscriptedEngine
 ```
 
-```bash
-dotnet run site/build.cs -- records 0.1.0-trial
-dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.unscripted/feed
-dotnet tool install --global UnscriptedEngine --version 0.1.0-trial --source ~/.unscripted/feed
-```
-
-To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
-
-`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](agent-guide.md#the-command-is-not-found).
+`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](https://joshuapeddle.com/UnscriptedEngine/agents.md#the-command-is-not-found).
 
 Then look at what your computer can do:
 
@@ -249,7 +238,7 @@ Then with the assistant. Restart it, or start a new session, whichever makes it 
 
 ## 3. Make a game
 
-Give the agent an idea in a sentence or a paragraph. [This request](moth-light.md) worked with two different assistants.
+Give the agent an idea in a sentence or a paragraph. [This request](https://joshuapeddle.com/UnscriptedEngine/moth-light.md) worked with two different assistants.
 
 If you are the agent, this order works well:
 
@@ -357,7 +346,7 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 1. Run `unscripted setup claude --remove`, or `codex` in place of `claude`. For any other assistant, `unscripted setup json --remove <file>`.
 2. Run `dotnet tool uninstall --global UnscriptedEngine`.
-3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. Delete `~/.unscripted` and the folder you cloned. The next two are easily forgotten.
+3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. The next two are easily forgotten.
 4. Delete the copy of your assistant's settings from before the first change, if you do not need it. It lies beside them and ends in `.before`.
 5. NuGet keeps the packages it fetched in `~/.nuget/packages`, about 2 GB, for all .NET projects on the computer. To remove only the engine, delete the folders there that are named like the files in a game's `engine-packages` folder. If you have no other .NET projects, `dotnet nuget locals all --clear` empties it.
 

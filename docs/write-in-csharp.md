@@ -8,7 +8,7 @@ The namespaces start with `GameEngine.Core` and its neighbours, whatever the pro
 
 ## Make a project
 
-First [install the tool](agent-guide.md#1-install). It can make a project from the command line, with no agent:
+First [install the tool](https://joshuapeddle.com/UnscriptedEngine/agents.md#1-install). It can make a project from the command line, with no agent:
 
 ```bash
 unscripted project_create '{ "name": "MyGame" }' --projects ~/Games

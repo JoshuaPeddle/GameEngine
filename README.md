@@ -6,9 +6,9 @@
 
 **Tell an AI assistant what game you want, and it makes the game for you.** Unscripted gives the assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. Unscripted is free and open source.
 
-[![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.](site/assets/moth-light.jpg)](docs/moth-light.md)
+[![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.](site/assets/moth-light.jpg)](https://joshuapeddle.com/UnscriptedEngine/moth-light/)
 
-*Two different AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What they were asked, and what went wrong](docs/moth-light.md).*
+*Two different AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What they were asked, and what went wrong](https://joshuapeddle.com/UnscriptedEngine/moth-light/).*
 
 ## What you need
 
@@ -24,9 +24,9 @@ You do not need to know how to program.
 
 Open the assistant on your computer and give it this:
 
-> Read https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md and set up Unscripted for me. Tell me before you install anything.
+> Read https://joshuapeddle.com/UnscriptedEngine/agents.md and set up Unscripted for me. Tell me before you install anything.
 
-Unscripted is new and has no installer yet, so your assistant puts it together from the source code. It needs the free [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and git, and will tell you if one is missing.
+It needs the free [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and will tell you if that is missing.
 
 ### 2. Describe your game
 
@@ -53,32 +53,21 @@ Prefer to do it by hand? [The steps are below](#set-it-up-by-hand).
 
 **Not tested by anyone yet:** listening to the sound of a finished package, running the Windows packages, installing the Android packages on a phone, and running the tools on Windows.
 
-**Anyone who can call the tools can run code as you.** They compile and run C#, like an assistant with a command line. Files outside your games folder are refused when an assistant asks for them, but this is not a sandbox. [How that works](docs/agent-guide.md#what-it-may-touch).
+**Anyone who can call the tools can run code as you.** They compile and run C#, like an assistant with a command line. Files outside your games folder are refused when an assistant asks for them, but this is not a sandbox. [How that works](https://joshuapeddle.com/UnscriptedEngine/agents/#what-it-may-touch).
 
 **Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/THIRD-PARTY-NOTICES.md).
 
 ## Set it up by hand
 
-This is for people who are at home on a command line. You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and git.
+This is for people who are at home on a command line. You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ### Install
 
-The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
-
 ```bash
-git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
-cd UnscriptedEngine
+dotnet tool install --global UnscriptedEngine
 ```
 
-```bash
-dotnet run site/build.cs -- records 0.1.0-trial
-dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.unscripted/feed
-dotnet tool install --global UnscriptedEngine --version 0.1.0-trial --source ~/.unscripted/feed
-```
-
-To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
-
-`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](docs/agent-guide.md#the-command-is-not-found).
+`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](https://joshuapeddle.com/UnscriptedEngine/agents.md#the-command-is-not-found).
 
 ### Connect your assistant
 
@@ -124,7 +113,7 @@ On Windows, where nobody has tried it yet:
 }
 ```
 
-Where that file is, clients that name things differently, long calls, lists of allowed tools and what to do without MCP: [your own or your company's assistant](docs/agent-guide.md#your-own-or-your-companys-assistant).
+Where that file is, clients that name things differently, long calls, lists of allowed tools and what to do without MCP: [your own or your company's assistant](https://joshuapeddle.com/UnscriptedEngine/agents.md#your-own-or-your-companys-assistant).
 
 ### Check it
 
@@ -134,15 +123,15 @@ Where that file is, clients that name things differently, long calls, lists of a
 
 A game is a normal .NET project: scenes in C#, levels in JSON, tests that run without a window. The engine has no UI framework in it and advances one frame at a time when you call `Engine.Tick`, so you can embed it.
 
-- [Start in C#](docs/write-in-csharp.md)
+- [Start in C#](https://joshuapeddle.com/UnscriptedEngine/csharp/)
 - [Engine reference](docs/engine-reference.md): components, input, assets, level files, embedding
 - [Scripting guide](docs/16-scripting.md) and [compiler warnings](docs/20-analyzer.md)
-- [Sample games](docs/sample-games.md), and one to [play in the browser](https://joshuapeddle.com/UnscriptedEngine/)
+- [Sample games](https://joshuapeddle.com/UnscriptedEngine/demos/), and one to [play in the browser](https://joshuapeddle.com/UnscriptedEngine/play/)
 
 ## Links
 
-- **For agents:** [llms.txt](llms.txt), [agent guide](docs/agent-guide.md), [every tool](docs/agent-tools.md)
-- [How it compares with other engines](docs/compared-with-other-engines.md)
+- **For agents:** [llms.txt](https://joshuapeddle.com/UnscriptedEngine/llms.txt), [agent guide](https://joshuapeddle.com/UnscriptedEngine/agents.md), [every tool](https://joshuapeddle.com/UnscriptedEngine/tools.md)
+- [How it compares with other engines](https://joshuapeddle.com/UnscriptedEngine/compare/)
 - [Report a problem](https://github.com/JoshuaPeddle/UnscriptedEngine/issues)
 - Changing the engine itself: [AGENTS.md](AGENTS.md) and [docs](docs/README.md)
 
