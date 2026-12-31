@@ -55,8 +55,10 @@ No native binary is kept in this repository. Desktop games get SDL2's own librar
 | NUnit, NUnit.Analyzers, NUnit3TestAdapter | MIT |
 | ppy.SDL2-CS | zlib, by its source (SDL2#, Copyright (c) 2013-2024 Ethan Lee); the package itself declares none. It brings SDL2, also zlib |
 | ReactiveUI.Avalonia, System.Reactive | MIT |
+| Silk.NET.Vulkan.SwiftShader.Native (used by tests only) | Apache-2.0 |
 | SkiaSharp and its native asset packages | MIT (wrapping Skia, BSD-3-Clause) |
 | System.CodeDom, System.Text.Json | MIT |
+| WebGPUSharp (used by `GameEngine.Graphics3D` only) | MIT. It brings Dawn, by The Dawn & Tint Authors, BSD-3-Clause |
 | TextMateSharp.Grammars | MIT (grammars carry their own upstream licenses) |
 | Tmds.DBus.Protocol | MIT |
 | Xamarin.AndroidX.Core.SplashScreen | MIT, with Google's AndroidX library under Apache-2.0 |

@@ -27,6 +27,10 @@ through the real server, so it takes about a minute. `mcp.Dockerfile` runs it wi
 On Linux the test host needs `libfontconfig1`, or `libSkiaSharp` fails to load and the
 process dies instead of reporting failures.
 
+`GameEngine.Graphics3D.Tests` compares real pictures and skips them without a GPU. On Linux
+`scripts/with-software-gpu.sh dotnet test GameEngine.Graphics3D.Tests` draws them on the processor (needs `libc++1`).
+`GRAPHICS3D_TESTS=write` replaces the reference pictures; write them on Linux with that script, and look at them.
+
 Android, iOS and browser heads need their workloads (`android`, `ios`, `wasm-tools`).
 CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any you lack.
 
@@ -35,6 +39,7 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | Project | What it is |
 |---|---|
 | `GameEngine.Core` | The engine: ECS, systems, rendering, input, level and asset formats. Packed as a NuGet package. No UI framework may enter it. |
+| `GameEngine.Graphics3D` | Small lit 3D worlds, opt-in and not published yet: models from shapes, one sun with shadows, drawn into pictures. Core knows nothing of it. See `docs/22-3d-package-and-mcp.md`. |
 | `GameEngine.Analyzers` | Compiler warnings for mistakes in game code, packed into `GameEngine.Core`. Fixes are in `GameEngine.Analyzers.CodeFixes`. |
 | `GameEngine.Demo` | Sample games, and the first consumer of everything Core exposes |
 | `GameEngine.Runner.Avalonia` | `GameView` plus the Desktop / Android / iOS / Browser heads. Packed as a NuGet package. |
