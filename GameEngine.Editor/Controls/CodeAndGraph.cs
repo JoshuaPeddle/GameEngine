@@ -216,7 +216,8 @@ namespace GameEngine.Editor.Controls
         /// <summary>Looks for something to follow. Runs on a timer while the control is on screen.</summary>
         public void Tick()
         {
-            if (!Graph.IsEffectivelyVisible || _editor?.ProjectEditor.ProjectFolderPath is not { Length: > 0 } project )
+            // Out of the window, as on another tab, nothing above it says that it is hidden.
+            if (TopLevel.GetTopLevel(this) == null || !Graph.IsEffectivelyVisible || _editor?.ProjectEditor.ProjectFolderPath is not { Length: > 0 } project )
                 return;
 
             if (project != _projectFile)
