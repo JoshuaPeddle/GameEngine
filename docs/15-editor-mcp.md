@@ -12,13 +12,15 @@ packages for the games it makes, and the play worker. It needs the .NET 10 SDK a
 It is not on nuget.org yet, so it is installed from a checkout:
 
 ```bash
+PACKAGE=$(jq -r .packageId site/product.json)
+TOOL=$(jq -r .command site/product.json)
 dotnet run site/build.cs -- records 0.2.0-trial
 dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.2.0-trial -o ~/.gameengine/feed
 dotnet tool install --global $PACKAGE --version 0.2.0-trial --source ~/.gameengine/feed
 ```
 
-`$TOOL` and `$PACKAGE` stand for the names of the installed command and of its package, which are
-`command` and `packageId` in [`site/product.json`](../site/product.json).
+`$TOOL` stands for the installed command wherever it is used below. Its name and that of the package are in
+[`site/product.json`](../site/product.json) and nowhere else.
 
 Then let it say what your client needs, or do it:
 
@@ -40,7 +42,7 @@ $TOOL prepare                            # fetches what new games need, to make 
 Without installing anything, once:
 
 ```bash
-dotnet tool exec $TOOL@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
+dotnet tool exec $PACKAGE@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
 ```
 
 **Updates.** `dotnet tool update` changes the program and no game. A game keeps the engine it was made
