@@ -5,7 +5,7 @@
              xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
              xmlns:local="clr-namespace:GameEngine.Editor.Controls"
              xmlns:conv="clr-namespace:GameEngine.Editor.Converters"
-             xmlns:magic="clr-namespace:GameEngine.Editor.Magic"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
              mc:Ignorable="d"
              x:Class="GameEngine.Editor.Controls.LevelEditor"
              x:DataType="vm:LevelEditorViewModel"
@@ -14,260 +14,299 @@
     <vm:LevelEditorViewModel />
   </Design.DataContext>
 
-  <UserControl.Styles>
-    <Style Selector="Border.Changed">
-      <Setter Property="Background" Value="#66C98A2B"/>
-      <Setter Property="CornerRadius" Value="3"/>
-    </Style>
-    <Style Selector="Border.Notice">
-      <Setter Property="Background" Value="#5A3E16"/>
-      <Setter Property="Padding" Value="8,6"/>
-      <Setter Property="CornerRadius" Value="3"/>
-    </Style>
-  </UserControl.Styles>
-
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="8">
-    <WrapPanel Grid.Row="0" ItemSpacing="8" LineSpacing="6">
-      <TextBlock Text="Level:" VerticalAlignment="Center"/>
-      <ComboBox Width="260"
-                ItemsSource="{Binding Level.LevelFileOptions}"
-                SelectedItem="{Binding Level.SelectedLevelFile, Mode=TwoWay}"
-                PlaceholderText="Select a level file..."
-                AutomationProperties.Name="Level file">
-        <ComboBox.ItemTemplate>
-          <DataTemplate x:DataType="x:String">
-            <TextBlock Text="{Binding Converter={x:Static conv:FileNameConverter.Instance}}" ToolTip.Tip="{Binding}"/>
-          </DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
-      <Button Content="Load Level" Command="{Binding Level.LoadLevelFileCommand}"/>
-      <Button Content="Save Level" Command="{Binding Level.SaveLevelFileCommand}"/>
-      <Button Content="Undo" Command="{Binding Level.UndoCommand}" IsEnabled="{Binding Level.CanUndo}"/>
-      <Button Content="Redo" Command="{Binding Level.RedoCommand}" IsEnabled="{Binding Level.CanRedo}"/>
-      <Button Content="Preview Level" Command="{Binding PreviewLevelCommand}"/>
-      <TextBlock Text="{Binding Level.UnsavedChangesSummary}" Foreground="#E0B080" VerticalAlignment="Center"/>
-    </WrapPanel>
-
-    <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6" Margin="0,6,0,0">
-      <TextBlock Text="Scene:" VerticalAlignment="Center"/>
-      <ComboBox Width="260"
-                ItemsSource="{Binding SceneCatalog.Scenes}"
-                SelectedItem="{Binding SceneCatalog.SelectedScene, Mode=TwoWay}"
-                PlaceholderText="Select a scene..."
-                AutomationProperties.Name="Scene"/>
-      <Button Content="Reload Scenes"
-              Command="{Binding SceneCatalog.ReloadScenesCommand}"
-              IsEnabled="{Binding SceneCatalog.IsBusy, Converter={x:Static conv:BoolInvertConverter.Instance}, FallbackValue=True}"/>
-      <Button Content="Edit Code" Command="{Binding SceneCatalog.EditSceneCommand}"/>
-      <CheckBox Content="Run" IsChecked="{Binding IsEngineRunning, Mode=TwoWay}" VerticalAlignment="Center"/>
-      <TextBlock Text="{Binding Status.Message}" Foreground="LightGray" VerticalAlignment="Center"
-                 AutomationProperties.Name="Level editor status"/>
-    </WrapPanel>
-
-    <Border Grid.Row="2"
-            Background="#2A1F1F"
-            Padding="6"
-            Margin="0,4,0,0"
-            IsVisible="{Binding SceneCatalog.HasDiagnostics}">
-      <ScrollViewer MaxHeight="160" HorizontalScrollBarVisibility="Auto">
-        <ItemsControl ItemsSource="{Binding SceneCatalog.Diagnostics}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="magic:CompileDiagnostic">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{Binding Severity}"
-                           Width="60"
-                           FontFamily="monospace"
-                           Foreground="{Binding IsError, Converter={x:Static conv:SeverityBrushConverter.Instance}}"/>
-                <TextBlock Text="{Binding Location}" Width="200" FontFamily="monospace" Foreground="#C8C8C8"/>
-                <TextBlock Text="{Binding Id}" Width="70" FontFamily="monospace" Foreground="#C8C8C8"/>
-                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="#E6E6E6"/>
-              </StackPanel>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Classes="Toolbar" IsVisible="{Binding !IsShowingGame}">
+      <WrapPanel ItemSpacing="6" LineSpacing="6">
+        <ComboBox x:Name="LevelFiles" Width="190"
+                  ItemsSource="{Binding Level.LevelFileOptions}"
+                  SelectedItem="{Binding Level.SelectedLevelFile, Mode=TwoWay}"
+                  PlaceholderText="No level yet"
+                  AutomationProperties.Name="Level file">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding Converter={x:Static conv:FileNameConverter.Instance}}" ToolTip.Tip="{Binding}"/>
             </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button Command="{Binding NewLevelCommand}" ToolTip.Tip="Make another level for this game" AutomationProperties.Name="New level">
+          <StackPanel Classes="Labelled">
+            <theme:Icon Kind="Add" Width="14" Height="14"/>
+            <TextBlock Text="New"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="IconOnly Plain" Command="{Binding Level.LoadLevelFileCommand}" ToolTip.Tip="Read the level from disk again, without the edits that are not saved" AutomationProperties.Name="Load level">
+          <theme:Icon Kind="Refresh" Width="14" Height="14"/>
+        </Button>
+        <Button Command="{Binding Level.SaveLevelFileCommand}" IsEnabled="{Binding Level.HasUnsavedChanges}" AutomationProperties.Name="Save level">
+          <StackPanel Classes="Labelled">
+            <theme:Icon Kind="Save" Width="14" Height="14"/>
+            <TextBlock Text="Save"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="IconOnly" Command="{Binding Level.UndoCommand}" IsEnabled="{Binding Level.CanUndo}" ToolTip.Tip="Undo" AutomationProperties.Name="Undo">
+          <theme:Icon Kind="Undo" Width="14" Height="14"/>
+        </Button>
+        <Button Classes="IconOnly" Command="{Binding Level.RedoCommand}" IsEnabled="{Binding Level.CanRedo}" ToolTip.Tip="Redo" AutomationProperties.Name="Redo">
+          <theme:Icon Kind="Redo" Width="14" Height="14"/>
+        </Button>
+        <TextBlock Classes="Small Changed" Text="{Binding Level.UnsavedChangesSummary}" IsVisible="{Binding Level.HasUnsavedChanges}" VerticalAlignment="Center" Margin="4,0"/>
+      </WrapPanel>
     </Border>
 
-    <Border Grid.Row="3" Classes="Notice" Margin="0,6,0,0" IsVisible="{Binding Level.ChangedOnDisk}">
-      <StackPanel Orientation="Horizontal" Spacing="8">
+    <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding Level.ChangedOnDisk}">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
         <TextBlock Text="This level was changed outside the editor while you have unsaved edits." VerticalAlignment="Center"/>
         <Button Content="Take that version" Command="{Binding Level.TakeTheirsCommand}"/>
         <Button Content="Keep mine" Command="{Binding Level.KeepMineCommand}"/>
-      </StackPanel>
+      </WrapPanel>
+    </Border>
+    <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding WaitingLevel, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
+        <TextBlock Text="{Binding WaitingLevel, Converter={x:Static conv:FileNameConverter.Instance}, StringFormat='Open {0}? This level has edits that are not saved.'}" VerticalAlignment="Center"/>
+        <Button Content="Save them and open it" Command="{Binding SaveAndSwitchCommand}"/>
+        <Button Content="Open it without saving" Command="{Binding DropAndSwitchCommand}"/>
+        <Button Content="Stay here" Classes="Plain" Command="{Binding StayCommand}"/>
+      </WrapPanel>
     </Border>
 
-    <Grid x:Name="WorkspaceGrid"
-          Grid.Row="4"
-          Margin="0,8,0,0"
-          ColumnDefinitions="210,5,*,5,360">
-      <Border Grid.Column="0" BorderBrush="#444" BorderThickness="1" Padding="4">
-        <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="Entities" FontWeight="Bold" Margin="2"/>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
-            <Button Content="+" Width="30" Command="{Binding Level.AddEntityCommand}" AutomationProperties.Name="Add entity"/>
-            <Button Content="-" Width="30" Command="{Binding Level.RemoveEntityCommand}" AutomationProperties.Name="Remove entity"/>
-          </StackPanel>
+    <Grid x:Name="WorkspaceGrid">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="200" MinWidth="130" MaxWidth="360" theme:Remember.Size="level.entities"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*" MinWidth="200"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="300" MaxWidth="460" theme:Remember.Size="level.components"/>
+      </Grid.ColumnDefinitions>
+
+      <DockPanel x:Name="LeftPanel" Background="{DynamicResource RaisedBrush}">
+        <Border DockPanel.Dock="Top" Classes="PaneHead">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button Classes="IconOnly Plain" Command="{Binding Level.AddEntityCommand}" IsEnabled="{Binding Level.LevelFilePath, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="Add an entity. Shift and a click in the picture puts one there." AutomationProperties.Name="Add entity">
+                <theme:Icon Kind="Add" Width="14" Height="14"/>
+              </Button>
+              <Button Classes="IconOnly Plain" Command="{Binding Level.RemoveEntityCommand}" ToolTip.Tip="Remove the selected entity" AutomationProperties.Name="Remove entity">
+                <theme:Icon Kind="Remove" Width="14" Height="14"/>
+              </Button>
+            </StackPanel>
+            <TextBlock Classes="Head" Text="{Binding Level.LevelEntities.Count, StringFormat='Entities  {0}'}"/>
+          </DockPanel>
+        </Border>
+        <Panel>
+          <theme:EmptyState Title="No entities" Text="A level is a list of entities: the player, walls, coins. Add one with +." IsVisible="{Binding !Level.LevelEntities.Count}"/>
           <ListBox x:Name="EntityList"
                    ItemsSource="{Binding Level.LevelEntities}" SelectedItem="{Binding Level.SelectedLevelEntity}"
                    AutomationProperties.Name="Entities">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Border Classes.Changed="{Binding RecentlyChanged}" Padding="2,0">
-                  <TextBox Text="{Binding Tag, Mode=TwoWay}" BorderThickness="0" Background="Transparent"
-                           AutomationProperties.Name="Entity tag"/>
-                </Border>
+                <TextBlock Text="{Binding Tag}" Classes.Changed="{Binding RecentlyChanged}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-        </DockPanel>
-      </Border>
-
-      <GridSplitter Grid.Column="1" Width="5" Background="#333" ResizeDirection="Columns"/>
-
-      <Border Grid.Column="2" BorderBrush="#666" BorderThickness="1" ClipToBounds="True" MinWidth="150">
-        <Panel>
-          <local:EngineView HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True"
-                            AutomationProperties.Name="Level canvas"/>
-          <DockPanel Background="#101014" IsVisible="{Binding AssetEditorViewModel.Live.AgentPicture, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="8">
-              <TextBlock Text="The game as the agent sees it" VerticalAlignment="Center"/>
-              <Button Content="Back to the canvas" Click="HideAgentPicture"/>
-            </StackPanel>
-            <Image Source="{Binding AssetEditorViewModel.Live.AgentPicture, FallbackValue={x:Null}}" Margin="8"
-                   AutomationProperties.Name="The agent's game"/>
-          </DockPanel>
         </Panel>
-      </Border>
+      </DockPanel>
+
+      <GridSplitter x:Name="LeftSplitter" Grid.Column="1" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between entities and picture"/>
+
+      <DockPanel Grid.Column="2">
+        <Border DockPanel.Dock="Top" Classes="PaneHead" Background="{DynamicResource PaneBrush}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+              <CheckBox IsChecked="{Binding ShowsFrameRate, Mode=TwoWay}" Content="{Binding FrameRateText}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="Show how often the picture is drawn in a second"/>
+              <CheckBox Content="Boxes" IsChecked="{Binding ShowsBoxes, Mode=TwoWay}" IsVisible="{Binding !IsShowingNothing}" ToolTip.Tip="Draw an outline around everything that can be touched"/>
+              <CheckBox Content="Simulate" IsChecked="{Binding IsSimulating, Mode=TwoWay}" IsVisible="{Binding IsShowingLevel}" ToolTip.Tip="Let everything in the level move and collide. It goes back to its place afterwards."/>
+              <Button Content="Edit code" Classes="Plain" Command="{Binding SceneCatalog.EditSceneCommand}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="Open the code of the scene that is running"/>
+              <Button Content="{Binding StopText}" Command="{Binding StopGameCommand}" IsVisible="{Binding IsShowingGame}" ToolTip.Tip="End the game"/>
+            </StackPanel>
+            <TextBlock Classes="Head" Text="{Binding CanvasTitle}" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+        </Border>
+        <Border Background="{DynamicResource GroundBrush}" ClipToBounds="True">
+          <Panel>
+            <local:EngineView HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True"
+                              AutomationProperties.Name="Level canvas"/>
+            <theme:EmptyState Icon="Level" Title="{Binding EmptyTitle}" Text="{Binding EmptyText}" IsVisible="{Binding IsShowingNothing}"/>
+            <DockPanel Background="{DynamicResource GroundBrush}" IsVisible="{Binding AssetEditorViewModel.Live.AgentPicture, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+              <Border DockPanel.Dock="Top" Classes="Notice">
+                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                  <TextBlock Text="The game as the assistant sees it" VerticalAlignment="Center"/>
+                  <Button Content="Back to the level" Click="HideAgentPicture"/>
+                </WrapPanel>
+              </Border>
+              <Image Source="{Binding AssetEditorViewModel.Live.AgentPicture, FallbackValue={x:Null}}" Margin="8"
+                     AutomationProperties.Name="The assistant's game"/>
+            </DockPanel>
+          </Panel>
+        </Border>
+      </DockPanel>
 
       <GridSplitter x:Name="ViewportSplitter"
                     Grid.Column="3"
-                    Width="5"
-                    Background="#444"
+                    Width="4"
                     HorizontalAlignment="Stretch"
                     ResizeDirection="Columns"
-                    ResizeBehavior="BasedOnAlignment"
+                    ResizeBehavior="PreviousAndNext"
                     ShowsPreview="False"
-                    Cursor="SizeWestEast"
+                    ToolTip.Tip="Double click to fold the components away"
+                    AutomationProperties.Name="Border between picture and components"
                     DoubleTapped="ViewportSplitter_DoubleTapped"
                     DragCompleted="ViewportSplitter_DragCompleted"/>
 
-      <Border x:Name="RightPanel" Grid.Column="4" BorderBrush="#444" BorderThickness="1" Padding="6" MinWidth="0">
-        <DockPanel>
-          <Expander DockPanel.Dock="Bottom" Header="Running entity" HorizontalAlignment="Stretch"
-                    IsExpanded="{Binding Inspector.HasEntitySelection, Mode=OneWay}">
-            <StackPanel Spacing="4">
-              <TextBlock Text="Click something in the canvas while a scene runs." Foreground="#888" TextWrapping="Wrap"
-                         IsVisible="{Binding Inspector.HasEntitySelection, Converter={x:Static conv:BoolInvertConverter.Instance}}"/>
-              <StackPanel Spacing="4" IsVisible="{Binding Inspector.HasEntitySelection}">
-                <TextBlock><Run Text="ID: "/><Run Text="{Binding Inspector.SelectedEntityId}"/></TextBlock>
-                <TextBlock><Run Text="Tag: "/><Run Text="{Binding Inspector.SelectedEntityTag}"/></TextBlock>
-                <TextBlock><Run Text="Active: "/><Run Text="{Binding Inspector.SelectedEntityActive}"/></TextBlock>
+      <Panel x:Name="RightPanel" Grid.Column="4" Background="{DynamicResource RaisedBrush}" MinWidth="0">
+        <DockPanel IsVisible="{Binding !IsShowingGame}">
+          <Border DockPanel.Dock="Top" Classes="PaneHead">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Classes="IconOnly Plain" Command="{Binding Level.AddComponentCommand}" ToolTip.Tip="Add a component to this entity" AutomationProperties.Name="Add component">
+                  <theme:Icon Kind="Add" Width="14" Height="14"/>
+                </Button>
+                <Button Classes="IconOnly Plain" Command="{Binding Level.RemoveComponentCommand}" ToolTip.Tip="Remove the selected component" AutomationProperties.Name="Remove component">
+                  <theme:Icon Kind="Remove" Width="14" Height="14"/>
+                </Button>
+              </StackPanel>
+              <TextBlock Classes="Head" Text="Components"/>
+            </DockPanel>
+          </Border>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="84,*" Margin="12,2,10,8" IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Classes="Quiet" Text="Entity" VerticalAlignment="Center"/>
+            <TextBox Grid.Column="1" Text="{Binding Level.SelectedLevelEntity.Tag, Mode=TwoWay}" ToolTip.Tip="The name the game's code finds this entity by" AutomationProperties.Name="Entity tag"/>
+          </Grid>
+          <Panel>
+            <theme:EmptyState Title="Nothing selected" Text="Choose an entity in the list or in the picture to see what it is made of."
+                              IsVisible="{Binding Level.SelectedLevelEntity, Converter={x:Static ObjectConverters.IsNull}}"/>
+            <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     KeyboardNavigation.TabNavigation="Continue"
+                     AutomationProperties.Name="Components of the selected entity">
+              <ListBox.Styles>
+                <!-- A form to fill in: the selected one gets an outline, so that its text keeps its colours. -->
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="0"/>
+                  <Setter Property="Margin" Value="2,0,2,8"/>
+                  <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+                </Style>
+                <Style Selector="ListBoxItem Border.Form">
+                  <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+                  <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}"/>
+                  <Setter Property="BorderThickness" Value="1"/>
+                  <Setter Property="CornerRadius" Value="7"/>
+                </Style>
+                <Style Selector="ListBoxItem:selected Border.Form">
+                  <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="Form">
+                  <StackPanel Spacing="8" Margin="10,10,10,4">
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{x:Static vm:LevelDocumentViewModel.ComponentTypes}"
+                              SelectedItem="{Binding Type, Mode=TwoWay}"
+                              FontWeight="SemiBold"
+                              AutomationProperties.Name="Component type"/>
+                    <StackPanel IsVisible="{Binding IsTransform}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Classes="Quiet" Text="Position" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PosX, Mode=TwoWay}" AutomationProperties.Name="Position X">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding PosY, Mode=TwoWay}" AutomationProperties.Name="Position Y">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBlock Grid.Row="1" Classes="Quiet" Text="Scale" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ScaleX, Mode=TwoWay}" AutomationProperties.Name="Scale X">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ScaleY, Mode=TwoWay}" AutomationProperties.Name="Scale Y">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBlock Grid.Row="2" Classes="Quiet" Text="Velocity" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding VelX, Mode=TwoWay}" AutomationProperties.Name="Velocity X">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="X"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding VelY, Mode=TwoWay}" AutomationProperties.Name="Velocity Y">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="Y"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBlock Grid.Row="3" Classes="Quiet" Text="Rotation" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Rotation, Mode=TwoWay}" AutomationProperties.Name="Rotation"/>
+                        <TextBlock Grid.Row="4" Classes="Quiet" Text="Layer" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Layer, Mode=TwoWay}" AutomationProperties.Name="Layer"/>
+                      </Grid>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsAnimation}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*" ColumnSpacing="6">
+                        <TextBlock Classes="Quiet" Text="Name" VerticalAlignment="Center"/>
+                        <!-- Typed freely, with what the game has to choose from: a list would empty the name of an animation that is gone. -->
+                      <AutoCompleteBox Grid.Column="1" Text="{Binding AnimationName, Mode=TwoWay}" FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Which one to draw"
+                                       ItemsSource="{Binding $parent[local:LevelEditor].((vm:LevelEditorViewModel)DataContext).AnimationNames}"
+                                       AutomationProperties.Name="Animation name"/>
+                      </Grid>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsBoundingBox}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto">
+                        <TextBlock Grid.Row="0" Classes="Quiet" Text="Size" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Width, Mode=TwoWay}" AutomationProperties.Name="Box width">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="W"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding Height, Mode=TwoWay}" AutomationProperties.Name="Box height">
+                          <TextBox.InnerLeftContent><TextBlock Classes="Inner" Text="H"/></TextBox.InnerLeftContent>
+                        </TextBox>
+                      </Grid>
+                      <CheckBox Content="Blocks movement" IsChecked="{Binding BlockMovement, Mode=TwoWay}"/>
+                      <CheckBox Content="Blocks vision" IsChecked="{Binding BlockVision, Mode=TwoWay}"/>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsMovement}" Spacing="6">
+                      <Grid ColumnDefinitions="72,*,*" ColumnSpacing="6" RowSpacing="6" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Classes="Quiet" Text="Speed" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Speed, Mode=TwoWay}" AutomationProperties.Name="Speed"/>
+                        <TextBlock Grid.Row="1" Classes="Quiet" Text="Top speed" VerticalAlignment="Center"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding MaxSpeed, Mode=TwoWay}" AutomationProperties.Name="Maximum speed"/>
+                      </Grid>
+                    </StackPanel>
+                    <TextBlock Classes="Quiet" Text="Nothing to set." IsVisible="{Binding IsInput}"/>
+                    <TextBlock Classes="Quiet" Text="This component is edited as JSON." IsVisible="{Binding IsJsonOnly}" TextWrapping="Wrap"/>
+                    <Expander Header="JSON" IsExpanded="False" HorizontalAlignment="Stretch" Margin="-10,0,-6,0">
+                      <TextBox Text="{Binding RawJson, Mode=TwoWay}" AutomationProperties.Name="Component JSON" AcceptsReturn="True"
+                               FontFamily="{DynamicResource CodeFont}" FontSize="12" MinHeight="120" TextWrapping="NoWrap"/>
+                    </Expander>
+                  </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
+        </DockPanel>
+
+        <!-- While the game runs, the level's own entities have nothing to do with the picture. -->
+        <DockPanel IsVisible="{Binding IsShowingGame}">
+          <Border DockPanel.Dock="Top" Classes="PaneHead">
+            <TextBlock Classes="Head" Text="Running entity"/>
+          </Border>
+          <Panel>
+            <theme:EmptyState Title="Nothing selected" Text="Click something in the picture to see what it holds." IsVisible="{Binding !Inspector.HasEntitySelection}"/>
+            <ScrollViewer IsVisible="{Binding Inspector.HasEntitySelection}">
+              <StackPanel Spacing="8" Margin="12,4,12,12">
+                <Grid ColumnDefinitions="84,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+                  <TextBlock Classes="Quiet" Text="Entity"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Inspector.SelectedEntityTag}"/>
+                  <TextBlock Grid.Row="1" Classes="Quiet" Text="Number"/>
+                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Inspector.SelectedEntityId}"/>
+                  <TextBlock Grid.Row="2" Classes="Quiet" Text="Active"/>
+                  <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Inspector.SelectedEntityActive}"/>
+                </Grid>
+                <TextBlock Text="Components" FontWeight="SemiBold" Margin="0,6,0,0"/>
                 <ItemsControl ItemsSource="{Binding Inspector.SelectedEntityComponents}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding}"/>
+                      <TextBlock Text="{Binding}" Margin="0,2"/>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
-            </StackPanel>
-          </Expander>
-          <TextBlock DockPanel.Dock="Top" Text="Components" FontWeight="Bold" Margin="2"/>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
-            <Button Content="+" Width="30" Command="{Binding Level.AddComponentCommand}" AutomationProperties.Name="Add component"/>
-            <Button Content="-" Width="30" Command="{Binding Level.RemoveComponentCommand}" AutomationProperties.Name="Remove component"/>
-          </StackPanel>
-          <ListBox ItemsSource="{Binding Level.SelectedLevelEntity.Components}" SelectedItem="{Binding Level.SelectedLevelComponent}"
-                   AutomationProperties.Name="Components of the selected entity">
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <StackPanel Spacing="6">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="Type:" VerticalAlignment="Center"/>
-                    <ComboBox Width="180"
-                              ItemsSource="{x:Static vm:LevelDocumentViewModel.ComponentTypes}"
-                              SelectedItem="{Binding Type, Mode=TwoWay}"
-                              AutomationProperties.Name="Component type"/>
-                  </StackPanel>
-
-                  <!-- CTransform editor -->
-                  <StackPanel Spacing="4" IsVisible="{Binding IsTransform}">
-                    <TextBlock Text="Transform" FontWeight="Bold"/>
-                    <UniformGrid Columns="2" Rows="4" Margin="0,2,0,0">
-                      <TextBlock Text="Pos X"/>
-                      <TextBox Text="{Binding PosX, Mode=TwoWay}" AutomationProperties.Name="Position X"/>
-                      <TextBlock Text="Pos Y"/>
-                      <TextBox Text="{Binding PosY, Mode=TwoWay}" AutomationProperties.Name="Position Y"/>
-                      <TextBlock Text="Rotation"/>
-                      <TextBox Text="{Binding Rotation, Mode=TwoWay}" AutomationProperties.Name="Rotation"/>
-                      <TextBlock Text="Layer"/>
-                      <TextBox Text="{Binding Layer, Mode=TwoWay}" AutomationProperties.Name="Layer"/>
-                    </UniformGrid>
-                    <UniformGrid Columns="2" Rows="2" Margin="0,2,0,0">
-                      <TextBlock Text="Vel X"/>
-                      <TextBox Text="{Binding VelX, Mode=TwoWay}" AutomationProperties.Name="Velocity X"/>
-                      <TextBlock Text="Vel Y"/>
-                      <TextBox Text="{Binding VelY, Mode=TwoWay}" AutomationProperties.Name="Velocity Y"/>
-                    </UniformGrid>
-                    <UniformGrid Columns="2" Rows="2" Margin="0,2,0,0">
-                      <TextBlock Text="Scale X"/>
-                      <TextBox Text="{Binding ScaleX, Mode=TwoWay}" AutomationProperties.Name="Scale X"/>
-                      <TextBlock Text="Scale Y"/>
-                      <TextBox Text="{Binding ScaleY, Mode=TwoWay}" AutomationProperties.Name="Scale Y"/>
-                    </UniformGrid>
-                  </StackPanel>
-
-                  <!-- CAnimation editor -->
-                  <StackPanel Spacing="4" IsVisible="{Binding IsAnimation}">
-                    <TextBlock Text="Animation" FontWeight="Bold"/>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <TextBlock Text="Name"/>
-                      <TextBox Width="180" Text="{Binding AnimationName, Mode=TwoWay}" AutomationProperties.Name="Animation name"/>
-                    </StackPanel>
-                  </StackPanel>
-
-                  <!-- CBoundingBox editor -->
-                  <StackPanel Spacing="4" IsVisible="{Binding IsBoundingBox}">
-                    <TextBlock Text="Bounding Box" FontWeight="Bold"/>
-                    <UniformGrid Columns="2" Rows="2">
-                      <TextBlock Text="Width"/>
-                      <TextBox Text="{Binding Width, Mode=TwoWay}" AutomationProperties.Name="Box width"/>
-                      <TextBlock Text="Height"/>
-                      <TextBox Text="{Binding Height, Mode=TwoWay}" AutomationProperties.Name="Box height"/>
-                    </UniformGrid>
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                      <CheckBox Content="Block Vision" IsChecked="{Binding BlockVision, Mode=TwoWay}"/>
-                      <CheckBox Content="Block Movement" IsChecked="{Binding BlockMovement, Mode=TwoWay}"/>
-                    </StackPanel>
-                  </StackPanel>
-
-                  <!-- CMovement editor -->
-                  <StackPanel Spacing="4" IsVisible="{Binding IsMovement}">
-                    <TextBlock Text="Movement" FontWeight="Bold"/>
-                    <UniformGrid Columns="2" Rows="2">
-                      <TextBlock Text="Speed"/>
-                      <TextBox Text="{Binding Speed, Mode=TwoWay}" AutomationProperties.Name="Speed"/>
-                      <TextBlock Text="Max Speed"/>
-                      <TextBox Text="{Binding MaxSpeed, Mode=TwoWay}" AutomationProperties.Name="Maximum speed"/>
-                    </UniformGrid>
-                  </StackPanel>
-
-                  <!-- CInput has no fields -->
-                  <TextBlock Text="No properties" IsVisible="{Binding IsInput}" Foreground="#888"/>
-
-                  <!-- Types with no typed form yet are edited as JSON below -->
-                  <TextBlock Text="Edit this component in its JSON."
-                             IsVisible="{Binding IsJsonOnly}" Foreground="#888" TextWrapping="Wrap"/>
-
-                  <Expander Header="Advanced JSON" IsExpanded="False">
-                    <TextBox Text="{Binding RawJson, Mode=TwoWay}" AutomationProperties.Name="Component JSON" AcceptsReturn="True" FontFamily="Consolas, Courier New" FontSize="12" MinHeight="120" TextWrapping="NoWrap"/>
-                  </Expander>
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+            </ScrollViewer>
+          </Panel>
         </DockPanel>
-      </Border>
+      </Panel>
     </Grid>
-  </Grid>
+  </DockPanel>
 </UserControl>

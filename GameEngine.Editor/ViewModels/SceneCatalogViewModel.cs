@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
 using GameEngine.Editor.Magic;
+using GameEngine.Editor.Services;
 using ReactiveUI;
 using ReactiveUI.Binding;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -19,7 +20,8 @@ namespace GameEngine.Editor.ViewModels
 
         private SceneSelectionService? _sceneService;
         private SceneCompilationResult? _lastCompileResult;
-        private bool _scenesLoaded;
+        private string? _loadedProject;
+        private bool _filling;
 
         public SceneCatalogViewModel(
             Func<string?> projectPath,
@@ -69,16 +71,39 @@ namespace GameEngine.Editor.ViewModels
             set
             {
                 this.RaiseAndSetIfChanged(ref _selectedScene, value);
-                if (value != null)
-                {
-                    if (_lastCompileResult != null)
-                    {
-                        var t = _lastCompileResult.SceneTypes.FirstOrDefault(t => t.Name == value);
-                        if (t != null)
-                            SceneSelected?.Invoke(t);
-                    }
-                }
+                if (!_filling && SelectedType is { } type)
+                    SceneSelected?.Invoke(type);
             }
+        }
+
+        /// <summary>The chosen scene as it was last built, or null when there is none to run.</summary>
+        public Type? SelectedType => _lastCompileResult?.SceneTypes.FirstOrDefault(type => type.Name == SelectedScene);
+
+        private DateTime _builtAt;
+
+        /// <summary>When the scenes here were built, which tells whether the code has moved on since.</summary>
+        public DateTime BuiltAt
+        {
+            get => _builtAt;
+            private set
+            {
+                this.RaiseAndSetIfChanged(ref _builtAt, value);
+                this.RaisePropertyChanged(nameof(IsBuilt));
+            }
+        }
+
+        /// <summary>The scenes of the open project have been built, whether or not that worked.</summary>
+        public bool IsBuilt => BuiltAt != default && _loadedProject == _projectPath();
+
+        public bool HasErrors => _diagnostics.Any(problem => problem.IsError);
+
+        private string? _loadProblem;
+
+        /// <summary>Why the project could not be read at all, when that is so.</summary>
+        public string? LoadProblem
+        {
+            get => _loadProblem;
+            private set => this.RaiseAndSetIfChanged(ref _loadProblem, value);
         }
 
         private bool _isBusy;
@@ -92,6 +117,7 @@ namespace GameEngine.Editor.ViewModels
         public ReactiveCommand<Unit, Unit> EditSceneCommand { get; }
 
         public event Action<string>? EditRequested;
+        public event Action<IReadOnlyList<CompileDiagnostic>>? DiagnosticsFound;
         public event Action<Type>? SceneSelected;
         public event Action? ScenesReloading;
 
@@ -102,6 +128,8 @@ namespace GameEngine.Editor.ViewModels
                 _diagnostics.Add(diagnostic);
 
             HasDiagnostics = _diagnostics.Count > 0;
+            DiagnosticsFound?.Invoke(diagnostics);
+            this.RaisePropertyChanged(nameof(HasErrors));
         }
 
         private string NoScenesMessage()
@@ -120,20 +148,37 @@ namespace GameEngine.Editor.ViewModels
 
         public async Task EnsureScenesLoadedAsync()
         {
-            if (_scenesLoaded) return;
+            if (_loadedProject != null && _loadedProject == _projectPath()) return;
             await LoadScenesAsync(forceReload: false);
         }
 
-        private async Task LoadScenesAsync(bool forceReload)
+        public async Task LoadScenesAsync(bool forceReload)
         {
             if (IsBusy) return;
             var projectPath = _projectPath();
             if (projectPath == null) return;
 
+            var chosen = SelectedScene;
+            if (_loadedProject != projectPath)
+            {
+                forceReload = _loadedProject != null;
+                chosen = null;
+            }
+
+            var startedAt = DateTime.UtcNow;
             try
             {
                 IsBusy = true;
-                _status.Message = "Loading scenes...";
+                LoadProblem = null;
+                _loadedProject = projectPath;
+                _status.Message = "Building the game's scenes...";
+                if (PackageRestore.IsNeeded(projectPath))
+                {
+                    _status.Message = "Fetching the packages this game needs. This happens once.";
+                    await PackageRestore.RunAsync(projectPath);
+                    _status.Message = "Building the game's scenes...";
+                }
+
                 if (_sceneService == null || forceReload)
                 {
                     if (_sceneService != null)
@@ -159,22 +204,24 @@ namespace GameEngine.Editor.ViewModels
 
                 ShowDiagnostics(_sceneService.LastDiagnostics);
 
+                // Only building is not a wish to run anything, so choosing here is silent.
+                _filling = true;
                 _scenes.Clear();
                 foreach (var t in compile.SceneTypes.OrderBy(t => t.Name))
                     _scenes.Add(t.Name);
 
-                _scenesLoaded = true;
                 _status.Message = _scenes.Count == 0
                     ? NoScenesMessage()
-                    : $"Loaded {_scenes.Count} scenes{WarningSuffix()}.";
+                    : $"Built {_scenes.Count} {(_scenes.Count == 1 ? "scene" : "scenes")}{WarningSuffix()}.";
 
-                if (SelectedScene == null && _scenes.Count > 0)
-                    SelectedScene = _scenes[0];
+                SelectedScene = chosen != null && _scenes.Contains(chosen) ? chosen
+                    : _scenes.FirstOrDefault(name => name == "MainScene") ?? _scenes.FirstOrDefault();
+                BuiltAt = startedAt;
             }
             catch (SceneCompilationException compileFailure)
             {
                 ShowDiagnostics(compileFailure.Diagnostics);
-                _scenes.Clear();
+                BuiltAt = startedAt;
 
                 var errors = _diagnostics.Count(d => d.IsError);
                 _status.Message = errors == 1 ? "1 compile error." : $"{errors} compile errors.";
@@ -182,10 +229,12 @@ namespace GameEngine.Editor.ViewModels
             catch (Exception ex)
             {
                 ShowDiagnostics([]);
-                _status.Message = $"Could not load scenes: {ex.Message}";
+                LoadProblem = $"The game could not be built: {ex.Message}";
+                _status.Message = LoadProblem;
             }
             finally
             {
+                _filling = false;
                 IsBusy = false;
             }
         }

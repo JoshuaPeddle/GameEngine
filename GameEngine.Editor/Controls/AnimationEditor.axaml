@@ -3,71 +3,99 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="450"
-			 xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
+             xmlns:theme="clr-namespace:GameEngine.Editor.Theme"
+             xmlns:models="clr-namespace:GameEngine.Editor.Models"
+             xmlns:vm="clr-namespace:GameEngine.Editor.ViewModels"
              x:Class="GameEngine.Editor.Controls.AnimationEditor"
-			 x:DataType="vm:AnimationEditorViewModel">
+             x:DataType="vm:AnimationEditorViewModel">
+  <Design.DataContext>
+    <vm:AnimationEditorViewModel />
+  </Design.DataContext>
 
-	<Design.DataContext>
-		<vm:AnimationEditorViewModel />
-	</Design.DataContext>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="220" MinWidth="130" MaxWidth="400" theme:Remember.Size="animations.list"/>
+      <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="200" MinWidth="130" MaxWidth="400" theme:Remember.Size="animations.textures"/>
+      <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="*" MinWidth="280"/>
+    </Grid.ColumnDefinitions>
 
-	<UserControl.Styles>
-		<Style Selector="Button.ControlButton">
-			<Setter Property="FontSize" Value="22"/>
-			<Setter Property="FontWeight" Value="Bold"/>
-			<Setter Property="Foreground" Value="#DDD"/>
-			<Setter Property="Background" Value="#3A3A3A"/>
-		</Style>
-		<Style Selector="TextBox.TexInput">
-			<Setter Property="FontSize" Value="22"/>
-			<Setter Property="FontWeight" Value="Bold"/>
-		</Style>
-		<Style Selector="CheckBox.ChkAnimate">
-			<Setter Property="FontSize" Value="22"/>
-			<Setter Property="FontWeight" Value="Bold"/>
-		</Style>
-	</UserControl.Styles>
+    <DockPanel Background="{DynamicResource RaisedBrush}">
+      <Border DockPanel.Dock="Top" Classes="PaneHead">
+        <TextBlock Classes="Head" Text="{Binding Animations.Count, StringFormat='Animations  {0}'}"/>
+      </Border>
+      <Panel>
+        <theme:EmptyState Icon="Animation" Title="No animations yet" Text="An animation shows one texture, whole or cut into frames. Choose a texture to make one." IsVisible="{Binding !Animations.Count}"/>
+        <ListBox ItemsSource="{Binding Animations}" SelectedItem="{Binding SelectedAnimation, Mode=TwoWay}" AutomationProperties.Name="Animations">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="models:Animation">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Width="40" Height="40" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource GroundBrush}">
+                  <Image Source="{Binding Texture.Bitmap^}" Margin="3" StretchDirection="DownOnly" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Classes="Small Quiet" Text="{Binding FrameCount, StringFormat='Frames: {0}'}"/>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Panel>
+    </DockPanel>
 
-	<Grid ColumnDefinitions="200,1,150,1,*" Margin="4">
-		<Border  Grid.Column="0">
-			<ListBox ItemsSource="{Binding Animations}">
-				<ListBox.ItemTemplate>
-					<DataTemplate>
-						<StackPanel Orientation="Vertical">
-							<TextBlock Text="{Binding Name}" Margin="0,0,10,0"/>
-							<Image Source="{Binding Texture.Bitmap^}" Width="100" Height="100" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-						</StackPanel>
-					</DataTemplate>
-				</ListBox.ItemTemplate>
-			</ListBox>
-		</Border>
-		<GridSplitter Grid.Column="1"  Background="#444" ResizeDirection="Columns"/>
-		<Border Grid.Column="2" >
-			<ListBox ItemsSource="{Binding Textures}" SelectedItem="{Binding SelectedTexture}">
-				<ListBox.ItemTemplate>
-					<DataTemplate>
-						<StackPanel Orientation="Vertical">
-							<TextBlock Text="{Binding Name}" Margin="0,0,10,0"/>
-							<Image Source="{Binding Bitmap^}" Width="100" Height="100" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-						</StackPanel>
-					</DataTemplate>
-				</ListBox.ItemTemplate>
-			</ListBox>
-		</Border>
-		<GridSplitter Grid.Column="3"  Background="#444" ResizeDirection="Columns"/>
-		<Border Grid.Column="4">
-			<Grid ColumnDefinitions="*" RowDefinitions="60,*"  Margin="0"  RenderOptions.BitmapInterpolationMode="HighQuality">
-				<Border Background="#2A2A2A">
-					<StackPanel Orientation="Horizontal" Spacing="10">
-						<Button Margin="10,0,0,0" Classes="ControlButton" Command="{Binding SaveAnimationCommand}">Save</Button>
-						<TextBox Classes="TexInput" PlaceholderText="Animation Name" Text="{Binding AnimationName}" Width="300" Margin="0,10,0,10"/>
-						<TextBox Classes="TexInput" PlaceholderText="Frame Count" Text="{Binding FrameCount}" Width="130" Margin="0,10,0,10"/>
-						<TextBox Classes="TexInput" PlaceholderText="Frame Delay(ms)" Text="{Binding FrameDelay}" Width="130" Margin="0,10,0,10"/>
-						<CheckBox Classes="ChkAnimate" IsChecked="{Binding Animate}">Animate</CheckBox>
-					</StackPanel>
-				</Border>
-				<Image Grid.Row="1" Grid.Column="1" Source="{Binding Image}"  RenderOptions.BitmapInterpolationMode="HighQuality"/>
-			</Grid>
-		</Border>
-	</Grid>
+    <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between animations and textures"/>
+
+    <DockPanel Grid.Column="2" Background="{DynamicResource RaisedBrush}">
+      <Border DockPanel.Dock="Top" Classes="PaneHead">
+        <TextBlock Classes="Head" Text="From texture"/>
+      </Border>
+      <ListBox ItemsSource="{Binding Textures}" SelectedItem="{Binding SelectedTexture}" AutomationProperties.Name="Textures to make an animation from">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="models:Texture">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Border Width="32" Height="32" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource GroundBrush}">
+                <Image Source="{Binding Bitmap^}" Margin="2" StretchDirection="DownOnly" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+              </Border>
+              <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <GridSplitter Grid.Column="3" Width="4" ResizeDirection="Columns" AutomationProperties.Name="Border between textures and preview"/>
+
+    <DockPanel Grid.Column="4">
+      <Border DockPanel.Dock="Top" Classes="Toolbar">
+        <WrapPanel ItemSpacing="14" LineSpacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <TextBlock Classes="Quiet" Text="Name" VerticalAlignment="Center"/>
+            <TextBox Text="{Binding AnimationName}" Width="170" AutomationProperties.Name="Animation name"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <TextBlock Classes="Quiet" Text="Frames" VerticalAlignment="Center"/>
+            <TextBox Text="{Binding FrameCount}" Width="56" ToolTip.Tip="How many pictures lie side by side in the texture" AutomationProperties.Name="Frame count"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <TextBlock Classes="Quiet" Text="Each for" VerticalAlignment="Center"/>
+            <TextBox Text="{Binding FrameDelay}" Width="64" AutomationProperties.Name="Frame delay in milliseconds">
+              <TextBox.InnerRightContent><TextBlock Classes="Inner" Text="ms" Margin="0,0,8,0"/></TextBox.InnerRightContent>
+            </TextBox>
+          </StackPanel>
+          <CheckBox IsChecked="{Binding Animate}" Content="Animate"/>
+          <Button Classes="Primary" Command="{Binding SaveAnimationCommand}" Content="Save animation" ToolTip.Tip="Adds it to the game, or replaces the one with this name"/>
+        </WrapPanel>
+      </Border>
+      <Panel Background="{DynamicResource GroundBrush}">
+        <theme:EmptyState Icon="Animation" Title="Choose a texture" Text="Then say how many frames it holds. The animation plays here."
+                          IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNull}}"/>
+        <Border Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource CheckerBrush}"
+                IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <Image Source="{Binding Image}" RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="Animation preview"/>
+        </Border>
+      </Panel>
+    </DockPanel>
+  </Grid>
 </UserControl>

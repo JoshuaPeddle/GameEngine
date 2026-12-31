@@ -1,4 +1,5 @@
-﻿using GameEngine.Editor.Models;
+using GameEngine.Editor.Magic;
+using GameEngine.Editor.Models;
 using GameEngine.Editor.Services;
 using GameEngine.Editor.Operations.Workspace;
 using ReactiveUI;
@@ -6,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Unit = ReactiveUI.Primitives.RxVoid;
@@ -15,10 +17,10 @@ namespace GameEngine.Editor.ViewModels
     public enum EditorTab
     {
         Project,
-        Textures,
-        Animations,
         Level,
         Code,
+        Textures,
+        Animations,
         Images
     }
 
@@ -41,6 +43,9 @@ namespace GameEngine.Editor.ViewModels
             AnimationEditor = new AnimationEditorViewModel(this);
             LevelEditor = new LevelEditorViewModel(this);
             Live = new LiveProjectViewModel(this);
+            Game = new GameStateViewModel(this);
+            LevelEditor.SceneCatalog.DiagnosticsFound += found => Code.Problems = found;
+            Game.PropertyChanged += (_, _) => this.RaisePropertyChanged(nameof(NoProblemsText));
         }
 
         public AssetEditorViewModel()
@@ -55,12 +60,17 @@ namespace GameEngine.Editor.ViewModels
             AnimationEditor = new AnimationEditorViewModel();
             LevelEditor = new LevelEditorViewModel(this);
             Live = new LiveProjectViewModel(this);
+            Game = new GameStateViewModel(this);
+            LevelEditor.SceneCatalog.DiagnosticsFound += found => Code.Problems = found;
+            Game.PropertyChanged += (_, _) => this.RaisePropertyChanged(nameof(NoProblemsText));
         }
 
         private string? _assetsRevision;
         private string? _assetsFolder;
 
         public LiveProjectViewModel Live { get; }
+
+        public GameStateViewModel Game { get; }
 
         public CodeWorkspaceViewModel Code { get; } = new();
 
@@ -72,6 +82,99 @@ namespace GameEngine.Editor.ViewModels
             get => _selectedTab;
             set => this.RaiseAndSetIfChanged(ref _selectedTab, value);
         }
+
+        private bool _showsProblems;
+
+        /// <summary>The pane below shows what the last build found, and not what an assistant did.</summary>
+        public bool ShowsProblems
+        {
+            get => _showsProblems;
+            set => this.RaiseAndSetIfChanged(ref _showsProblems, value);
+        }
+
+        public void ShowProblems()
+        {
+            ShowsProblems = false;
+            ShowsProblems = true;
+        }
+
+        public string NoProblemsText => LevelEditor.SceneCatalog.LoadProblem
+            ?? LevelEditor.Fault
+            ?? (LevelEditor.SceneCatalog.IsBuilt ? "The last build found no problems." : "Press Build to check the game's code.");
+
+        /// <summary>Goes to the line a problem is on.</summary>
+        public void OpenProblem(CompileDiagnostic problem)
+        {
+            if (problem.FilePath.Length > 0 && Code.GoTo(problem.FilePath, problem.Line))
+                SelectedTab = (int)EditorTab.Code;
+        }
+
+        private string _unsavedSummary = string.Empty;
+
+        /// <summary>What would be lost if the editor closed now, or nothing.</summary>
+        public string UnsavedSummary
+        {
+            get => _unsavedSummary;
+            private set
+            {
+                this.RaiseAndSetIfChanged(ref _unsavedSummary, value);
+                this.RaisePropertyChanged(nameof(HasUnsavedWork));
+            }
+        }
+
+        public bool HasUnsavedWork => UnsavedNames().Any();
+
+        private bool _asksBeforeClosing;
+
+        /// <summary>The window was asked to close while there is unsaved work, and waits for a decision.</summary>
+        public bool AsksBeforeClosing
+        {
+            get => _asksBeforeClosing;
+            set => this.RaiseAndSetIfChanged(ref _asksBeforeClosing, value);
+        }
+
+        /// <summary>
+        /// Saves everything that can be. What somebody else changed meanwhile is not replaced, so
+        /// there may be unsaved work left afterwards; then the place it belongs to says why.
+        /// </summary>
+        public async Task<bool> SaveAllAsync()
+        {
+            if (LevelEditor.Level.HasUnsavedChanges)
+                LevelEditor.Level.SaveLevelFileCommand.Execute().Subscribe(Theme.Nothing.Instance);
+            foreach (var document in Code.Unsaved)
+                await document.SaveAsync();
+            if (HasUnsavedAssets)
+                await ProjectEditor.SaveProject();
+            LookForUnsavedWork();
+            return !HasUnsavedWork;
+        }
+
+        private IEnumerable<string> UnsavedNames()
+        {
+            if (LevelEditor.Level.HasUnsavedChanges)
+                yield return Path.GetFileName(LevelEditor.Level.LevelFilePath) ?? "a level";
+            foreach (var document in Code.Unsaved)
+                yield return Path.GetFileName(document.FilePath);
+            if (HasUnsavedAssets)
+                yield return "the list of textures and animations";
+        }
+
+        public void LookForUnsavedWork()
+        {
+            var names = UnsavedNames().ToList();
+            UnsavedSummary = names.Count switch
+            {
+                0 => string.Empty,
+                <= 2 => $"Not saved: {string.Join(" and ", names)}",
+                _ => $"Not saved: {names[0]} and {names.Count - 1} more"
+            };
+        }
+
+        /// <summary>The folder that holds this game and others, as far as can be told. The samples are the editor's own.</summary>
+        public string? GamesFolder => ProjectEditor.ProjectFolderPath is { Length: > 0 } project && File.Exists(project)
+            && !project.StartsWith(SampleGames.FolderFor(EditorSettings.Current.Folder), StringComparison.Ordinal)
+            ? Path.GetDirectoryName(Operations.Projects.GameProject.RootOf(project))
+            : null;
 
         private bool _loadingAssets;
         private AssetCollection _savedAssets = new([], [], []);
@@ -137,7 +240,7 @@ namespace GameEngine.Editor.ViewModels
         /// </summary>
         public async Task CheckAssetsAsync()
         {
-            if (_checkingAssets || AssetsChangedOutside || !AssetsChangedOnDisk())
+            if (_checkingAssets || AssetsChangedOutside || !AssetsChangedOnDisk() && !HasNewerPictures())
                 return;
 
             if (HasUnsavedAssets)
@@ -145,6 +248,10 @@ namespace GameEngine.Editor.ViewModels
             else
                 await TryReloadAssetsAsync(evenIfUnsaved: false);
         }
+
+        // A picture can be drawn again without anything changing in the list that names it.
+        private bool HasNewerPictures() => !HasUnsavedAssets && _savedAssets.Textures.Any(texture =>
+            texture.Written != default && File.Exists(texture.Path) && File.GetLastWriteTimeUtc(texture.Path) != texture.Written);
 
         private bool _checkingAssets;
 

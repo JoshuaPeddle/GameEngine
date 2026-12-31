@@ -55,10 +55,6 @@ public partial class ImageGeneratorControl : UserControl
         GenerateButton = this.FindControl<Button>("GenerateButton");
         SaveButton = this.FindControl<Button>("SaveButton");
 
-        if (PromptTextBox != null)
-            PromptTextBox.Text =
-                "A small, hyper-realistic floating glass marble containing a lush green miniature world inside. Forests, mossy hills, tiny rivers, and glowing plants, all enclosed within the translucent sphere. Beautiful lighting, soft reflections, shallow depth of field, macro photography, photorealistic, high detail, 8k";
-
         if (SamplerComboBox != null)
             SamplerComboBox.SelectedIndex = 2;
     }
@@ -200,9 +196,7 @@ public partial class ImageGeneratorControl : UserControl
     private void ShowStatus(string message, bool isError = false)
     {
         StatusTextBlock.Text = message;
-        StatusTextBlock.Foreground = isError 
-            ? Avalonia.Media.Brushes.Red 
-            : Avalonia.Media.Brushes.LightBlue;
+        StatusTextBlock.Classes.Set("Failed", isError);
         StatusTextBlock.IsVisible = true;
     }
 

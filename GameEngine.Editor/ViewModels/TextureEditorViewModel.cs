@@ -1,10 +1,12 @@
-﻿using Avalonia.Media.Imaging;
+using Avalonia.Media.Imaging;
 using GameEngine.Editor.Models;
+using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.Services;
 using ReactiveUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Unit = ReactiveUI.Primitives.RxVoid;
 
@@ -31,7 +33,33 @@ public class TextureEditorViewModel : ViewModelBase
         OpenImageCommand = ReactiveCommand.CreateFromTask(OpenImage);
         CloseImageCommand = ReactiveCommand.CreateFromTask(CloseImage);
         ImportTextureCommand = ReactiveCommand.CreateFromTask(ImportTexture);
+        Textures.CollectionChanged += (_, _) => LookForWanted();
     }
+
+    private string? _wanted;
+
+    /// <summary>
+    /// Shows the texture made from a file, now or as soon as it is in the list: somebody else has
+    /// only just written it.
+    /// </summary>
+    public void ShowPicture(string file)
+    {
+        _wanted = file;
+        LookForWanted();
+    }
+
+    private void LookForWanted()
+    {
+        if (_wanted is not { } wanted || Textures.FirstOrDefault(texture => IsSameFile(texture.Path, wanted)) is not { } found)
+            return;
+
+        // It may be replaced by a newer picture in a moment, so it stays wanted.
+        SelectedTexture = found;
+        _wanted = wanted;
+    }
+
+    private static bool IsSameFile(string one, string other) =>
+        one.Length > 0 && ConfinedFolder.RealPath(one) == ConfinedFolder.RealPath(other);
 
     public TextureEditorViewModel() // Designer constructor
     {
@@ -59,10 +87,61 @@ public class TextureEditorViewModel : ViewModelBase
             this.RaiseAndSetIfChanged(ref _image, value);
             this.RaisePropertyChanged(nameof(ImageDimensions));
             this.RaisePropertyChanged(nameof(ImportButtonEnabled));
+            TellWhatIsShown();
         }
     }
 
-    public string ImageDimensions => Image != null ? $"{ImageWidth}x{ImageHeight}" : string.Empty;
+    private Texture? _selectedTexture;
+
+    /// <summary>The texture of the game that is looked at, while no new picture is being added.</summary>
+    public Texture? SelectedTexture
+    {
+        get => _selectedTexture;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _selectedTexture, value);
+            if (value != null)
+                _wanted = null;
+            TellWhatIsShown();
+            _ = MeasureAsync(value);
+        }
+    }
+
+    public Task<Bitmap>? Shown => Image ?? SelectedTexture?.Bitmap;
+
+    public bool IsShowingTexture => Image == null && SelectedTexture != null;
+
+    public bool IsShowingNothing => Shown == null;
+
+    private string _selectedDimensions = string.Empty;
+    public string SelectedDimensions
+    {
+        get => _selectedDimensions;
+        private set => this.RaiseAndSetIfChanged(ref _selectedDimensions, value);
+    }
+
+    private void TellWhatIsShown()
+    {
+        this.RaisePropertyChanged(nameof(Shown));
+        this.RaisePropertyChanged(nameof(IsShowingTexture));
+        this.RaisePropertyChanged(nameof(IsShowingNothing));
+    }
+
+    private async Task MeasureAsync(Texture? texture)
+    {
+        SelectedDimensions = string.Empty;
+        try
+        {
+            if (texture?.Bitmap != null && await texture.Bitmap is { } bitmap && SelectedTexture == texture)
+                SelectedDimensions = $"{bitmap.PixelSize.Width} x {bitmap.PixelSize.Height}";
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or ArgumentException)
+        {
+            SelectedDimensions = "cannot be read";
+        }
+    }
+
+    public string ImageDimensions => Image != null ? $"{ImageWidth} x {ImageHeight}" : string.Empty;
 
     public double ImageWidth
     {

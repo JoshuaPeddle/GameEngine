@@ -222,7 +222,7 @@ detail and live highlights from the same code.
 
 ## In the editor
 
-The graph sits beside the code editor, on the Code tab. The **Graph** button below hides it.
+The graph sits beside the code editor, in the Code view. The **Graph** button below hides it.
 
 - **It follows the file being edited.** A scene's file shows that scene. Any other file shows the
   scene on screen if that uses it, or else the nearest one that does.
