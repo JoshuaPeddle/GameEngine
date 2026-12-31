@@ -223,7 +223,7 @@ The tools have to be installed where the games are made. An assistant that can s
 }
 ```
 
-Signing in has to work with a key and without a question, and the other computer must not print a greeting. Nobody has tried this yet. Whoever can use that entry can run code on the other computer.
+Signing in has to work with a key and without a question, and the other computer must not print a greeting. Nobody has tried this yet. Whoever can use that entry can run code on the other computer. `setup json --write` on this computer leaves such an entry as it is and says so.
 
 ### It has no MCP at all
 

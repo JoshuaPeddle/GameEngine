@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.Operations;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
 
@@ -391,7 +392,60 @@ public class CommandLineTests
 
         Assert.That((written.ExitCode, there, removed.ExitCode), Is.EqualTo((0, true, 0)), written.Errors + removed.Errors);
         Assert.That(written.Output, Does.Contain("to the new file"));
-        Assert.That(JsonNode.Parse(File.ReadAllText(file))!.AsObject(), Is.Empty);
+        Assert.That((File.Exists(file), File.Exists(file + ".before")), Is.EqualTo((false, false)), "nothing is left of what it made");
+    }
+
+    [Test]
+    public void SetupDoesNotTurnAServerElsewhereIntoOneHere()
+    {
+        const string text = """{ "mcpServers": { "gameengine": { "command": "ssh", "args": ["studio", "/home/me/.dotnet/tools/gameengine", "mcp", "--projects", "/home/me/Games"] } } }""";
+        var file = _temporary.Write("elsewhere/client.json", text);
+
+        var (code, _, errors) = Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var untouched = File.ReadAllText(file);
+        var replaced = Program("setup", "json", "--write", file, "--projects", _temporary.Path, "--replace");
+
+        Assert.That((code, untouched, replaced.ExitCode), Is.EqualTo((1, text, 0)));
+        Assert.That(errors, Does.Contain("ssh studio").And.Contain("--replace"));
+        Assert.That(Entry(file)["command"]!.GetValue<string>(), Is.Not.EqualTo("ssh"));
+    }
+
+    [Test]
+    public async Task AnEngineMovesOnlyWhatIsReallyListed()
+    {
+        const string list = """
+            <Project>
+              <ItemGroup>
+                <!-- <PackageVersion Include="SkiaSharp" Version="4.1.0" /> -->
+                <PackageVersion Version="0.0.9" Include="GameEngine.Core" />
+                <PackageVersion Version="4.151.1" Include="SkiaSharp" />
+                <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaVersion)" />
+                <PackageVersion Include="Avalonia" Version="[12.0.0,13)" />
+              </ItemGroup>
+            </Project>
+            """;
+        _temporary.Write("listed/Listed/Listed.slnx", "<Solution />");
+        _temporary.Write("listed/Listed/Listed.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
+        _temporary.Write("listed/Listed/engine-packages/GameEngine.Core.0.0.9.nupkg", "old");
+        var file = _temporary.Write("listed/Listed/Directory.Packages.props", list);
+        await using var session = new EditorSession(new EditorSessionOptions
+        {
+            ProjectsFolder = Path.Combine(_temporary.Path, "listed"), StateFolder = Path.Combine(_temporary.Path, "listed-state"), EnginePackages = _packages
+        });
+        var project = await session.OpenAsync("Listed");
+        var raised = new List<string>();
+
+        var changes = EngineUpgrade.Change(project, session.Packages!, raised);
+        var after = System.Text.Encoding.UTF8.GetString(changes.Single(change => change.Path == "Directory.Packages.props").Content!);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(EngineUpgrade.VersionOf(project), Is.EqualTo("0.0.9"));
+            Assert.That(after, Does.Contain("<!-- <PackageVersion Include=\"SkiaSharp\" Version=\"4.1.0\" /> -->"));
+            Assert.That(after, Does.Contain($"Version=\"{session.Packages!.Version}\" Include=\"GameEngine.Core\""));
+            Assert.That(after, Does.Not.Contain("4.151.1").And.Contain("$(SkiaVersion)").And.Contain("[12.0.0,13)"));
+            Assert.That(raised, Has.Count.EqualTo(3).And.One.StartsWith("SkiaSharp went from 4.151.1").And.One.StartsWith("SkiaSharp.NativeAssets.Linux stays at $(SkiaVersion)").And.One.StartsWith("Avalonia stays at [12.0.0,13)"));
+        });
     }
 
     [Test]
@@ -435,6 +489,9 @@ public class CommandLineTests
         var again = Program("setup", "json", "--write", file);
         Program("setup", "json", "--write", file, "--projects", _temporary.Path, "--replace");
         var replaced = Arguments();
+        File.WriteAllText(file, """{ "mcpServers": { "gameengine": { "command": "C:\\Tools\\gameengine.exe", "args": ["mcp", "--projects"] } } }""");
+        Program("setup", "json", "--write", file, "--projects", _temporary.Path);
+        var withoutFolder = Arguments();
         File.WriteAllText(file, """{ "mcpServers": { "gameengine": { "command": "wrapper", "args": ["--quiet"] } } }""");
         var (code, _, errors) = Program("setup", "json", "--write", file);
 
@@ -446,6 +503,7 @@ public class CommandLineTests
             Assert.That(again.Output, Does.Contain("already has"));
             Assert.That(replaced, Is.EqualTo(new[] { "mcp", "--projects", _temporary.Path }));
             Assert.That((code, File.ReadAllText(file).Contains("wrapper")), Is.EqualTo((1, true)));
+            Assert.That(withoutFolder, Is.EqualTo(new[] { "mcp", "--projects", _temporary.Path }));
             Assert.That(errors, Does.Contain("--quiet").And.Contain("--replace"));
         });
     }
