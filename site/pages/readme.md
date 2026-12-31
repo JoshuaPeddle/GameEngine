@@ -30,15 +30,25 @@ Prefer to do it by hand? [The steps are below](#set-it-up-by-hand).
 
 This is for people who are at home on a command line. You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0){{^published}} and git{{/published}}.
 
-**Install**
+### Install
 
 {{> install}}
 
-**Connect Claude Code or Codex**
+### Connect your assistant
 
 {{> connect}}
 
-Any other client that starts a stdio MCP server works too: [setup for each client]({{site}}agents/). Then start a new session and ask it to run `doctor`, which checks what your computer can do.
+**Any other assistant, your own or your company's**
+
+It works if the assistant can start a program on your computer and use it through MCP. Put this entry in the file where it keeps its MCP servers, with your own paths. `{{command}} setup json --projects ~/Games` prints it with the paths filled in, and `{{command}} setup json --write <file> --projects ~/Games` adds it to the file for you.
+
+{{> entry}}
+
+Where that file is, clients that name things differently, long calls, lists of allowed tools and what to do without MCP: [your own or your company's assistant]({{site}}agents.md#your-own-or-your-companys-assistant).
+
+### Check it
+
+`{{command}} doctor --config <file>` starts the server as that file says, and names what is wrong. Then start a new session and ask the assistant to run `doctor`. It should tell you what your computer can and cannot build.
 
 ## If you write C# yourself
 

@@ -4,12 +4,13 @@ Every client gets the same words and nothing else, so that a difference between 
 something about the tools. A tool that only one of them can use is a fault of the tool.
 
 usage: trial.py --server <command> --command-line <command> --out <folder> --client <client>
-                [--ideas 1,2] [--minutes 25] [--score-only]
+                [--ideas 1,2] [--minutes 25] [--model <name>] [--no-window] [--score-only]
 
-  --server        the MCP server, as one shell-quoted command without options
+  --server        the MCP server, as one shell-quoted command up to "mcp"
   --command-line  the same operations as commands, used to check the result
   --client        claude, codex, or any command with {prompt} and {config}, where {config} becomes
                   a file with an "mcpServers" entry
+  --no-window     do not start the finished game, which opens its window for some seconds
 
 It spends the plan or the credit of the account the client is signed in to.
 """
@@ -29,12 +30,13 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-def client_command(client, prompt, config, server):
+def client_command(client, model, prompt, config, server):
+    chosen = ["--model", model] if model else []
     if client == "claude":
-        return ["claude", "-p", prompt, "--mcp-config", str(config), "--strict-mcp-config", "--setting-sources", "", "--tools", "",
+        return ["claude", "-p", prompt, *chosen, "--mcp-config", str(config), "--strict-mcp-config", "--setting-sources", "", "--tools", "",
                 "--allowedTools", "mcp__game", "--no-session-persistence", "--output-format", "stream-json", "--verbose"]
     if client == "codex":
-        return ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
+        return ["codex", "exec", *chosen, "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
                 "-c", f"mcp_servers.game.command={json.dumps(server[0])}", "-c", f"mcp_servers.game.args={json.dumps(server[1:])}",
                 "-c", "mcp_servers.game.default_tools_approval_mode=\"approve\"", "-c", "mcp_servers.game.tool_timeout_sec=330", prompt]
     return [part.replace("{prompt}", prompt).replace("{config}", str(config)) for part in shlex.split(client)]
@@ -52,7 +54,7 @@ def run(args, idea, folder):
 
     started = time.time()
     with open(folder / "client.jsonl", "wb") as said, open(folder / "client.err", "wb") as errors:
-        client = subprocess.Popen(client_command(args.client, prompt, config, server), cwd=folder / "empty", stdin=subprocess.DEVNULL,
+        client = subprocess.Popen(client_command(args.client, args.model, prompt, config, server), cwd=folder / "empty", stdin=subprocess.DEVNULL,
                                   stdout=said, stderr=errors, start_new_session=True)
         try:
             code = client.wait(args.minutes * 60)
@@ -144,12 +146,12 @@ def score(args, idea, folder):
         "project": projects[0] if projects else None,
         "tests": f"{tests.get('passed', 0)}/{tests.get('passed', 0) + tests.get('failed', 0)}" if "passed" in tests else tests.get("error", "none")[:80],
         "compiles": bool(tests.get("passed") or tests.get("failed")),
-        "starts": starts(folder, projects[0]) if projects else None,
+        "starts": starts(folder, projects[0]) if projects and not args.no_window else None,
         "calls": len(calls), "refused": sum(refused.values()), "refused by tool": dict(refused.most_common()),
         "used": dict(collections.Counter(asked["name"] for _, asked in calls.values()).most_common()),
         "last call": last, "tokens": tokens(folder / "client.jsonl"), "refusals": errors,
     }
-    result["finished"] = result["exit"] == 0 and result["compiles"] and tests.get("succeeded") is True and result["starts"] is True
+    result["finished"] = result["exit"] == 0 and result["compiles"] and tests.get("succeeded") is True and (result["starts"] is True or args.no_window)
     (folder / "score.json").write_text(json.dumps(result, indent=2))
     return result
 
@@ -160,6 +162,8 @@ def main():
         parser.add_argument(name, required=True)
     parser.add_argument("--ideas", default="1,2,3,4,5")
     parser.add_argument("--minutes", type=float, default=25)
+    parser.add_argument("--model")
+    parser.add_argument("--no-window", action="store_true")
     parser.add_argument("--score-only", action="store_true")
     args = parser.parse_args()
 

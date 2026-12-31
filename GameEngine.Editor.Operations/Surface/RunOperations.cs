@@ -26,13 +26,13 @@ internal sealed class RunOperations(EditorSession session)
         return session.Jobs.RunAsync("Compiling", project.State.Jobs, waitSeconds, async (progress, stop) =>
         {
             var outcome = await project.Builder.BuildAsync(progress, stop);
-            return DescribeBuild(outcome, ContentCheck.Run(project));
+            return SuggestLooking(project, DescribeBuild(outcome, ContentCheck.Run(project)));
         }, cancellation);
     }
 
     [Operation("play_start", "Start playing a scene or level", OpenWorld = true,
         Example = """{"steps":[{"hold":["Right"],"ticks":60},{"hold":["Space"],"ticks":5},{"ticks":30,"screenshot":true}]}""")]
-    [Description("Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.")]
+    [Description("Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played, timings, and which code is slow when some is. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running.")]
     public Task<OperationResult> Start(
         [Description("Scene class name.")] string? scene = null,
         [Description("Level to show without a scene, like levels/level1.json.")] string? level = null,
@@ -63,6 +63,7 @@ internal sealed class RunOperations(EditorSession session)
             : Recorded(project, recording, scene ?? level ?? (object?)seed ?? tickRate ?? width ?? height, steps ?? []);
 
         project.Player.Check(plan);
+        EngineUpgrade.RequirePlayable(project, session.Packages);
         return session.Jobs.RunAsync("Starting the game", project.State.Jobs, waitSeconds, async (progress, stop) =>
         {
             var sources = SourceState.Of(project);
@@ -70,6 +71,7 @@ internal sealed class RunOperations(EditorSession session)
             if (build.Assembly == null)
                 return DescribeBuild(build, []);
 
+            await project.Builder.FetchWhatPlayingNeedsAsync(build.Assembly, progress, stop);
             progress.Latest = "Running the game.";
             var response = await project.Player.StartAsync(
                 build.Assembly, plan, view ?? new PlayView(), screenshot ?? true, TimeSpan.FromSeconds(DefaultPlaySeconds), stop, sources);
@@ -139,7 +141,7 @@ internal sealed class RunOperations(EditorSession session)
             var summary = outcome.Errors.Count > 0 ? $"The tests did not compile: {Count(outcome.Errors.Count, "error")}."
                 : outcome.Succeeded ? $"All {Count(outcome.Passed, "test")} passed."
                 : $"{outcome.Failed} of {outcome.Passed + outcome.Failed} tests failed.";
-            return OperationResult.Of(summary, new
+            return SuggestLooking(project, OperationResult.Of(summary, new
             {
                 outcome.Succeeded,
                 outcome.Passed,
@@ -152,7 +154,7 @@ internal sealed class RunOperations(EditorSession session)
                 errorsNotShown = NotShown(outcome.Errors.Count, MaxDiagnostics),
                 warnings = outcome.Warnings.Count > 0 ? outcome.Warnings.Take(MaxDiagnostics) : null,
                 warningsNotShown = NotShown(outcome.Warnings.Count, MaxDiagnostics)
-            });
+            }));
         }, cancellation);
     }
 
@@ -167,6 +169,18 @@ internal sealed class RunOperations(EditorSession session)
     [Operation("job_cancel", "Stop a running job", Idempotent = true)]
     [Description("Stops a running build, test run or package job and the processes it started.")]
     public OperationResult Cancel([Description("The job id.")] string job) => session.Jobs.Cancel(job);
+
+    // Tests and compilers pass a game whose parts lie on top of each other. Said once, because more
+    // would only be in the way.
+    private static OperationResult SuggestLooking(OpenProject project, OperationResult result)
+    {
+        if (project.Player.WasSeen || project.Player.WasAskedToLook || result.Data["succeeded"]?.GetValue<bool>() != true)
+            return result;
+
+        project.Player.WasAskedToLook = true;
+        result.Data["suggestion"] = "Nobody has looked at this game in this session. play_start plays it and returns a picture, which shows what a compiler and tests cannot.";
+        return result;
+    }
 
     private const string Waiting =
         "Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait.";
@@ -218,6 +232,7 @@ internal sealed class RunOperations(EditorSession session)
 
         if (response.Images.Length > 0)
         {
+            project.Player.WasSeen = true;
             ChangeJournal.Replace(project.State.LastPicture, response.Images[^1].Png);
             data["screenshots"] = JsonSerializer.SerializeToNode(
                 response.Images.Select(image => new { image.Tick, looks = PictureInWords.Of(image.Png) }), OperationJson.Options);

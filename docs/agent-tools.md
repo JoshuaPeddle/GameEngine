@@ -11,7 +11,7 @@ New here? Start with the [agent guide](agent-guide.md).
 | [`project_create`](#project_create) | Create a game project | changes |
 | [`project_open`](#project_open) | Open a project | changes |
 | [`project_inspect`](#project_inspect) | Look over the open project | reads |
-| [`project_configure`](#project_configure) | Change name, identifiers, version, orientation or icon | changes |
+| [`project_configure`](#project_configure) | Change name, identifiers, version, orientation, icon or engine | changes |
 | [`engine_reference`](#engine_reference) | Look up the engine | reads |
 | [`doctor`](#doctor) | Check what this machine can do | reads, uses the network |
 | [`files_find`](#files_find) | List or search files | reads |
@@ -74,9 +74,9 @@ No arguments.
 
 ## project_configure
 
-Change name, identifiers, version, orientation or icon. *changes.*
+Change name, identifiers, version, orientation, icon or engine. *changes.*
 
-Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Undoable.
+Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Can also move the game to the engine this server brings. Undoable.
 
 Arguments:
 
@@ -86,6 +86,7 @@ Arguments:
 - `buildNumber` (integer): Whole number that has to go up with every store upload.
 - `orientation` (one of `any`, `landscape`, `portrait`)
 - `icon` (string): Path in the project of a square picture for the app icon, at least 512 pixels, better 1024. Every platform's icon is made from it.
+- `updateEngine` (boolean): Use the engine that comes with this server, in place of the one the game was made with. Run the tests afterwards.
 
 ## engine_reference
 
@@ -288,7 +289,7 @@ Arguments:
 
 Start playing a scene or level. *changes, uses the network.*
 
-Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {"steps":[{"hold":["Right"],"ticks":60},{"hold":["Space"],"ticks":5},{"ticks":30,"screenshot":true}]}
+Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played, timings, and which code is slow when some is. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {"steps":[{"hold":["Right"],"ticks":60},{"hold":["Space"],"ticks":5},{"ticks":30,"screenshot":true}]}
 
 Arguments:
 

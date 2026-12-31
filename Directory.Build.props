@@ -3,6 +3,12 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- What is handed out does not say in whose folder it was built. Tests look for their own files. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and !$(MSBuildProjectName.EndsWith('Tests'))">
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+  </PropertyGroup>
+
   <PropertyGroup Label="Package identity">
     <VersionPrefix>0.1.0</VersionPrefix>
     <Authors>Joshua Peddle</Authors>

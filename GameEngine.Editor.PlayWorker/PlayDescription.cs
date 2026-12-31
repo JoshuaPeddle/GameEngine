@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using GameEngine.Core;
 using GameEngine.Core.Components;
+using SkiaSharp;
 
 namespace GameEngine.Editor.PlayWorker;
 
@@ -118,7 +119,50 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         foreach (var component in entity.Components.Values.OrderBy(component => component.GetType().Name, StringComparer.Ordinal))
             described[component.GetType().Name] = WithoutDefaults(Members(component, typeof(Component)));
 
+        // Where its picture ends up, which follows from four other values in three places.
+        if (Drawn(entity) is { } drawn)
+            described["CAnimation"]!["drawn"] = new JsonObject
+            {
+                ["x"] = Number(drawn.Left), ["y"] = Number(drawn.Top), ["width"] = Number(drawn.Width), ["height"] = Number(drawn.Height)
+            };
+
         return described;
+    }
+
+    private static SKRect? Drawn(Entity entity)
+    {
+        if (!entity.TryGetComponent<CAnimation>(out var animation) || !animation.ShouldDraw || !entity.TryGetComponent<CTransform>(out var transform))
+            return null;
+
+        var size = SpriteGeometry.DrawSize(new Vec2(animation.Animation.frameWidth, animation.Animation.frameHeight), transform.Scale);
+        return SKRect.Create((float)(entity.Center.X - size.X / 2), (float)(entity.Center.Y - size.Y / 2), (float)size.X, (float)size.Y);
+    }
+
+    /// <summary>
+    /// Pictures far larger than the screen, which are mostly painted at double size to look sharp and
+    /// then not scaled down. With a camera a large picture is a world to move through.
+    /// </summary>
+    public IEnumerable<string> TooLarge()
+    {
+        const float far = 1.5f;
+        const int plain = 4;
+        var entities = engine.EntityManager.GetEntities();
+        if (entities.Any(entity => entity.TryGetComponent<CCamera>(out _)))
+            yield break;
+
+        foreach (var group in entities.GroupBy(entity => entity.Tag))
+        {
+            foreach (var entity in group)
+            {
+                if (Drawn(entity) is not { } drawn || drawn.Width < far * scene.VirtualWidth || drawn.Height < far * scene.VirtualHeight
+                    || (entity.TryGetComponent<CAnimation>(out var picture) && picture.Animation.frameWidth <= plain))
+                    continue;
+
+                yield return string.Create(CultureInfo.InvariantCulture,
+                    $"The picture of '{group.Key}' is drawn {drawn.Width:0}x{drawn.Height:0}, and the screen is {scene.VirtualWidth}x{scene.VirtualHeight}, so most of it cannot be seen. A picture painted larger to look sharp needs a CTransform.Scale that brings it back, such as 0.5 for double size.");
+                break;
+            }
+        }
     }
 
     // Nearly every entity has these values, and repeating them hides the ones that matter.

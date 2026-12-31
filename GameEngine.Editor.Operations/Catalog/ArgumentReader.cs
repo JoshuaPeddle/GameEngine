@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GameEngine.Editor.PlayWorker;
 
 namespace GameEngine.Editor.Operations.Catalog;
 
@@ -71,6 +72,10 @@ internal static class ArgumentReader
 
             return items;
         }
+
+        // A place written as a pair of numbers.
+        if (node is JsonArray { Count: 2 } pair && type == typeof(PlayPoint))
+            node = new JsonObject { ["x"] = pair[0]?.DeepClone(), ["y"] = pair[1]?.DeepClone() };
 
         if (node is not JsonObject properties)
             return node;

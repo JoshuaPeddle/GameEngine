@@ -47,21 +47,52 @@ public static class GraphMetrics
         string line = "";
         foreach (var word in text.Split(' '))
         {
-            string candidate = line.Length == 0 ? word : line + " " + word;
-            if (line.Length > 0 && font.MeasureText(candidate) > width)
+            string between = line.Length == 0 ? "" : " ";
+            foreach (var part in Parts(word, font, width))
             {
-                lines.Add(line);
-                line = word;
+                string candidate = line + between + part;
+                if (line.Length > 0 && font.MeasureText(candidate) > width)
+                {
+                    lines.Add(line);
+                    line = part;
+                }
+                else line = candidate;
+                between = "";
             }
-            else line = candidate;
         }
         lines.Add(line);
         if (lines.Count > maximumLines)
         {
             lines.RemoveRange(maximumLines, lines.Count - maximumLines);
-            lines[^1] += "…";
+            string last = lines[^1];
+            while (last.Length > 1 && font.MeasureText(last + "…") > width) last = last[..^1];
+            lines[^1] = last + "…";
         }
         return lines;
+    }
+
+    // A word that is wider than the line, as code has them, may be broken where a reader would
+    // pause, and anywhere when that is not enough.
+    private static IEnumerable<string> Parts(string word, SKFont font, float width)
+    {
+        if (font.MeasureText(word) <= width) return [word];
+        var parts = new List<string>();
+        int from = 0;
+        for (int i = 1; i <= word.Length; i++)
+        {
+            if (i < word.Length && "(.,;/".IndexOf(word[i - 1]) < 0) continue;
+            string part = word[from..i];
+            while (part.Length > 1 && font.MeasureText(part) > width)
+            {
+                int fits = Math.Max(1, font.BreakText(part, width));
+                if (fits >= part.Length) break;
+                parts.Add(part[..fits]);
+                part = part[fits..];
+            }
+            parts.Add(part);
+            from = i;
+        }
+        return parts;
     }
 
     private static SKFont Face(GraphRow row) => row.Kind is RowKind.Code or RowKind.Detail ? CodeFont : TextFont;

@@ -116,7 +116,7 @@ public class PlayTests
     [Test]
     public async Task AGameThatOnlyTalksAboutAnOverflowIsBelieved()
     {
-        using var game = await Start("System.Console.OpenStandardError().Write(System.Text.Encoding.UTF8.GetBytes(\"Stack overflow.\\nhow deep can it go\\n\")); System.Threading.Thread.Sleep(50); Environment.Exit(1);");
+        using var game = await Start("System.Console.OpenStandardError().Write(System.Text.Encoding.UTF8.GetBytes(\"Stack overflow.\\nhow deep can it go\\nStack overflow.\\n   at Game.Told(Int32)\\n\")); System.Threading.Thread.Sleep(50); Environment.Exit(1);");
         await Tick(game);
 
         Assert.That(game.Problem, Does.StartWith("The game closed by itself").And.Contain("how deep can it go"));

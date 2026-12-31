@@ -259,6 +259,91 @@ public class EditorServerTests
             Is.EqualTo(("game_build", "The game compiles.")));
     }
 
+    // What an assistant shipped: art painted at double size, and only some of it scaled back.
+    [Test]
+    public async Task APicturePaintedTooLargeIsSeenInTheState()
+    {
+        await WriteScene("Sharp", """
+                private static CAnimation Picture(int width, int height) => new(new Animation(new SkiaSharp.SKBitmap(width, height), 1, 0));
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    e.CreateEntity("backdrop").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2))).With(Picture(VirtualWidth * 2, VirtualHeight * 2));
+                    e.CreateEntity("button").With(new CTransform(new Vec2(100, 50))).With(Picture(80, 40));
+                    e.CreateEntity("card").With(new CTransform(new Vec2(300, 200)) { Scale = new Vec2(0.5, 0.5) }).With(Picture(80, 40));
+                    e.CreateEntity("wash").With(new CTransform(new Vec2(0, 0)) { Scale = new Vec2(9000, 9000) }).With(Picture(1, 1));
+                }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Sharp", steps = new object[] { new { tap = new[] { 100, 50 } } } });
+        var later = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await Undo();
+
+        string Drawn(string tag) => state["entities"]!.AsArray().Single(entity => entity!["tag"]!.GetValue<string>() == tag)!["CAnimation"]!["drawn"]!.ToJsonString();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Drawn("button"), Is.EqualTo("""{"x":60,"y":30,"width":80,"height":40}"""));
+            Assert.That(Drawn("card"), Is.EqualTo("""{"x":280,"y":190,"width":40,"height":20}"""));
+            Assert.That(state["notes"]!.AsArray(), Has.Count.EqualTo(1));
+            Assert.That(state["notes"]![0]!.GetValue<string>(), Does.Contain("'backdrop' is drawn 640x360, and the screen is 320x180"));
+            Assert.That(later["notes"], Is.Null, "once is enough");
+        });
+    }
+
+    [Test]
+    public async Task WhoeverNeverLookedIsAskedToOnce()
+    {
+        await using var blind = await EditorServer.StartAsync(Projects, Path.Combine(_temporary.Path, "state-blind"));
+        await blind.DoAsync("project_open", new { name = "Hopper" });
+
+        var first = await blind.DoAsync("game_build", new { });
+        var second = await blind.DoAsync("game_build", new { });
+        await blind.DoAsync("play_start", new { });
+
+        await using var looking = await EditorServer.StartAsync(Projects, Path.Combine(_temporary.Path, "state-looking"));
+        await looking.DoAsync("project_open", new { name = "Hopper" });
+        await looking.DoAsync("play_start", new { });
+        var after = await looking.DoAsync("tests_run", new { });
+
+        Assert.That(first["suggestion"]!.GetValue<string>(), Does.Contain("play_start"));
+        Assert.That((second["suggestion"], after["suggestion"]), Is.EqualTo(((object?)null, (object?)null)));
+    }
+
+    [Test]
+    public async Task SlowCodeIsNamedAndOtherCodeIsNot()
+    {
+        await WriteScene("Slow", """
+                private double _sum;
+                public bool Calm { get; set; }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    for (var index = 0; index < 1500; index++)
+                        e.CreateEntity("dot").With(new CTransform(new Vec2(index, 0)));
+                    i.OnPressed(GeKeys.Space, () => Calm = true);
+                }
+                public override void Update(EntityManager entities, SystemContainer systems, double seconds)
+                {
+                    for (var round = 0; !Calm && round < 400; round++)
+                    {
+                        foreach (var entity in entities.GetEntities())
+                            _sum += entity.GetComponent<CTransform>().Position.X;
+                    }
+                }
+            """);
+
+        var slow = await _server.DoAsync("play_start", new { scene = "Slow", steps = new[] { new { ticks = 60 } } });
+        await _server.DoAsync("play_step", new { steps = new[] { new { hold = new[] { "Space" }, ticks = 5 } } });
+        var calm = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 120 } } });
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(slow["slowScripts"], Is.Not.Null, slow["timings"]?.ToJsonString());
+            Assert.That(slow["slowScripts"]!["causes"]!.ToJsonString(), Does.Contain("Slow.Update"));
+            Assert.That(slow["notes"]!.ToJsonString(), Does.Contain("slowScripts"));
+            Assert.That(calm["slowScripts"], Is.Null);
+        });
+    }
+
     [Test]
     public async Task ASeedReachesASceneThatTakesOne()
     {
@@ -620,6 +705,66 @@ public class EditorServerTests
         var listed = (await process.StandardOutput.ReadToEndAsync()).Trim().Split('\n').Select(name => name.Trim());
 
         Assert.That(listed, Is.EquivalentTo((await _server.Client.ListToolsAsync()).Select(tool => tool.Name)));
+    }
+
+    // The tool is updated on its own; a game moves when someone says so, and can move back.
+    [Test]
+    public async Task AGameMovesToTheEngineOfTheServerWhenAsked()
+    {
+        var projects = Directory.CreateDirectory(Path.Combine(_temporary.Path, "games-older")).FullName;
+        await using var server = await EditorServer.StartAsync(projects, Path.Combine(_temporary.Path, "state-older"));
+        await server.DoAsync("project_create", new { name = "Older", empty = true });
+        var folder = Path.Combine(projects, "Older");
+        var ours = (await server.DoAsync("project_open", new { name = "Older" }))["engine"]!.GetValue<string>();
+
+        // An older game: another version, and one package fewer than engines have now.
+        const string old = "0.0.9";
+        foreach (var package in Directory.EnumerateFiles(Path.Combine(folder, "engine-packages")))
+            File.Move(package, package.Replace(ours, old));
+        File.Delete(Path.Combine(folder, "engine-packages", $"GameEngine.Audio.Sdl.{old}.nupkg"));
+        var versions = Path.Combine(folder, "Directory.Packages.props");
+        var fresh = await File.ReadAllTextAsync(versions);
+        await File.WriteAllLinesAsync(versions, (await File.ReadAllLinesAsync(versions)).Where(line => !line.Contains("Audio.Sdl")).Select(line => line.Replace(ours, old)));
+
+        // SkiaSharp from before its last update, which the game uses too, and Avalonia ahead of the engine.
+        await File.WriteAllTextAsync(versions, System.Text.RegularExpressions.Regex.Replace(await File.ReadAllTextAsync(versions), "(SkiaSharp[^\"]*\" Version=\")[^\"]+", "${1}4.151.1")
+            .Replace("Include=\"Avalonia.iOS\" Version=\"", "Include=\"Avalonia.iOS\" Version=\"9"));
+        var older = await File.ReadAllTextAsync(versions);
+        await File.WriteAllTextAsync(Path.Combine(folder, "src", "Older", "UsesSkia.cs"), "public static class UsesSkia { public static GameEngine.Core.Animation Dot() => new(new SkiaSharp.SKBitmap(1, 1), 1, 0); }");
+
+        var opened = await server.DoAsync("project_open", new { name = "Older" });
+        var tooOld = await server.FailAsync("play_start", new { });
+        var moved = await server.DoAsync("project_configure", new { updateEngine = true });
+        var after = await File.ReadAllTextAsync(versions);
+        var tested = await server.DoAsync("tests_run", new { });
+        await server.DoAsync("undo", new { });
+        var undone = await File.ReadAllTextAsync(versions);
+        var back = await server.DoAsync("project_open", new { name = "Older" });
+
+        // And one that is ahead of this server.
+        foreach (var package in Directory.EnumerateFiles(Path.Combine(folder, "engine-packages")))
+            File.Move(package, package.Replace(old, "99.0.0"));
+        await File.WriteAllTextAsync(versions, (await File.ReadAllTextAsync(versions)).Replace(old, "99.0.0"));
+        var ahead = await server.DoAsync("project_open", new { name = "Older" });
+        var backwards = await server.DoAsync("project_configure", new { updateEngine = true });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(opened["summary"]!.GetValue<string>(), Does.Contain("built with engine 0.0.9").And.Contain("updateEngine"));
+            Assert.That(tooOld, Is.EqualTo("Older has engine 0.0.9, and playing needs " + Operations.Projects.EngineUpgrade.OldestPlayable
+                + " or newer: call project_configure with {\"updateEngine\":true} to move it to " + ours + ", which undo takes back."));
+            Assert.That(moved["engine"]!.GetValue<string>(), Is.EqualTo(ours));
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain($"moved from engine 0.0.9 to {ours}").And.Contain("Directory.Packages.props").And.Not.Contain("Warning"));
+            Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));
+            Assert.That(backwards["summary"]!.GetValue<string>(), Does.StartWith("Warning: the game went back from engine 99.0.0"));
+            Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain("With it, SkiaSharp went from 4.151.1 to "));
+            Assert.That(after, Does.Contain("Include=\"Avalonia.iOS\" Version=\"9"), "what is ahead stays");
+            Assert.That(after.Split('\n'), Has.Length.EqualTo(older.Split('\n').Length), "no line that the game did not have");
+            Assert.That(after, Does.Contain(fresh.Split('\n').Single(line => line.Contains("Include=\"SkiaSharp\"")).Trim()));
+            Assert.That(undone, Is.EqualTo(older));
+            Assert.That(back["engine"]!.GetValue<string>(), Is.EqualTo(old), "undo takes it back");
+        });
     }
 
     [Test]

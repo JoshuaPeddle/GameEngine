@@ -20,7 +20,7 @@ description: Set up {{name}} in Claude Code, Codex or any stdio MCP client, make
 {{/published}}
 - A folder for games, such as `~/Games`. It is made if it does not exist. It cannot be your home folder or a whole disk.
 - A connection to nuget.org for the first build of a game.
-- About {{^published}}1.5 GB{{/published}}{{#published}}500 MB{{/published}} of disk space, and more once you build packages.
+- About {{^published}}3.5 GB{{/published}}{{#published}}2.5 GB{{/published}} of disk space, measured with one game made and packaged for the desktop. 2 GB of it are .NET packages, which other projects share{{^published}}, and 0.8 GB are the source and its build{{/published}}. Packages for phones need more.
 - macOS or Linux. Windows is meant to work and has not been tested.
 
 You do not need a display, a graphics card, an account or an API key.
@@ -29,17 +29,17 @@ You do not need a display, a graphics card, an account or an API key.
 
 {{> install}}
 
-{{^published}}
-A note about verifying workloads at the end is harmless. The last line of output names the folder. Check it:
+Then look at what your computer can do:
 
 ```bash
-{{launch}} --help
+{{command}} doctor
 ```
 
-It prints the options and exits. If it prints an error instead, see [mistakes and recovery](#mistakes-and-recovery).
-{{/published}}
+It says how to fix what is missing. A gap for Android or iOS does not matter for a desktop game. `{{command}} prepare` fetches everything new games need, for work without a network later.
 
 ## 2. Connect your client
+
+`{{command}} setup --projects ~/Games` prints the entry for Claude Code, Codex and any other client, with your own full paths. `{{command}} setup claude --write --projects ~/Games` adds it, and so does `codex` in place of `claude`. `--remove` in place of `--write` takes it out again. The rest of this part does the same by hand.
 
 The server speaks MCP on its standard input and output. The client starts it. There is no port and nothing to keep running.
 
@@ -64,53 +64,141 @@ codex mcp add {{command}} -- {{launch}} --projects ~/Games
 
 ```toml
 [mcp_servers.{{command}}]
-command = "{{launchCommand}}"
-args = [{{launchArgs}}, "--projects", "/Users/you/Games"]
+command = "/Users/you/.dotnet/tools/{{command}}"
+args = [{{toolArgs}}, "--projects", "/Users/you/Games"]
 startup_timeout_sec = 30
 ```
 
 Codex ends a tool call after 60 seconds unless `tool_timeout_sec` says otherwise. The server answers within about 45 seconds and hands longer work to `job_wait`, so the default is enough as long as you do not ask for a longer `waitSeconds`.
 
-### Any other stdio MCP client
+### Any other client
 
-Most clients take a JSON entry like this one. The file it goes in, and the name of the outer key, depend on the client:
+See [your own or your company's assistant](#your-own-or-your-companys-assistant).
+
+### No MCP client
+
+Every tool is also a command that takes JSON and prints JSON. This makes a game, reads the engine's overview, checks the game, plays one second of it and runs its tests:
+
+```bash
+{{command}} project_create '{ "name": "MyGame" }' --projects ~/Games
+{{command}} engine_reference '{ "topics": ["overview"] }' --projects ~/Games
+{{command}} game_build --projects ~/Games --project MyGame
+{{command}} play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }' --projects ~/Games --project MyGame --images ~/Games
+{{command}} tests_run --projects ~/Games --project MyGame
+```
+
+- **A game ends with its command**, so `play_step` finds no running game. Give `play_start` all the steps, or continue where the last one stopped by adding `"recording": "last"`.
+- **Screenshots are files.** The answer names each one under `images`. Without `--images` they go to the temporary folder.
+- **To see the commands**, use `{{command}} operations`, and `{{command}} operations play_start` for the arguments of one.
+- A command that was refused prints an `error` that says what to do.
+
+## Your own or your company's assistant
+
+Any assistant works that can start a program on your computer and speak MCP with it over standard input and output. It needs one entry in its settings. This prints the entry with your own paths:
+
+```bash
+{{command}} setup json --projects ~/Games
+```
+
+{{> entry}}
+
+### Where does the entry go?
+
+In the file where the assistant keeps its MCP servers. Ask the assistant itself: "In which file do you keep your MCP servers, and what does an entry look like?" Or search its help for "MCP". If you know the file, this puts the entry into it, or makes the file if there is none yet, and then starts the server from what the file says:
+
+```bash
+{{command}} setup json --write <file> --projects ~/Games
+{{command}} doctor --config <file>
+```
+
+Comments, other servers and everything else outside this entry stay as they are. Running `--write` again keeps what you added to the entry by hand, the server's own options included: it changes only where the program is, and the games folder if you give `--projects`, and it lists what it changed. `--replace` writes the entry anew. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
+
+### The file looks different
+
+- **Another outer key.** Most files say `mcpServers`. Some say `servers`. Use the one that is already there, and put only the inner part, from `"{{command}}"` on, into it. `setup json --write` finds `servers` by itself when the file already keeps such entries there. For any other word, add `--key <word>`.
+- **Other names inside.** Some want `"type": "stdio"` in the entry as well, or the command and its arguments in one list. Copy the shape of an entry that works.
+- **No file, only a form.** Enter the command and each argument by itself: `mcp`, `--projects`, and the folder.
+
+### It does not start
+
+`{{command}} doctor --config <file>` starts the server exactly as the file says, and names what is wrong. Most often it is the path.
+
+Use complete paths. The assistant starts the program without a shell, so `~`, `$HOME` and `%USERPROFILE%` mean nothing there. `which {{command}}` on a Mac or on Linux, and `where {{command}}` on Windows, print the path. In JSON every backslash is written twice. If `{{command}} doctor` works in a terminal and the assistant still fails, it probably cannot find `dotnet`: give the entry an `env` with a `PATH` that holds the folder `which dotnet` names, if your assistant allows that.
+
+### How long may a call take?
+
+Allow at least 60 seconds. A call answers within about 45 seconds. Longer work goes on as a job, and the assistant asks for its result with `job_wait`. Only a call with a larger `waitSeconds` takes longer, up to 300 seconds; 330 covers that. The setting has a different name in every assistant, such as `timeout`, `timeoutSeconds` or `tool_timeout_sec`, and some count in milliseconds. Leave it out if you do not know its name. If you know it, let the tool write it: `setup json --write <file> --timeout-key <name>` adds 330, or 330000 when the name ends in `ms`. If your assistant counts in milliseconds under another name, correct the number yourself.
+
+### Each tool has to be allowed by name
+
+Then the entry alone is not enough: the assistant starts the server and refuses every tool. Look at another entry in the file, or at its comments, for the field that holds the names, and add it to this entry by hand after `--write`.
+
+These are all {{toolCount}}. `{{command}} setup names` prints them too, one to a line and in one line with commas. Some assistants put the server's name in front, such as `{{command}}__doctor`. If the other entries in the file do not, leave it out. If they do, `setup names --prefix {{command}}__` prints them that way.
+
+```json
+{{toolNames}}
+```
+
+These only read, so they are the ones to allow without a question:
+
+```json
+{{readingTools}}
+```
+
+### It allows only a few tools
+
+Then try these {{coreCount}}. They are a suggestion, chosen from what assistants used in ten games. We have not tested whether they are enough by themselves. Keep `job_wait` in any set: without it, the result of a long build cannot be collected.
+
+```json
+{{coreTools}}
+```
+
+### It cannot see pictures
+
+The game's state comes as text with every answer, and pictures are described in words too. So an assistant can make a game without seeing it, and cannot judge how it looks. Look at the game yourself. `"screenshot": false` in `play_start` and `play_step` leaves pictures out.
+
+### Its answers may only be short
+
+One answer has at most 60,000 characters, and usually far fewer. If that is too many for your assistant, it can ask for less: `lines` in `files_read`, `limit` in `level_read`, `view` in `play_start` and `play_step`, and one topic at a time in `engine_reference`. `view` also takes `imageSize`, for smaller pictures.
+
+### It runs on another computer
+
+The tools have to be installed where the games are made. An assistant that can start `ssh` can start them there. The entry is the same, with `ssh` as the command. The address here is made up:
 
 ```json
 {
   "mcpServers": {
     "{{command}}": {
-      "command": "{{launchCommand}}",
-      "args": [{{launchArgs}}, "--projects", "/Users/you/Games"]
+      "command": "ssh",
+      "args": ["-T", "you@games.example.com", "/home/you/.dotnet/tools/{{command}}", {{toolArgs}}, "--projects", "/home/you/Games"]
     }
   }
 }
 ```
 
-Use full paths. Clients start the server without a shell, so `~` is not expanded for the program itself. In VS Code the outer key is `servers`, in `.vscode/mcp.json`.
+Signing in has to work with a key and without a question, and the other computer must not print a greeting. Nobody has tried this yet. Whoever can use that entry can run code on the other computer. `setup json --write` on this computer leaves such an entry as it is and says so.
 
-### No MCP client
+### It has no MCP at all
 
-Every tool is also a command that takes JSON and prints JSON.{{^published}} Run these in the folder you cloned. The first one also compiles, so it takes about a minute.{{/published}} This makes a game, reads the engine's overview, checks the game, plays one second of it and runs its tests:
+If it can run commands, it can do everything from [the command line](#no-mcp-client). If it can only talk, it cannot make a game with these tools.
+
+### Check that it works
+
+First without the assistant. This reads the entry from the file, starts the server as it says, lists the tools and makes one harmless call:
 
 ```bash
-{{^published}}
-play() { dotnet run --project GameEngine.Editor.Cli -- --projects ~/Games "$@"; }
-play --engine-packages ~/.{{command}}/mcp/engine-packages project_create '{ "name": "MyGame" }'
-{{/published}}
-{{#published}}
-play() { {{command}} --projects ~/Games "$@"; }
-play project_create '{ "name": "MyGame" }'
-{{/published}}
-play engine_reference '{ "topics": ["overview"] }'
-play --project MyGame game_build
-play --project MyGame --images ~/Games play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }'
-play --project MyGame tests_run
+{{command}} doctor --config <file>
 ```
 
-- **A game ends with its command**, so `play_step` finds no running game. Give `play_start` all the steps, or continue where the last one stopped by adding `"recording": "last"`.
-- **Screenshots are files.** The answer names each one under `images`. Without `--images` they go to the temporary folder.
-- **To see the commands**, use `play operations`, and `play operations play_start` for the arguments of one.
-- A command that was refused prints an `error` that says what to do.
+Four lines that begin with `ok` are right: `entry`, `start`, `tools` and `call`. A line that begins with `missing` says what to change. **This does not check your assistant's own rules**, such as a list of allowed tools or a time limit that is too short.
+
+Then with the assistant. Restart it, or start a new session, whichever makes it read its settings again. First ask "Which {{command}} tools do you have?" It should name {{toolCount}}, or as many as you allowed. Then ask:
+
+> Use the {{command}} tools. Run doctor. Then look up the topic "overview" with engine_reference and tell me in two sentences what a scene does. Do not make anything yet.
+
+**A good answer** says how many checks found a gap and names it, for example a missing part for iOS, and says that creating, playing and testing work. Then it says that a scene builds its entities in `Initialize` and reacts in `Update`. Nothing in your games folder has changed.
+
+**If it says that it has no such tools,** it did not read the entry, or does not allow the tools: start it again, and check the file it reads and its list of allowed tools. **If it answers in general words about games,** it did not call the tools: ask which tools it has. **If it reports an error,** look it up under [mistakes and recovery](#mistakes-and-recovery).
 
 ## 3. Make a game
 
@@ -150,12 +238,7 @@ Within that:
 
 ### The command is not found
 
-{{#published}}
-`dotnet tool install --global` puts commands in `~/.dotnet/tools`, or `%USERPROFILE%\.dotnet\tools` on Windows. A shell that was already open, and most desktop apps, do not look there. Give the client the full path, such as `/Users/you/.dotnet/tools/{{command}}`.
-{{/published}}
-{{^published}}
-The client could not find `dotnet`. Desktop apps often have a shorter `PATH` than your shell. Run `which dotnet` and give the client that full path.
-{{/published}}
+`dotnet tool install --global` puts commands in `~/.dotnet/tools`, or `%USERPROFILE%\.dotnet\tools` on Windows. A shell that was already open, and most desktop apps, do not look there. Open a new shell, and give the client the full path, such as `/Users/you/.dotnet/tools/{{command}}`. The server itself needs to find `dotnet`: `{{command}} doctor` says so when it cannot.
 
 ### The client says the server failed to start or timed out
 
@@ -166,7 +249,6 @@ Run the same command in a terminal with `--help` in place of the options. If tha
 | `--projects is needed: the folder that holds your games.` | Add `--projects` and a folder. |
 | `... is too broad to be the projects folder.` | Choose a folder that holds only games, not your home folder or a disk. |
 | `You must install or update .NET to run this application.` | Install the .NET 10 SDK. |
-| `The application to execute does not exist` | The path to the program is wrong, or has a `~` that nothing expanded. Use the full path. |
 
 In Codex, raise `startup_timeout_sec`. In Claude Code, start it with `MCP_TIMEOUT=60000 claude`.
 
@@ -210,15 +292,16 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 `history` lists what was done, and `undo` takes back one change at a time.
 
+## Update it
+
+`dotnet tool update` changes the tool and none of your games: each one keeps the engine it was made with. `project_open` says when the two differ, and `project_configure` with `updateEngine` moves the game. `undo` takes that back.
+
 ## Remove it
 
-1. Run `claude mcp remove {{command}} --scope user` or `codex mcp remove {{command}}`.
-{{#published}}
+1. Run `{{command}} setup claude --remove`, or `codex` in place of `claude`. For any other assistant, `{{command}} setup json --remove <file>`.
 2. Run `dotnet tool uninstall --global {{id}}`.
-{{/published}}
-{{^published}}
-2. Delete `~/.{{command}}` and the folder you cloned.
-{{/published}}
-3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux.
+3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux.{{^published}} Delete `~/.{{command}}` and the folder you cloned.{{/published}} The next two are easily forgotten.
+4. Delete the copy of your assistant's settings from before the first change, if you do not need it. It lies beside them and ends in `.before`.
+5. NuGet keeps the packages it fetched in `~/.nuget/packages`, about 2 GB, for all .NET projects on the computer. To remove only the engine, delete the folders there that are named like the files in a game's `engine-packages` folder. If you have no other .NET projects, `dotnet nuget locals all --clear` empties it.
 
-Your games stay in the games folder. They do not need the tools to build: each one carries its own copy of the engine.
+Your games stay in the games folder. They do not need the tool to build: each one carries its own copy of the engine.

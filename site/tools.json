@@ -1,5 +1,5 @@
 {
-  "instructions": "Makes 2D games with GameEngine, from a new project to a tested game. Paths are relative to the open project. engine_reference 'overview' explains how a game is written for this engine. play_start and play_step run the game without a window and return screenshots and state. Every change to a project can be undone. Builds and tests that take long answer with a job id for job_wait.",
+  "instructions": "Makes 2D games, from a new project to a tested package. Paths are relative to the open project. engine_reference 'overview' explains how a game is written for this engine. play_start and play_step run the game without a window and return screenshots and state. Get a first version that can be played early, look at it, and improve it from there. Every change to a project can be undone. Builds and tests that take long answer with a job id for job_wait.",
   "tools": [
     {
       "name": "project_create",
@@ -88,8 +88,8 @@
     },
     {
       "name": "project_configure",
-      "title": "Change name, identifiers, version, orientation or icon",
-      "description": "Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Undoable.",
+      "title": "Change name, identifiers, version, orientation, icon or engine",
+      "description": "Sets the game's display name, store identifier, version, build number, orientation or icon in every platform's own files at once. Only what is given changes. Can also move the game to the engine this server brings. Undoable.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -120,12 +120,16 @@
           "icon": {
             "type": "string",
             "description": "Path in the project of a square picture for the app icon, at least 512 pixels, better 1024. Every platform's icon is made from it."
+          },
+          "updateEngine": {
+            "type": "boolean",
+            "description": "Use the engine that comes with this server, in place of the one the game was made with. Run the tests afterwards."
           }
         },
         "additionalProperties": false
       },
       "annotations": {
-        "title": "Change name, identifiers, version, orientation or icon",
+        "title": "Change name, identifiers, version, orientation, icon or engine",
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
@@ -943,7 +947,7 @@
     {
       "name": "play_start",
       "title": "Start playing a scene or level",
-      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played and timings. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {\"steps\":[{\"hold\":[\"Right\"],\"ticks\":60},{\"hold\":[\"Space\"],\"ticks\":5},{\"ticks\":30,\"screenshot\":true}]}",
+      "description": "Builds the game and starts a scene in a separate process with no window, paused at tick 0, then runs any steps given. Returns a screenshot and the game's state: scene properties, entities (values at their usual default are left out), faults, log output, sounds played, timings, and which code is slow when some is. Without a scene it starts the one the game ships with. A level starts on its own, without scene code. Time only passes in steps, so the same steps give the same result. Replaces a game that is already running. Example: {\"steps\":[{\"hold\":[\"Right\"],\"ticks\":60},{\"hold\":[\"Space\"],\"ticks\":5},{\"ticks\":30,\"screenshot\":true}]}",
       "inputSchema": {
         "type": "object",
         "properties": {
