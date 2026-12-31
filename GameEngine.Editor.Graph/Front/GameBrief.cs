@@ -27,5 +27,8 @@ public sealed record BriefSection(BriefPart Part, string Title, string? Note, IR
 // Everything on it is read from the code, and where the code does not say, neither does it.
 public sealed record GameBrief(string Title, IReadOnlyList<string> Opening, StateMachine? Round, IReadOnlyList<BriefSection> Story, IReadOnlyList<BriefSection> Sections, string Foot)
 {
+    // Where a line leads that is about all of it.
+    public const string WholeScene = "scene";
+
     public IEnumerable<BriefSection> All => Story.Concat(Sections);
 }

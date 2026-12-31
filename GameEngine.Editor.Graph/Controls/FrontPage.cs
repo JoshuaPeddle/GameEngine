@@ -36,7 +36,6 @@ public sealed class FrontPage : UserControl
         AutomationProperties.SetName(picture, "The game shortly after it starts");
         AutomationProperties.SetName(stages, "The stages of the game");
         stages.Selected += (node, _) => { if (node != null && Brief?.All.SelectMany(s => s.Lines).FirstOrDefault(l => l.Target == node.Id) is { } line) Chosen?.Invoke(line); };
-        stages.SizeChanged += (_, _) => stages.Fit(whole: true);
         pictureSide.Children.AddRange([picture, takePicture, aboutPicture]);
     }
 

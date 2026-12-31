@@ -608,6 +608,7 @@ public sealed class LogicPanel : UserControl
     private void GoTo(BriefLine line)
     {
         Open(new LogicPage.Overview());
+        if (line.Target == GameBrief.WholeScene) return;
         if (Canvas.Graph?.Nodes.FirstOrDefault(n => n.Id == line.Target) is { Style: NodeStyle.State } stage)
         {
             Highlight(stage, null);

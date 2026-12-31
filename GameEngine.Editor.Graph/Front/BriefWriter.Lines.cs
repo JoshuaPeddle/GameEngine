@@ -30,7 +30,10 @@ public sealed partial class BriefWriter
             if (facts.Moves.TryGetValue(first.Event.Id, out var moves) && IsPlain(first.Event) && (first.IsHeld || Called(first.Event) == null || moves.Any(m => Thing(m) != "something")))
             {
                 string things = Words.List(moves.Select(Thing).Distinct().Take(3).ToList(), "and");
-                lines.Add(line with { Text = things == "something" ? "move" : first.IsHeld ? $"move {things}" : $"set how {things} {(moves.Select(Thing).Distinct().Count() > 1 ? "move" : "moves")}", Step = moves[0].Source });
+                var told = line with { Text = things == "something" ? "move" : first.IsHeld ? $"move {things}" : $"set how {things} {(moves.Select(Thing).Distinct().Count() > 1 ? "move" : "moves")}", Step = moves[0].Source };
+                // What all of these keys ask first is said. Anything that only some of them ask leaves its mark.
+                var asked = group.SelectMany(c => steps.Where(s => s.Owner == c.Event.Id && s.Step is ActionStep a && Tells(a))).Select(s => s.Rule).DistinctBy(r => string.Join('\n', r.Select(n => n.Whole))).ToList();
+                lines.Add(asked is [var same] ? Rule(told, same, null, _ => true) : told with { IsShort = asked.Count > 1, Rule = asked.SelectMany(r => r).Select(r => r.Whole).Where(r => !OwnKey().IsMatch(r)).Distinct().ToList() });
                 continue;
             }
             // The engine moves things by such a value itself, which the game's code does not show.
@@ -243,7 +246,7 @@ public sealed partial class BriefWriter
         if (lines.Count == 0)
             foreach (var s in steps.Where(s => s.Step is ActionStep a && a.Shows.Any(t => OverWords().IsMatch(t.Text))).Take(2))
                 lines.Add(new BriefLine("The game has the words", "", s.Step.Source, s.Owner) { Quote = ((ActionStep)s.Step).Shows.First(t => OverWords().IsMatch(t.Text)).Text, IsShort = true, Step = s.Step.Source, Details = ["When they are shown is in the graph."] });
-        if (lines.Count == 0) lines.Add(new BriefLine("Nothing found", "no step that ends the game or starts it over by itself", logic.Source, logic.Events.FirstOrDefault()?.Id ?? ""));
+        if (lines.Count == 0) lines.Add(new BriefLine("Nothing found", "no step that ends the game or starts it over by itself", logic.Source, GameBrief.WholeScene));
         return lines;
     }
 

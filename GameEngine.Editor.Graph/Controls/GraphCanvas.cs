@@ -27,6 +27,8 @@ public sealed class GraphCanvas : Control
     private Point last;
     private bool dragging;
     private bool fitPending;
+    // All of it was asked for, which stays so when the room for it changes.
+    private bool showsWhole;
 
     public GraphCanvas()
     {
@@ -34,6 +36,7 @@ public sealed class GraphCanvas : Control
         Focusable = true;
         SizeChanged += (_, change) =>
         {
+            if (showsWhole) { Fit(whole: true); return; }
             if (fitPending && fillsView) Start();
             else if (fitPending) Fit();
             // What was in the middle stays there when somebody drags the panel's border.
@@ -113,6 +116,7 @@ public sealed class GraphCanvas : Control
     public void Look(SKPoint pan, float zoom)
     {
         gliding++;
+        showsWhole = false;
         Zoom = Math.Clamp(zoom, MinimumZoom, MaximumZoom);
         Pan = pan;
         fitPending = false;
@@ -128,6 +132,7 @@ public sealed class GraphCanvas : Control
         // Tall graphs start readable at the top rather than whole and tiny, unless all of it is asked for.
         var (pan, zoom) = Framing(graph.Bounds, whole ? MinimumZoom : 0.45f);
         Look(pan, zoom);
+        showsWhole = whole;
     }
 
     public (SKPoint Pan, float Zoom) Framing(SKRect area, float smallest = MinimumZoom, float largest = 1.25f)
@@ -262,6 +267,7 @@ public sealed class GraphCanvas : Control
     private void Glide(SKPoint to, float zoom)
     {
         int mine = ++gliding;
+        showsWhole = false;
         if (TopLevel.GetTopLevel(this) is not { } window) { Look(to, zoom); return; }
         var from = Pan;
         float size = Zoom;

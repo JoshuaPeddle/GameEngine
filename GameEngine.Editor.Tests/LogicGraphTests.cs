@@ -124,7 +124,10 @@ public class LogicGraphTests
         Wait(() => _panel.IsSettled && Graph.Scene != null);
         // Most tests here are about the drawing behind the first page.
         if (Graph.Page is LogicPage.Front)
+        {
             Graph.Open(new LogicPage.Overview(), remember: false);
+            Render();
+        }
     }
 
     private AvaloniaEdit.TextEditor Code => _window.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().Single();
@@ -421,6 +424,8 @@ public class LogicGraphTests
         Show(Path.Combine(root, "GameEngine.Demo", "GameEngine.Demo.csproj"), null);
         Editor.Code.Show(Path.Combine(root, "GameEngine.Demo", "SceneEmberbrook.cs"));
         Wait(() => _panel.IsSettled && Graph.Scene?.Name == "SceneEmberbrook", 90);
+        Graph.Open(new LogicPage.Overview(), remember: false);
+        Render();
         var canvas = Graph.Canvas;
         Assert.That(canvas.Zoom, Is.GreaterThanOrEqualTo(GraphCanvas.Readable));
         Assert.That(canvas.Graph!.Nodes.Any(IsWhole), Is.True, "it opens on a card, not between them");
@@ -585,6 +590,8 @@ public class LogicGraphTests
         Show(Path.Combine(root, "GameEngine.Demo", "GameEngine.Demo.csproj"), null);
         Editor.Code.Show(Path.Combine(root, "GameEngine.Demo", "SceneEmberbrook.cs"));
         Wait(() => _panel.IsSettled && Graph.Scene?.Name == "SceneEmberbrook", 90);
+        Graph.Open(new LogicPage.Overview(), remember: false);
+        Render();
         Render();
         var canvas = Graph.Canvas;
         var map = canvas.MapPlace!.Value;
@@ -658,6 +665,87 @@ public class LogicGraphTests
 
         bool PermissionText() => Said().Contains("not a sandbox", StringComparison.Ordinal);
         Assert.That(Rows, Does.Contain("Score = 100"));
+    }
+
+    private Button LineOnPage(string begins) => _panel.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b)?.StartsWith(begins, StringComparison.Ordinal) == true);
+
+    private void OpenPage(string file)
+    {
+        Open();
+        Editor.Code.Show(PathOf(file));
+        Wait(() => _panel.IsSettled && Graph.Scene != null);
+    }
+
+    [AvaloniaTest]
+    public void AGameOpensOnThePageAboutItAndEachLineLeadsIntoTheGraph()
+    {
+        OpenPage("HopScene.cs");
+        var page = _panel.GetVisualDescendants().OfType<FrontPage>().Single();
+        Assert.That((Graph.Page, page.IsEffectivelyVisible), Is.EqualTo(((LogicPage)new LogicPage.Front(), true)));
+
+        // The only thing this little game has to tell: nothing ends it.
+        Press(LineOnPage("Nothing found"));
+        Assert.That((page.IsVisible, Graph.Page), Is.EqualTo((false, (LogicPage)new LogicPage.Overview())));
+
+        Press(_panel.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Back")));
+        Assert.That((page.IsVisible, Graph.Page), Is.EqualTo((true, (LogicPage)new LogicPage.Front())));
+    }
+
+    [AvaloniaTest]
+    public void ALineSelectsTheStepItIsAboutAndLeavesTheCaretAlone()
+    {
+        var root = typeof(LogicGraphTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "RepositoryRoot").Value!;
+        Show(Path.Combine(root, "GameEngine.Demo", "GameEngine.Demo.csproj"), null);
+        Editor.Code.Show(Path.Combine(root, "GameEngine.Demo", "SceneVoidSiege.cs"));
+        Wait(() => _panel.IsSettled && Graph.Scene?.Name == "SceneVoidSiege", 90);
+
+        Press(LineOnPage("Wave, out of 5"));
+        Pump(600);
+        var canvas = Graph.Canvas;
+        var card = canvas.Graph!.Nodes.Single(n => n.Id == canvas.State.SelectedNode);
+        Assert.That(card.Title, Is.EqualTo("Start wave"));
+        Assert.That(canvas.State.SelectedRow!.Text, Does.Contain("Wave +1"));
+        Assert.That(canvas.Pan.Y + card.Bounds.Top * canvas.Zoom, Is.InRange(0, canvas.Bounds.Height - 40), "and it is on the screen");
+        Assert.That(Code.TextArea.Caret.Line, Is.EqualTo(1));
+
+        Graph.Open(new LogicPage.Front());
+        Press(LineOnPage("Victory"));
+        Assert.That(canvas.State.SelectedNode, Is.EqualTo("state:Phase:Victory"));
+    }
+
+    // It runs somebody's code, so not before they ask.
+    [AvaloniaTest]
+    public void ThePictureIsTakenOnlyWhenItIsAskedFor()
+    {
+        OpenPage("HopScene.cs");
+        Pump(500);
+        var picture = _panel.GetVisualDescendants().OfType<FrontPage>().Single().GetVisualDescendants().OfType<Image>().Single();
+        Assert.That(picture.Source, Is.Null);
+
+        Press(_panel.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Show the game")));
+        Wait(() => picture.Source != null, 60);
+        Assert.That((picture.IsEffectivelyVisible, Graph.IsPlaying), Is.EqualTo((true, false)));
+        Assert.That(_panel.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && Equals(b.Content, "Take it again")), Is.False, "it shows the code as it is");
+    }
+
+    // The page follows an edit. Going to a line of code, or an agent that is followed, leads into the graph.
+    [AvaloniaTest]
+    public void ThePageKeepsUpAndGivesWayToTheGraph()
+    {
+        OpenPage("HopScene.cs");
+        var page = _panel.GetVisualDescendants().OfType<FrontPage>().Single();
+        File.WriteAllText(PathOf("HopScene.cs"), Scene.Replace("rules.Tick();", "rules.Tick();\n        if (score > 50) reset(new HopScene());").Replace("{ score = 0; }", "{ score = 0; this.reset = reset; }").Replace("private int score;", "private int score; private Action<Scene?> reset = null!;"));
+        Wait(() => page.Brief!.All.SelectMany(s => s.Lines).Any(l => l.Lead == "It starts over"));
+        Assert.That(page.Brief!.All.SelectMany(s => s.Lines).Single(l => l.Lead == "It starts over").Shown, Is.EqualTo("when score > 50"));
+        Assert.That(Graph.Page, Is.EqualTo(new LogicPage.Front()));
+
+        Code.TextArea.Caret.Line = LineOf("score = 100;");
+        Wait(() => Graph.Page is LogicPage.Overview && Graph.Canvas.State.SelectedRow?.Text == "Score = 100");
+
+        Graph.Open(new LogicPage.Front());
+        Editor.Live.Follow = true;
+        File.WriteAllText(PathOf("Rules.cs"), Rules.Replace("lives++;", "lives += 5;"));
+        Wait(() => Graph.Page is not LogicPage.Front && Marked.Any());
     }
 
     // A game that was just cloned: nothing has fetched the engine yet.

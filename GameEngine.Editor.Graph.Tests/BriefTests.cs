@@ -42,14 +42,33 @@ public class BriefTests
             foreach (string condition in line.Rule)
             {
                 Assert.That(details.Contains(condition, StringComparison.Ordinal) || line.Text.Contains(condition, StringComparison.Ordinal), $"{line.Lead}: {condition} is nowhere");
-                bool isSaid = Parts(condition).All(p => line.Text.Contains(Bare(p), StringComparison.Ordinal));
+                bool isSaid = Parts(condition).All(p => line.Text.Contains(Bare(p), StringComparison.Ordinal) || SaysTheKey(line, p));
                 Assert.That(isSaid || line.Shown.EndsWith('…'), $"{line.Lead}: \"{line.Shown}\" does not say that it needs {condition}");
             }
         }
 
+        // "W or Space is down" is what "Hold W or Space" says.
+        static bool SaysTheKey(BriefLine line, string p) => Regex.Match(p, "^(.+) is down$") is { Success: true } key && line.Lead.StartsWith("Hold ", StringComparison.Ordinal) && line.Lead.Contains(key.Groups[1].Value, StringComparison.Ordinal);
+
         static IEnumerable<string> Parts(string c) => Regex.Split(c, " and ").Select(p => p.Trim('(', ')'));
         // "beside (Elder)" is shown as "beside the Elder".
         static string Bare(string p) => Regex.Replace(p, @"^([a-z]+) \(([A-Z][\w ]*)$", "$1 the $2");
+    }
+
+    // The same from the other side: whatever the code behind a key asks, without what the writer noted.
+    [TestCaseSource(nameof(Scenes))]
+    public void WhatAKeyAsksIsOnItsLine(string name)
+    {
+        var logic = Sources.Demo.Extract(name).Logic;
+        var lines = Page(name).Sections.Where(s => s.Part == BriefPart.Controls).SelectMany(s => s.Lines).ToList();
+        foreach (var item in logic.Events.Where(e => e.Kind is TriggerKind.Key))
+        {
+            if (lines.FirstOrDefault(l => l.Target == item.Id && l.Lead != "The game says") is not { } line) continue;
+            var asked = item.Body.Descendants().SelectMany(s => s switch { GuardStep { IsSafety: false } g => [g.Condition], DecisionStep d => d.Branches.Where(b => !b.IsOtherwise && !b.IsSafety).Select(b => b.Condition), _ => Enumerable.Empty<string>() })
+                .SelectMany(c => c.Split(" and ")).Select(c => c.Trim('(', ')')).Where(c => !Regex.IsMatch(c, " (is down|is up|was pressed|was let go)$")).Distinct().ToList();
+            foreach (string condition in asked)
+                if (!line.Text.Contains(condition, StringComparison.Ordinal)) Assert.That(line.Shown, Does.EndWith("…"), $"{line.Lead}: \"{line.Shown}\" does not say that it asks whether {condition}");
+        }
     }
 
     // The place a line leads to exists, and the code there is the code of the claim.
@@ -62,7 +81,7 @@ public class BriefTests
         foreach (var line in Lines(name))
         {
             Assert.That(line.Target.StartsWith("state:", StringComparison.Ordinal) ? logic.Machines.Any(m => m.States.Any(s => line.Target == $"state:{m.Name}:{s}"))
-                : logic.Methods.ContainsKey(line.Target) || logic.Events.Any(e => e.Id == line.Target), line.Target);
+                : line.Target == GameBrief.WholeScene || logic.Methods.ContainsKey(line.Target) || logic.Events.Any(e => e.Id == line.Target), line.Target);
             Assert.That(spans, Does.Contain((line.Source.FilePath, line.Source.Start)), line.Lead);
             if (line.Step is { } step) Assert.That(spans, Does.Contain((step.FilePath, step.Start)), line.Lead);
         }
@@ -132,7 +151,7 @@ public class BriefTests
     [Test]
     public void AKeyMovesOnlyWhatItWasBoundTo()
     {
-        Assert.That(Line(Page("SceneSideScroll2"), BriefPart.Controls, "Hold W or Space").Shown, Is.EqualTo("move the player"));
+        Assert.That(Line(Page("SceneSideScroll2"), BriefPart.Controls, "Hold W or Space").Shown, Is.EqualTo("move the player when player can jump and |player velocity Y| < 0.1"));
     }
 
     // No stages, no story: it says what there is, and that there is nothing more.
