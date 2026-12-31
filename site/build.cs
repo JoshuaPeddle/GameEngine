@@ -42,7 +42,6 @@ var command = Setting("command");
 var registryName = $"io.github.{Setting("owner")}/{command}";
 var live = product["siteIsLive"]!.GetValue<bool>();
 var nameConfirmed = product["nameConfirmed"]!.GetValue<bool>();
-var merged = Directory.Exists(Path.Combine(root, Setting("serverProject")));
 
 const string MothRequest = """
     Make me this game and get it ready to hand to a friend:
@@ -88,14 +87,12 @@ string Fill(string text, bool html = false, bool forPackage = false)
     while (text.Contains("{{> "))
         text = Regex.Replace(text, @"\{\{> ([\w-]+)\}\}\n?", match => File.ReadAllText(Path.Combine(siteFolder, "parts", match.Groups[1].Value + ".md")));
 
-    foreach (var (name, on) in new[] { ("published", isPublished), ("merged", merged), ("html", html), ("live", live || html) })
+    foreach (var (name, on) in new[] { ("published", isPublished), ("html", html), ("live", live || html) })
     {
         text = Regex.Replace(text, $@"\{{\{{#{name}\}}\}}\n?(.*?)\{{\{{/{name}\}}\}}\n?", on ? "$1" : "", RegexOptions.Singleline);
         text = Regex.Replace(text, $@"\{{\{{\^{name}\}}\}}\n?(.*?)\{{\{{/{name}\}}\}}\n?", on ? "" : "$1", RegexOptions.Singleline);
     }
 
-    var program = $".{command}/mcp/{Setting("serverProject")}.dll";
-    string[] arguments = isPublished ? Settings("toolArguments") : [$"/Users/you/{program}"];
     var values = new Dictionary<string, string>
     {
         ["name"] = Setting("name"),
@@ -107,14 +104,17 @@ string Fill(string text, bool html = false, bool forPackage = false)
         ["owner"] = Setting("owner"),
         ["raw"] = $"https://raw.githubusercontent.com/{Setting("owner")}/{repositoryName}/master/",
         ["registryName"] = registryName,
-        ["pullRequest"] = product["serverPullRequest"]!.ToString(),
         ["serverProject"] = Setting("serverProject"),
         ["tagline"] = Setting("tagline"),
         ["description"] = Setting("description"),
         ["checked"] = Setting("comparisonChecked"),
-        ["launch"] = isPublished ? string.Join(' ', [command, .. Settings("toolArguments")]) : $"dotnet ~/{program}",
-        ["launchCommand"] = isPublished ? command : "dotnet",
-        ["launchArgs"] = string.Join(", ", arguments.Select(argument => $"\"{argument}\"")),
+        ["launch"] = string.Join(' ', [command, .. Settings("toolArguments")]),
+        ["toolCount"] = ToolNames().Count.ToString(),
+        ["toolNames"] = NameList(ToolNames()),
+        ["readingTools"] = NameList(ToolNames(readingOnly: true)),
+        ["coreCount"] = Settings("coreTools").Length.ToString(),
+        ["coreTools"] = NameList(Settings("coreTools")),
+        ["toolArgs"] = string.Join(", ", Settings("toolArguments").Select(argument => $"\"{argument}\"")),
         ["mothRequest"] = MothRequest,
         ["mothAlt"] = MothAlt,
         ["media"] = html
@@ -136,6 +136,15 @@ string Fill(string text, bool html = false, bool forPackage = false)
 }
 
 // ---- The tool reference, from the server's own answer ----
+
+List<string> ToolNames(bool readingOnly = false) =>
+    [.. JsonNode.Parse(File.ReadAllText(Path.Combine(siteFolder, "tools.json")))!["tools"]!.AsArray()
+        .Where(tool => !readingOnly || tool!["annotations"]!["readOnlyHint"]?.GetValue<bool>() == true)
+        .Select(tool => tool!["name"]!.GetValue<string>())];
+
+// A JSON list with a few names to a line.
+static string NameList(IEnumerable<string> names) =>
+    "[\n" + string.Join(",\n", names.Chunk(5).Select(line => "  " + string.Join(", ", line.Select(name => $"\"{name}\"")))) + "\n]";
 
 string ToolPage()
 {
@@ -408,7 +417,7 @@ string ToolProperties(string version) => $"""
         <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
         <None Include="$(MSBuildThisFileDirectory)server.json" Pack="true" PackagePath="/.mcp/" Visible="false" />
         <None Include="$(MSBuildThisFileDirectory)../../../site/assets/icon.png" Pack="true" PackagePath="/" Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)../../../licenses/*.txt" Pack="true" PackagePath="/licenses/" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)../../../licenses/*.txt" Pack="true" PackagePath="licenses/%(Filename)%(Extension)" Visible="false" />
       </ItemGroup>
     </Project>
 
@@ -614,6 +623,7 @@ int Check()
     foreach (var name in Tracked())
         Promises(name, File.ReadAllText(Path.Combine(root, name)));
     problems.AddRange(MissingNotices());
+    problems.AddRange(Settings("coreTools").Except(ToolNames()).Select(name => $"coreTools in site/product.json names {name}, and the server has no such tool."));
     problems.AddRange(NamesOutsideTheSettings(written.Keys));
 
     if (Setting("shortDescription").Length > 100)

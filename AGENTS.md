@@ -43,8 +43,7 @@ CI builds all of them; a local `dotnet build GameEngine.sln` will fail on any yo
 | `GameEngine.Runner.Winforms` | A second host, which exists to keep Core honest about UI independence |
 | `GameEngine.Editor` | Scene and level editor: live Roslyn compile into a collectible ALC, snapshot picking |
 | `GameEngine.Editor.Operations` | Every editor operation without a UI, and the catalogue clients read. Add an operation here, not in a client. |
-| `GameEngine.Editor.Mcp` | The MCP server: that catalogue over stdio. See `docs/15-editor-mcp.md` for its trust model and setup. |
-| `GameEngine.Editor.Cli` | The same catalogue as commands, for shells and scripts |
+| `GameEngine.Editor.Mcp` | The program people install: that catalogue as an MCP server and as commands, packed as a .NET tool. See `docs/15-editor-mcp.md` for its trust model and setup. |
 | `GameEngine.Editor.PlayWorker` | Runs one game scene in its own process, on the engine the game references |
 | `GameEngine.Editor.Graph` | Reads a scene's C# into a graph of triggers, rules and stages, and highlights it as the scene runs. `docs/17-visual-logic.md` |
 | `GameEngine.Editor.Graph.Worker` | Plays a scene for the graph in a process of its own, with its own home folder. `docs/17-visual-logic.md` |
