@@ -73,15 +73,26 @@ public static class Roofs
         var rows = points.Select(row).ToArray();
         var values = points.Select(p => p.Z).ToArray();
         var weights = Enumerable.Repeat(1.0, values.Length).ToArray();
+        var residuals = new double[rows.Length];
         double[]? k = null;
         double error = double.MaxValue;
         for (int pass = 0; pass < 4; pass++)
         {
             k = Statistics.LeastSquares(rows, values, weights);
             if (k is null) return (null, double.MaxValue);
-            var residuals = rows.Select((r, i) => values[i] - r.Zip(k, (a, b) => a * b).Sum()).ToArray();
-            double s = Math.Max(0.03, Statistics.Spread(residuals));
-            error = Math.Sqrt(residuals.Select(r => Math.Min(Math.Abs(r), 3 * s)).Average(r => r * r));
+            for (int i = 0; i < rows.Length; i++)
+            {
+                double fitted = 0;
+                for (int j = 0; j < k.Length; j++) fitted += rows[i][j] * k[j];
+                residuals[i] = values[i] - fitted;
+            }
+            double s = Math.Max(0.03, Statistics.Spread(residuals)), sum = 0;
+            foreach (double r in residuals)
+            {
+                double cut = Math.Min(Math.Abs(r), 3 * s);
+                sum += cut * cut;
+            }
+            error = Math.Sqrt(sum / residuals.Length);
             for (int i = 0; i < weights.Length; i++) weights[i] = Math.Abs(residuals[i]) < 3 * s ? 1 : 0.01;
         }
         return (k, error);
