@@ -607,12 +607,18 @@ public class LogicGraphTests
             Assert.That(place.Left >= 0 && place.Right <= canvas.Bounds.Width && place.Top >= 0 && place.Bottom <= canvas.Bounds.Height, node.Title);
         }
 
-        // With a card everywhere there is no free place. Then it lets the card show through, until it is needed.
-        canvas.Look(new SkiaSharp.SKPoint(-canvas.Graph.Nodes.MaxBy(n => n.Bounds.Height)!.Bounds.Left * 4 + 20, -canvas.Graph.Nodes.MaxBy(n => n.Bounds.Height)!.Bounds.Top * 4 - 200), 4);
+        // With a card everywhere there is no free place. Then the card shows through, and it is the
+        // card that is clicked.
+        var tallest = canvas.Graph.Nodes.MaxBy(n => n.Bounds.Height)!;
+        canvas.Look(new SkiaSharp.SKPoint(-tallest.Bounds.Left * 4 + 20, -tallest.Bounds.Top * 4 - 200), 4);
         Assert.That(canvas.MapIsFaint, Is.True);
-        var over = canvas.MapPlace!.Value;
-        _window.MouseMove(Avalonia.VisualExtensions.TranslatePoint(canvas, new Avalonia.Point(over.MidX, over.MidY), _window)!.Value);
-        Assert.That(canvas.MapIsFaint, Is.False);
+        var (over, stood) = (canvas.MapPlace!.Value, canvas.Pan);
+        var onCard = Avalonia.VisualExtensions.TranslatePoint(canvas, new Avalonia.Point(over.MidX, over.MidY), _window)!.Value;
+        _window.MouseMove(onCard);
+        Assert.That(canvas.MapIsFaint, Is.True);
+        _window.MouseDown(onCard, Avalonia.Input.MouseButton.Left);
+        _window.MouseUp(onCard, Avalonia.Input.MouseButton.Left);
+        Assert.That((canvas.State.SelectedNode, canvas.Pan), Is.EqualTo((tallest.Id, stood)));
 
         canvas.Fit(whole: true);
         Assert.That(canvas.MapPlace, Is.Null, "nothing to show when all of it is on screen");
@@ -623,6 +629,9 @@ public class LogicGraphTests
     {
         Open();
         Edit("HopScene.cs");
+        StartPlaying();
+        Press(PlayButton);
+        Assert.That(PermissionText(), Is.False, "said once for this game");
         var go = new TaskCompletionSource();
         _panel.OpenProject = async (project, _) => { await go.Task; return LogicProject.From(project, Compile()); };
         File.WriteAllText(PathOf("Other.csproj"), "<Project />");
@@ -632,10 +641,15 @@ public class LogicGraphTests
         string Said() => string.Join('\n', _panel.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
         Assert.That(Said(), Does.Contain("Reading the game's code"));
         Assert.That((Graph.Canvas.Graph, Graph.Scene), Is.EqualTo(((object?)null, (object?)null)), "not the last game's graph");
+        Assert.That(PlayButton.IsEnabled, Is.False, "there is nothing to play yet");
+        Assert.That(PermissionText(), Is.True, "another game, so it is said again");
 
         go.SetResult();
         Wait(() => Graph.Scene?.Name == "HopScene");
         Assert.That(Said(), Does.Not.Contain("Reading the game's code"));
+        Assert.That(PlayButton.IsEnabled, Is.True);
+
+        bool PermissionText() => Said().Contains("not a sandbox", StringComparison.Ordinal);
         Assert.That(Rows, Does.Contain("Score = 100"));
     }
 
@@ -862,6 +876,24 @@ public class LogicGraphTests
         var folder = Graph.Preview.Game!.Folder;
         Wait(() => Directory.EnumerateFiles(folder, name, SearchOption.AllDirectories).Any());
         Assert.That(File.Exists(real), Is.False);
+    }
+
+    // The narrowest graph in a low window: the drawing keeps the room, and the texts give way.
+    [AvaloniaTest]
+    public void ALowWindowKeepsRoomForTheDrawing()
+    {
+        Open();
+        Edit("HopScene.cs");
+        _window.Width = 1020;
+        _window.Height = 520;
+        Render();
+        _panel.CodeShare = 0.95;
+        Render();
+        Render();
+
+        Assert.That(Graph.Bounds.Width, Is.LessThan(400));
+        Assert.That(Graph.Canvas.Bounds.Height, Is.GreaterThan(190));
+        Assert.That(PlayButton.IsEffectivelyVisible, Is.True);
     }
 
     // Real key presses, while readings of 1.5 seconds each are started and overtaken.
