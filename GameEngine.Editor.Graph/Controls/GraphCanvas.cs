@@ -176,8 +176,14 @@ public sealed class GraphCanvas : Control
         }
     }
 
-    // The map covers part of a card, because there is no free place for it.
+    // The map covers part of a card, because there is no free place for it. The card shows through
+    // and keeps its clicks; only where the map has nothing under it, it is there for the pointer.
     public bool MapIsFaint => mapCovers && !overMap;
+
+    // Raised when the map appears, goes or finds another place.
+    public event Action? MapChanged;
+
+    private bool IsOnMap(Point at) => MapPlace is { } map && map.Contains((float)at.X, (float)at.Y) && (!mapCovers || Hit(at).Node == null);
 
     private SKPoint? mapAt;
     private bool mapCovers, overMap, held;
@@ -188,7 +194,8 @@ public sealed class GraphCanvas : Control
     // Only when the view has come to rest, and it stays where it is while that place is free.
     private void SettleMap()
     {
-        if (held || MapPlace is not { } now) return;
+        if (held) return;
+        if (MapPlace is not { } now) { mapCovers = false; MapChanged?.Invoke(); return; }
         float width = (float)Bounds.Width, height = (float)Bounds.Height, right = width - now.Width - 10, bottom = height - now.Height - 10;
         var visible = SKRect.Create(-Pan.X / Zoom, -Pan.Y / Zoom, width / Zoom, height / Zoom);
         var taken = graph!.Nodes.Select(n => n.Bounds).Concat(graph.Wires.Where(w => w.Label.Count > 0).Select(GraphPainter.LabelBox)).Where(visible.IntersectsWith).Select(OnScreen).ToList();
@@ -207,6 +214,7 @@ public sealed class GraphCanvas : Control
                 if (least <= 0) break;
             }
         (mapAt, mapCovers) = (best, least > 0);
+        MapChanged?.Invoke();
         InvalidateVisual();
 
         static IEnumerable<SKPoint> Down(float bottom, float x) { for (float y = bottom; y >= 10; y -= 12) yield return new SKPoint(x, y); }
@@ -283,7 +291,7 @@ public sealed class GraphCanvas : Control
         e.Pointer.Capture(this);
         e.Handled = true;
         held = true;
-        onMap = MapPlace is { } map && map.Contains((float)pressed.X, (float)pressed.Y);
+        onMap = IsOnMap(pressed);
         if (onMap) { GoToOnMap(MapPlace!.Value, pressed); return; }
         if (e.ClickCount == 2 && Hit(pressed) is ({ } node, var row)) Opened?.Invoke(node, row);
         e.Handled = true;
@@ -301,7 +309,7 @@ public sealed class GraphCanvas : Control
             last = at;
             return;
         }
-        SetOverMap(MapPlace is { } corner && corner.Contains((float)at.X, (float)at.Y));
+        SetOverMap(IsOnMap(at));
         string? hovered = overMap ? null : Hit(at).Node?.Id;
         if (hovered != state.HoveredNode) State = state with { HoveredNode = hovered };
     }

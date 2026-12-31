@@ -758,7 +758,7 @@ public class EditorServerTests
             Assert.That(ahead["summary"]!.GetValue<string>(), Does.Contain($"brings the older {ours}"));
             Assert.That(backwards["summary"]!.GetValue<string>(), Does.StartWith("Warning: the game went back from engine 99.0.0"));
             Assert.That(tested["succeeded"]!.GetValue<bool>(), Is.True, tested.ToJsonString());
-            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain("With it went SkiaSharp 4.151.1 to "));
+            Assert.That(moved["summary"]!.GetValue<string>(), Does.Contain("With it, SkiaSharp went from 4.151.1 to "));
             Assert.That(after, Does.Contain("Include=\"Avalonia.iOS\" Version=\"9"), "what is ahead stays");
             Assert.That(after.Split('\n'), Has.Length.EqualTo(older.Split('\n').Length), "no line that the game did not have");
             Assert.That(after, Does.Contain(fresh.Split('\n').Single(line => line.Contains("Include=\"SkiaSharp\"")).Trim()));

@@ -42,8 +42,10 @@ The workflow [`nuget.yml`](../.github/workflows/nuget.yml), called "Release the 
 
 1. **Create an account** at [nuget.org](https://www.nuget.org/users/account/LogOn). Needs a Microsoft account with two-factor sign-in, and a public user name. Put that name in `nugetOwner` in `site/product.json`.
 2. **Prepare the repository, before trusted publishing.** In Settings, Environments, make one called `nuget`. Required, or the workflow refuses to publish:
-   - Under "Required reviewers", add yourself, so that nothing is published without your click.
+   - Under "Required reviewers", add yourself. When you start the workflow yourself, you also approve it yourself, so this is a second, deliberate step and not a second person. Add someone else as well if there is someone.
    - Under "Deployment branches and tags", choose "Selected branches and tags" and add one rule: the branch `master`.
+
+   The workflow asks GitHub for these settings before it makes anything, and refuses when it gets no answer. Nobody has tried yet whether its token may read them. If it refuses although both are set, that is the first thing to look at.
 
    In Settings, Secrets and variables, Actions, add a variable `NUGET_USER` with your nuget.org user name.
 3. **Set up [trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)** there, so that no key is stored anywhere. Needs: repository owner `JoshuaPeddle`, the repository's name, workflow file `nuget.yml`, environment `nuget`.
