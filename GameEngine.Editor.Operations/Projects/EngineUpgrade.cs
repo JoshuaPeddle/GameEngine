@@ -34,7 +34,7 @@ public static partial class EngineUpgrade
     public static string? VersionOf(OpenProject project)
     {
         var file = Path.Combine(project.Files.Root, VersionsFile);
-        return File.Exists(file) && EnginePackage().Match(File.ReadAllText(file)) is { Success: true } match ? match.Groups["version"].Value : null;
+        return File.Exists(file) ? Listed(File.ReadAllText(file)).FirstOrDefault(package => IsEngine(package) && package.IsPlain)?.Version : null;
     }
 
     /// <summary>Whether a version comes before another, by the rules of semantic versioning.</summary>
@@ -82,19 +82,27 @@ public static partial class EngineUpgrade
             return [];
 
         var versions = Path.Combine(project.Files.Root, VersionsFile);
-        var changed = EnginePackage().Replace(File.ReadAllText(versions), match => match.Value.Replace(match.Groups["version"].Value, packages.Version));
+        var changed = File.ReadAllText(versions);
 
         // The engine draws with SkiaSharp and Avalonia, and so does the game, which names their versions
         // itself. They have to be at least those of the engine, or the game no longer compiles.
-        foreach (var (name, version) in PlatformOf(packages))
+        var platform = PlatformOf(packages).ToDictionary(package => package.Name, package => package.Version);
+        foreach (var package in Listed(changed).Reverse())
         {
-            changed = Regex.Replace(changed, $"""(?<=<PackageVersion\s+Include="{Regex.Escape(name)}"\s+Version=")[^"]+(?=")""", match =>
+            var version = IsEngine(package) ? packages.Version : platform.GetValueOrDefault(package.Name);
+            if (version == null || (package.IsPlain && !IsEngine(package) && !IsOlder(package.Version, version)))
+                continue;
+
+            // A property or a range is somebody's decision, and what it comes to is not in this file.
+            if (!package.IsPlain)
             {
-                if (!IsOlder(match.Value, version))
-                    return match.Value;
-                raised.Add($"{name} {match.Value} to {version}");
-                return version;
-            });
+                raised.Insert(0, $"{package.Name} stays at {package.Version}, and has to come to {version} or newer");
+                continue;
+            }
+
+            if (!IsEngine(package))
+                raised.Insert(0, $"{package.Name} went from {package.Version} to {version}");
+            changed = changed[..package.At] + version + changed[(package.At + package.Version.Length)..];
         }
 
         return
@@ -119,6 +127,28 @@ public static partial class EngineUpgrade
             .Select(package => ((string)package.Attribute("Include")!, (string)package.Attribute("Version")!))];
     }
 
-    [GeneratedRegex("""<PackageVersion\s+Include="GameEngine\.[^"]*"\s+Version="(?<version>[^"]+)"\s*/>""")]
-    private static partial Regex EnginePackage();
+    private sealed record Package(string Name, string Version, int At)
+    {
+        public bool IsPlain => PlainVersion().IsMatch(Version);
+    }
+
+    private static bool IsEngine(Package package) => package.Name.StartsWith("GameEngine.", StringComparison.Ordinal);
+
+    // Read as text, because the file is its owner's and everything else in it stays as it is. What is
+    // commented out is not there.
+    private static IEnumerable<Package> Listed(string text)
+    {
+        foreach (Match line in LineOrRemark().Matches(text))
+        {
+            var (name, version) = (line.Groups["name"], line.Groups["version"]);
+            if (name.Success && version.Success)
+                yield return new Package(name.Value, version.Value, version.Index);
+        }
+    }
+
+    [GeneratedRegex("""<!--[\s\S]*?-->|<PackageVersion\b(?=[^>]*?\sInclude\s*=\s*"(?<name>[^"]+)")(?=[^>]*?\sVersion\s*=\s*"(?<version>[^"]+)")[^>]*>""")]
+    private static partial Regex LineOrRemark();
+
+    [GeneratedRegex("""^\d+(\.\d+){0,3}(-[0-9A-Za-z.-]+)?$""")]
+    private static partial Regex PlainVersion();
 }

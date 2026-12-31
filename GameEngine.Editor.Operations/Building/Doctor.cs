@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Workspace;
 using SkiaSharp;
 
@@ -22,6 +23,7 @@ public static class Doctor
             await SdkAsync(cancellation),
             Packages(session),
             Writable(session.Options.StateFolder),
+            Saves(),
             Disk(session.Projects.Root),
             Rendering(),
             Fonts(),
@@ -46,6 +48,16 @@ public static class Doctor
             Workload(workloads, "ios", "iOS packages", required: true),
             await XcodeAsync(workloads, cancellation)
         ];
+    }
+
+    private static DoctorCheck Saves()
+    {
+        const string name = "own-saves";
+        const string use = "playing and testing games without touching what their player has saved";
+        return OwnSaves.SystemDecides
+            ? new DoctorCheck(name, false, "Windows gives a game that is tried out here the player's real save folders, and no others.", use,
+                "Nothing has to be fixed. play_start and tests_run ask once for each project before they use them.")
+            : new DoctorCheck(name, true, "Games played and tested here save in folders of their own, not in the player's.", use);
     }
 
     private static async Task<DoctorCheck> SdkAsync(CancellationToken cancellation)

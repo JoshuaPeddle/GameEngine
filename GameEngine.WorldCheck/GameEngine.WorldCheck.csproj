@@ -4,6 +4,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Measuring a town takes nine times as long unoptimised, so a Debug build is optimised too. To step through it, build with -p:Optimize=false. -->
+    <Optimize>true</Optimize>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Description>Finds, explains and ranks the differences between a game world and the real place it recreates.</Description>
   </PropertyGroup>

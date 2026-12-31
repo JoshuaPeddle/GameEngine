@@ -146,23 +146,40 @@ internal static class SetupCommand
             return wanted;
 
         string[] ours = [.. entry["args"]!.AsArray().Select(argument => argument!.GetValue<string>())];
+        var command = there["command"] is JsonValue text && text.TryGetValue<string>(out var word) ? word : string.Empty;
         var theirs = there["args"] is JsonArray list && list.All(argument => argument?.GetValueKind() == JsonValueKind.String)
             ? list.Select(argument => argument!.GetValue<string>()).ToList() : [];
-        if (theirs.IndexOf("mcp") is var begins && begins < 0)
-            throw new JsonException($"the entry's \"args\" are {there["args"]!.ToJsonString(Readable).ReplaceLineEndings(string.Empty)}, which this program did not write. With --replace it puts its own there");
+        if (Begins(command, theirs) is not { } begins)
+            throw new JsonException($"the entry starts '{command} {string.Join(' ', theirs)}', which this program did not write, such as a server on another computer. "
+                + "With --replace it is written anew");
 
         theirs = [.. ours.TakeWhile(argument => argument != "mcp"), .. theirs.Skip(begins)];
-        if (options.ValueOf("--projects") != null)
-        {
-            var place = theirs.IndexOf("--projects");
-            if (place >= 0 && place + 1 < theirs.Count)
-                theirs[place + 1] = ours[^1];
-            else
-                theirs.AddRange(["--projects", ours[^1]]);
-        }
+        var place = theirs.IndexOf("--projects");
+        var hasFolder = place >= 0 && place + 1 < theirs.Count && !theirs[place + 1].StartsWith("--", StringComparison.Ordinal);
+        if (place >= 0 && !hasFolder)
+            theirs.Insert(place + 1, ours[^1]);
+        else if (options.ValueOf("--projects") != null && hasFolder)
+            theirs[place + 1] = ours[^1];
+        else if (options.ValueOf("--projects") != null)
+            theirs.AddRange(["--projects", ours[^1]]);
 
         wanted["args"] = new JsonArray([.. theirs.Select(argument => JsonValue.Create(argument))]);
         return wanted;
+    }
+
+    // Where the server's own arguments begin when the entry starts this program, wherever it lies and on
+    // whatever system: the installed command, or dotnet with its assembly. Anything else, such as ssh or
+    // a script around it, is someone's own arrangement.
+    private static int? Begins(string command, IReadOnlyList<string> arguments)
+    {
+        static string Name(string path) => path.Split('/', '\\')[^1];
+        var name = Name(command);
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            name = name[..^4];
+        var assembly = typeof(SetupCommand).Assembly.GetName().Name + ".dll";
+        return name == Product.Command && arguments is ["mcp", ..] ? 0
+            : name == "dotnet" && arguments is [_, "mcp", ..] && Name(arguments[0]) == assembly ? 1
+            : null;
     }
 
     private static string Difference(JsonObject before, JsonObject after)
@@ -203,6 +220,14 @@ internal static class SetupCommand
             }
 
             // The first copy is the one from before this program was here. A later one would replace it.
+            // Nothing is left of a file that this program made, or that held nothing else.
+            if (entry == null && !File.Exists(copy) && SettingsFile.IsEmpty(changed) && new FileInfo(file).LinkTarget == null)
+            {
+                File.Delete(file);
+                Console.WriteLine($"Removed '{Product.Command}' and with it {file}, which held nothing else.");
+                return 0;
+            }
+
             var isFirst = exists && !File.Exists(copy);
             if (isFirst)
                 File.Copy(file, copy);

@@ -1,5 +1,8 @@
 using GameEngine.WorldCheck.Synthetic;
 
+// At most three classes side by side, because several of them hold the pictures of a whole town.
+[assembly: Parallelizable(ParallelScope.Fixtures), LevelOfParallelism(3)]
+
 namespace GameEngine.WorldCheck.Tests;
 
 public class ProofTests
