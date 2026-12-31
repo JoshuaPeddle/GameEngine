@@ -14,6 +14,8 @@ public sealed partial class SceneLogicExtractor
     private readonly Queue<Action> waiting = new();
     private readonly Dictionary<string, List<string>> keysByAction = [];
     private readonly Dictionary<string, string> actionByKey = [];
+    // Keys the engine itself maps to a direction, by the title of their event.
+    private readonly Dictionary<string, string> directions = [];
     private readonly HashSet<SyntaxNode> bound = [];
     private readonly HashSet<SyntaxNode> handled = [];
     private readonly HashSet<SyntaxNode> onButtons = [];
@@ -98,14 +100,15 @@ public sealed partial class SceneLogicExtractor
                     {
                         string title = Title(Label(way), false, null), subject = $"{who} {way.ToLowerInvariant()}";
                         var step = new ActionStep(StepKind.State, Words.Sentence($"{subject} = whether {Label(way)} is down"), Span(origin ?? call), -1, Subject: subject);
-                        triggers.Add(new Pending("key:" + title, new LogicEvent("", TriggerKind.Key, title, null, new LogicBlock([step]), Span(origin ?? call)), new EventEntry(call.Expression, scope)));
+                        directions[title] = way;
+                        triggers.Add(new Pending("key:" + title, new LogicEvent("", TriggerKind.Key, title, null, new LogicBlock([step]), Span(origin ?? call)) { Action = way }, new EventEntry(call.Expression, scope)));
                     });
                 }
                 return;
             case "OnPressed" when Given("handler") is { } pressed:
                 var first = Given("key") ?? Given("actionName");
                 if (first == null) return;
-                waiting.Enqueue(() => Add(TriggerKind.Key, (Given("key") != null ? KeyName(first, scope) : Label(ActionName(first, scope))) + " pressed", null, pressed, scope, null, origin ?? call));
+                waiting.Enqueue(() => Add(TriggerKind.Key, (Given("key") != null ? KeyName(first, scope) : Label(ActionName(first, scope))) + " pressed", null, pressed, scope, null, origin ?? call, Given("key") == null ? ActionName(first, scope) : null));
                 return;
             case "BindPointerAction" or "MapPointerActionToComponent" when Given("eventType") is { } type && (Given("onAction") ?? Given("updateAction")) is { } onPointer:
                 var (kind, _) = code.Resolve(type, scope);
@@ -116,7 +119,7 @@ public sealed partial class SceneLogicExtractor
             case "BindAction" or "MapActionToComponent" when Given("actionName") is { } bindTo && (Given("onAction") ?? Given("updateAction")) is { } handler:
                 bool? oneShot = method.Name == "BindAction" || Given("oneShot") is not { } once ? false : code.Constant(code.Resolve(once, scope).Argument.Expression) as bool?;
                 var inner = Given("entity") is { } entity ? NameComponent(handler, entity, scope) : scope;
-                waiting.Enqueue(() => Add(TriggerKind.Key, "", null, handler, inner, (Label(ActionName(bindTo, scope)), oneShot), origin ?? call));
+                waiting.Enqueue(() => Add(TriggerKind.Key, "", null, handler, inner, (Label(ActionName(bindTo, scope)), oneShot), origin ?? call, ActionName(bindTo, scope)));
                 return;
         }
 
@@ -154,7 +157,7 @@ public sealed partial class SceneLogicExtractor
         return code.Constant(argument.Expression) as string ?? text.Describe(argument.Expression, argument.Scope);
     }
 
-    private void Add(TriggerKind kind, string title, string? note, ExpressionSyntax callback, Binding scope, (string Label, bool? OneShot)? key, SyntaxNode origin)
+    private void Add(TriggerKind kind, string title, string? note, ExpressionSyntax callback, Binding scope, (string Label, bool? OneShot)? key, SyntaxNode origin, string? action = null)
     {
         var (argument, symbol) = code.Resolve(callback, scope);
         var expression = CodeModel.Strip(argument.Expression);
@@ -197,7 +200,7 @@ public sealed partial class SceneLogicExtractor
         }
         // Inside a helper the caller's line is the one worth reading.
         string id = $"{kind.ToString().ToLowerInvariant()}:{title}";
-        triggers.Add(new Pending(id, new LogicEvent(id, kind, title, note, body, Span(source.SpanStart >= origin.SpanStart && source.Span.End <= origin.Span.End && source.SyntaxTree == origin.SyntaxTree ? source : origin)), entry));
+        triggers.Add(new Pending(id, new LogicEvent(id, kind, title, note, body, Span(source.SpanStart >= origin.SpanStart && source.Span.End <= origin.Span.End && source.SyntaxTree == origin.SyntaxTree ? source : origin)) { Action = action }, entry));
     }
 
     // `Bind("Next", OnPress(() => ...))`: the helper makes the handler, so the handler is in there.

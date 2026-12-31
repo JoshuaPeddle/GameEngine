@@ -15,7 +15,11 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     private const int MaximumDepth = 40;
 
     private sealed record Variable(ISymbol Symbol, IReadOnlyList<object> Values, IReadOnlyList<string> Names, int? Initial);
-    private sealed record Found(int From, int To, bool Anywhere, string Trigger, string? Condition, SyntaxNode Node);
+    private sealed record Found(int From, int To, bool Anywhere, string Trigger, string? Condition, IReadOnlyList<string> Rule, SyntaxNode Node);
+
+    // The variable behind each machine that was found.
+    public IReadOnlyDictionary<string, ISymbol> Symbols => symbols;
+    private readonly Dictionary<string, ISymbol> symbols = [];
 
     private Variable variable = null!;
     private string trigger = "";
@@ -61,10 +65,11 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
             if (found.All(f => f.Anywhere)) continue;
             string? initial = System.Numerics.BitOperations.PopCount((uint)first) == 1 ? variable.Names[System.Numerics.BitOperations.TrailingZeroCount(first)] : null;
             var transitions = found
-                .Select(f => new StateTransition(f.Anywhere ? null : variable.Names[f.From], variable.Names[f.To], f.Trigger, f.Condition, span(f.Node), Site(f.Node)))
+                .Select(f => new StateTransition(f.Anywhere ? null : variable.Names[f.From], variable.Names[f.To], f.Trigger, f.Condition, span(f.Node), Site(f.Node)) { Rule = f.Rule })
                 .DistinctBy(t => (t.From, t.To, t.Trigger, t.Condition)).ToList();
             machines.Add(new StateMachine(Words.Title(variable.Symbol.Name), initial, variable.Names, transitions,
-                variable.Symbol.ContainingType.ToDisplayString(), variable.Symbol.Name, variable.Values.Select(Convert.ToInt64).ToList(), notFollowed.Distinct().Select(span).ToList()));
+                variable.Symbol.ContainingType.ToDisplayString(), variable.Symbol.Name, variable.Values.Select(Convert.ToInt64).ToList(), notFollowed.Distinct().Select(span).ToList()) { Variable = text.NameOf(variable.Symbol, Binding.None) });
+            symbols[machines[^1].Name] = variable.Symbol.OriginalDefinition;
         }
         return machines.OrderByDescending(m => m.Transitions.Count(t => t.From != null)).ThenBy(m => m.Name, StringComparer.Ordinal).ToList();
     }
@@ -613,7 +618,7 @@ internal sealed class StateMachineAnalyzer(CodeModel code, ExpressionText text, 
     {
         if (from == to || !recording) return;
         var statement = node.FirstAncestorOrSelf<StatementSyntax>(n => n is not BlockSyntax);
-        found.Add(new Found(Math.Max(0, from), to, anywhere, trigger, condition ?? Label(), statement != null && Site(statement) >= 0 ? statement : node));
+        found.Add(new Found(Math.Max(0, from), to, anywhere, trigger, condition ?? Label(), passed.Distinct().ToList(), statement != null && Site(statement) >= 0 ? statement : node));
     }
 
     private int Call(InvocationExpressionSyntax call, int states, Binding scope)

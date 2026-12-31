@@ -317,9 +317,10 @@ public sealed partial class SceneLogicExtractor
         if (winds != 0 && timers.IsTimer(target)) { AddSet(new ActionStep(StepKind.Timer, (winds < 0 ? "Count down " : "Count up ") + subject, Span(node), Site(), null, subject), last, scope, steps); return; }
         var kind = KindOf(target, left);
         string? words2 = kind == StepKind.State && IsMessage(a, value) ? null : AssignText(a, kind, subject, target, value, scope);
-        if (kind == StepKind.State && IsMessage(a, value)) AddSet(new ActionStep(StepKind.Say, text.Describe(value, scope), Span(node), Site(), null, subject), last, scope, steps);
+        if (kind == StepKind.State && IsMessage(a, value)) AddSet(new ActionStep(StepKind.Say, text.Describe(value, scope), Span(node), Site(), null, subject) { Shows = shown.Of(value, scope) }, last, scope, steps);
         else if (words2 == null) AsCode(node, Site(), steps);
-        else AddSet(new ActionStep(kind, Words.Sentence(Words.Clip(words2, 160)), Span(node), Site(), null, subject), last, scope, steps);
+        else AddSet(new ActionStep(kind, Words.Sentence(Words.Clip(words2, 160)), Span(node), Site(), null, subject)
+            { Shows = target?.Name == "Text" && code.Type(left)?.SpecialType == SpecialType.System_String && a.IsKind(SyntaxKind.SimpleAssignmentExpression) ? shown.Of(value, scope) : [] }, last, scope, steps);
         foreach (var other in targets.Where(t => t != last)) foreach (var setter in effects.Setters(other, scope.Self)) steps.Add(new ActionStep(StepKind.Call, Words.Sentence(text.Describe(other, scope)) + OwnCode, Span(node), -1, MethodNode(setter, scope.Self)));
 
         void Deconstruct()
@@ -529,7 +530,8 @@ public sealed partial class SceneLogicExtractor
         if (index >= 0 && steps.IsCertainSince(index))
         {
             var spawn = (ActionStep)steps[index];
-            steps[index] = spawn with { Extra = spawn.Extra == null ? "with " + component : spawn.Extra + ", " + component };
+            var text = call.ArgumentList.Arguments.Select(a => CodeModel.Strip(a.Expression)).OfType<BaseObjectCreationExpressionSyntax>().FirstOrDefault(c => CodeModel.Is(code.Type(c), "CText"))?.ArgumentList?.Arguments.FirstOrDefault()?.Expression;
+            steps[index] = spawn with { Extra = spawn.Extra == null ? "with " + component : spawn.Extra + ", " + component, Shows = text == null ? spawn.Shows : [.. spawn.Shows, .. shown.Of(text, scope)] };
             return;
         }
         steps.Add(new ActionStep(StepKind.State, Words.Sentence($"Give {(owner == null ? "it" : text.Describe(owner, scope))} {component}"), Span(node), site));
@@ -541,7 +543,20 @@ public sealed partial class SceneLogicExtractor
         foreach (var argument in call.ArgumentList.Arguments) Evaluate(argument.Expression, null, Place.Value, scope, steps);
         if (handle != null) spawnedAt[handle] = Span(node);
         steps.Add(new ActionStep(spawned.IsLabel ? StepKind.Visual : StepKind.Spawn, (spawned.IsLabel ? "Put up text: " : "Spawn ") + spawned.Tag, Span(node), sites.Get(node, place, scope),
-            code.Symbol(call) is IMethodSymbol helper && code.IsOwn(helper) && effects.KeepsWhatItSpawns(helper) ? MethodNode(helper, scope.Self) : null, spawned.Tag));
+            code.Symbol(call) is IMethodSymbol helper && code.IsOwn(helper) && effects.KeepsWhatItSpawns(helper) ? MethodNode(helper, scope.Self) : null, spawned.Tag) { Shows = spawned.IsLabel && code.Symbol(call) is IMethodSymbol label ? LabelTexts(call, label, scope) : [] });
+    }
+
+    // `Label("title", "EMBERBROOK", ...)` makes a text out of what it is given.
+    private IReadOnlyList<ShownText> LabelTexts(InvocationExpressionSyntax call, IMethodSymbol helper, Binding scope)
+    {
+        for (int hops = 0; hops < 4 && CodeModel.BodyOf(helper) is { } body; hops++)
+        {
+            scope = scope.Enter(code, helper, call.ArgumentList);
+            if (body.DescendantNodesAndSelf().OfType<BaseObjectCreationExpressionSyntax>().FirstOrDefault(c => CodeModel.Is(code.Type(c), "CText"))?.ArgumentList?.Arguments.FirstOrDefault()?.Expression is { } made) return shown.Of(made, scope);
+            if (body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(c => code.Symbol(c) is IMethodSymbol m && code.IsOwn(m) && effects.TagParameter(m) != null) is not { } inner) break;
+            (call, helper) = (inner, (IMethodSymbol)code.Symbol(inner)!);
+        }
+        return [];
     }
 
     private sealed record Chain(InvocationExpressionSyntax Root, SpawnedEntity Entity, IReadOnlyList<InvocationExpressionSyntax> Parts);

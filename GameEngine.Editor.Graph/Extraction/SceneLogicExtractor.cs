@@ -5,7 +5,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace GameEngine.Editor.Graph.Extraction;
 
-public sealed record ExtractedScene(SceneLogic Logic, IReadOnlyDictionary<SiteKey, int> Sites);
+public sealed record ExtractedScene(SceneLogic Logic, IReadOnlyDictionary<SiteKey, int> Sites)
+{
+    internal Lazy<SceneFacts> LaterFacts { private get; init; } = new(SceneFacts.None);
+
+    public SceneFacts Facts => LaterFacts.Value;
+}
 
 // Reads a scene's C# into triggers, conditions and effects. Three rules keep it honest: the
 // step tree has the shape of the code, a call shows the code it really reaches, and anything not
@@ -15,6 +20,7 @@ public sealed partial class SceneLogicExtractor
     private readonly CodeModel code;
     private readonly INamedTypeSymbol scene;
     private readonly ExpressionText text;
+    private readonly ShownTexts shown;
     private readonly TimerIndex timers;
     private readonly EffectIndex effects;
     private readonly ImplicitCalls unseen;
@@ -31,6 +37,7 @@ public sealed partial class SceneLogicExtractor
         this.scene = scene;
         timers = new TimerIndex(code);
         text = new ExpressionText(code, timers, TagPrefix());
+        shown = new ShownTexts(code, text);
         delegates = new DelegateSources(code);
         sequences = new Sequences(code, delegates);
         unseen = new ImplicitCalls(code, sequences);
@@ -90,16 +97,31 @@ public sealed partial class SceneLogicExtractor
         while (waiting.TryDequeue(out var read)) read();
 
         var all = before.Concat(Finish()).Concat(after).ToList();
-        var machines = new StateMachineAnalyzer(code, text, effects, scene, sites, Span, handled, unseen, delegates).Find(all);
+        var stages = new StateMachineAnalyzer(code, text, effects, scene, sites, Span, handled, unseen, delegates);
+        var machines = stages.Find(all);
         var declaration = scene.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel);
         var logic = new SceneLogic(scene.Name, scene.ToDisplayString(), Span(declaration), all.Select(e => e.Event).ToList(), methods, machines, sites.All.Count, sites.Shared, Errors(all));
-        return new ExtractedScene(logic, sites.All);
+        return new ExtractedScene(logic, sites.All) { LaterFacts = new Lazy<SceneFacts>(() => new SceneFactsFinder(code, shown, logic, stages.Symbols, WrittenByInput(all)).Find()) };
 
         (LogicEvent, EventEntry) Entry(string id, string title, TriggerKind kind, IMethodSymbol method)
         {
             var body = CodeModel.BodyOf(method)!;
             return (new LogicEvent(id, kind, title, null, Block(body, self, method), Span(method.DeclaringSyntaxReferences[0].GetSyntax(code.Cancel))), new EventEntry(body, self));
         }
+    }
+
+    // The variables a key or the pointer sets, by event.
+    private Dictionary<string, IReadOnlyList<ISymbol>> WrittenByInput(IReadOnlyList<(LogicEvent Event, EventEntry Entry)> events)
+    {
+        var written = new Dictionary<string, IReadOnlyList<ISymbol>>();
+        foreach (var (item, entry) in events.Where(e => e.Event.Kind is TriggerKind.Key or TriggerKind.Pointer))
+        {
+            var symbols = directions.TryGetValue(item.Title, out string? way)
+                ? code.Compilation.GetTypeByMetadataName("GameEngine.Core.Components.CInput")?.GetMembers(way).ToList() ?? []
+                : entry.Body.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>().Select(a => code.Symbol(CodeModel.Strip(a.Left))).OfType<ISymbol>().Where(s => s is IFieldSymbol or IPropertySymbol).Select(s => s.OriginalDefinition).ToList();
+            if (symbols.Count > 0) written[item.Id] = symbols;
+        }
+        return written;
     }
 
     // What the engine calls on a scene, taking the most derived override of each.
