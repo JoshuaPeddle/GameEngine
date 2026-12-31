@@ -57,13 +57,27 @@ public sealed class ProjectState
         if (Environment.GetEnvironmentVariable(FolderVariable) is { Length: > 0 } configured)
             return Path.GetFullPath(configured);
 
-        // On a Mac .NET asks the system for this folder, which knows nothing of a HOME set for one program.
+        // On a Mac .NET asks the system for this folder, which knows nothing of a HOME set for one
+        // program. On Linux it says that there is none as long as nobody has made it.
         var local = OperatingSystem.IsMacOS()
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support")
-            : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return local.Length > 0
+            : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+        return CanHave(local)
             ? Path.Combine(local, "GameEngine", "Editor")
             : Path.Combine(Path.GetTempPath(), $"GameEngine-Editor-{Environment.UserName}");
+    }
+
+    // An account without a home, or with one that cannot be written to, as some containers have it.
+    private static bool CanHave(string folder)
+    {
+        try
+        {
+            return Path.IsPathFullyQualified(folder) && Directory.CreateDirectory(folder).Exists;
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     // Copies of a project's files are kept here, and builds run from here. On a shared machine
