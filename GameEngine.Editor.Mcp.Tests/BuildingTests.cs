@@ -6,6 +6,25 @@ namespace GameEngine.Editor.Mcp.Tests;
 
 public class BuildingTests
 {
+    // An assistant opened from the Dock found no dotnet, and nothing could be built.
+    [Test]
+    public void DotNetIsFoundWithoutThePathOfATerminal()
+    {
+        using var temporary = new TemporaryFolder();
+        var home = Path.GetDirectoryName(temporary.Write("net/dotnet", ""))!;
+        var other = Path.GetDirectoryName(temporary.Write("other/dotnet", ""))!;
+        var bare = string.Join(Path.PathSeparator, "/usr/bin-none", "/bin-none");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ProcessRunner.FindDotNet("dotnet", null, bare, home), Is.EqualTo(Path.Combine(home, "dotnet")));
+            Assert.That(ProcessRunner.FindDotNet("dotnet", null, null, home), Is.EqualTo(Path.Combine(home, "dotnet")));
+            Assert.That(ProcessRunner.FindDotNet("dotnet", null, other, home), Is.EqualTo(Path.Combine(other, "dotnet")), "the person's own choice comes first");
+            Assert.That(ProcessRunner.WithDotNet(bare, Path.Combine(home, "dotnet")), Is.EqualTo(bare + Path.PathSeparator + home));
+            Assert.That(ProcessRunner.WithDotNet(other, Path.Combine(home, "dotnet")), Is.EqualTo(other));
+        });
+    }
+
     [Test]
     public void ReadsCompilerNuGetAndMsBuildMessages()
     {
