@@ -25,7 +25,7 @@ Two different AI assistants were asked for the same game. Nobody helped along th
 | Package | Mac, and one for Windows that nobody has run | Mac |
 | Pictures, sounds, icon | made with the tools | made with the tools |
 
-The first assistant had made the game once before, in 21 minutes. The problems it met led to fixes in the tools, so its second try is the one shown. [The full record](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/moth-light-record.md) lists every number and where it comes from.
+The first assistant had made the game once before, in 21 minutes. The problems it met led to fixes in the tools, so its second try is the one shown. [The full record](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/moth-light-record.md) lists every number and where it comes from.
 
 Both looked at their own screenshots and changed things. The second assistant's sky first came out as bright daylight, its moth looked like two eggs, and its bats could not reach the bottom of the screen, which made that a safe place to sit. It fixed all three.
 

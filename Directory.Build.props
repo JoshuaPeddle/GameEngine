@@ -15,8 +15,8 @@
     <Product>GameEngine</Product>
     <Copyright>Copyright (c) 2026 Joshua Peddle</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/JoshuaPeddle/GameEngine</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/JoshuaPeddle/GameEngine.git</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/JoshuaPeddle/UnscriptedEngine</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/JoshuaPeddle/UnscriptedEngine.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>gamedev;game-engine;2d;ecs;skiasharp;avalonia</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>

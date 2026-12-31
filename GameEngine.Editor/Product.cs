@@ -12,7 +12,7 @@ namespace GameEngine.Editor
     {
         public const string Name = "GameEngine";
 
-        public const string Tool = "gameengine";
+        public const string Tool = "unscripted";
 
         public static string ConnectClaude(string projectsFolder) => $"{Tool} setup claude --write --projects \"{projectsFolder}\"";
 

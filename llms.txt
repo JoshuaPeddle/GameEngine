@@ -1,4 +1,4 @@
-# GameEngine
+# Unscripted
 
 > A free, MIT licensed 2D game engine for .NET with a built-in MCP server. AI agents such as Claude Code and Codex use it to create a game, write its scenes and levels, draw its pictures, play it without a window, look at screenshots, run its tests and build packages for desktop, browser and Android. People can write the same games by hand in C#.
 
@@ -24,47 +24,47 @@ Needs the .NET 10 SDK and git. No account and no API key.
 The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
 
 ```bash
-git clone https://github.com/JoshuaPeddle/GameEngine.git
-cd GameEngine
+git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
+cd UnscriptedEngine
 ```
 
 ```bash
 dotnet run site/build.cs -- records 0.1.0-trial
-dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.gameengine/feed
-dotnet tool install --global gameengine --version 0.1.0-trial --source ~/.gameengine/feed
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.unscripted/feed
+dotnet tool install --global UnscriptedEngine --version 0.1.0-trial --source ~/.unscripted/feed
 ```
 
 To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
 
-`gameengine --help` should now answer. If the shell cannot find it, see [the command is not found](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-guide.md#the-command-is-not-found).
+`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md#the-command-is-not-found).
 
 ### Connect
 
-It is a stdio MCP server. The command is `gameengine mcp --projects <folder for games>`. The folder must not be the home folder or a whole disk.
+It is a stdio MCP server. The command is `unscripted mcp --projects <folder for games>`. The folder must not be the home folder or a whole disk.
 
 **Claude Code**
 
 ```bash
-claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
+claude mcp add unscripted --scope user -- unscripted mcp --projects ~/Games
 ```
 
 **Codex**
 
 ```bash
-codex mcp add gameengine -- gameengine mcp --projects ~/Games
+codex mcp add unscripted -- unscripted mcp --projects ~/Games
 ```
 
-**Any other client, also a private or company one:** add this to the file where it keeps its MCP servers, with complete paths. `gameengine setup json --projects <folder>` prints it filled in, and `--write <file>` adds it and keeps everything else in the file. `gameengine doctor --config <file>` then starts the server as the file says, and names what is wrong.
+**Any other client, also a private or company one:** add this to the file where it keeps its MCP servers, with complete paths. `unscripted setup json --projects <folder>` prints it filled in, and `--write <file>` adds it and keeps everything else in the file. `unscripted doctor --config <file>` then starts the server as the file says, and names what is wrong.
 
 ```json
-{ "mcpServers": { "gameengine": { "command": "/Users/you/.dotnet/tools/gameengine", "args": ["mcp", "--projects", "/Users/you/Games"] } } }
+{ "mcpServers": { "unscripted": { "command": "/Users/you/.dotnet/tools/unscripted", "args": ["mcp", "--projects", "/Users/you/Games"] } } }
 ```
 
-- The outer key may be `servers`, or another word given with `--key`. `~` and variables are not expanded. On Windows the program is `C:\\Users\\you\\.dotnet\\tools\\gameengine.exe`; nobody has tried that yet.
+- The outer key may be `servers`, or another word given with `--key`. `~` and variables are not expanded. On Windows the program is `C:\\Users\\you\\.dotnet\\tools\\unscripted.exe`; nobody has tried that yet.
 - Allow a call at least 60 seconds. Longer work continues as a job. `--timeout-key <name>` writes the limit under the client's own name for it.
-- A client that allows each tool by name refuses them all until its entry lists them. `gameengine setup names` prints the names; the field for them is the client's own. `doctor --config` does not check it.
+- A client that allows each tool by name refuses them all until its entry lists them. `unscripted setup names` prints the names; the field for them is the client's own. `doctor --config` does not check it.
 - Without MCP, every tool is a command: see below.
-- More: [your own or your company's assistant](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-guide.md#your-own-or-your-companys-assistant)
+- More: [your own or your company's assistant](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md#your-own-or-your-companys-assistant)
 
 To check, ask for `doctor`, then for `engine_reference` with `["overview"]`. Neither changes anything. A good answer names the gaps `doctor` found, and that a scene has `Initialize` and `Update`.
 
@@ -72,28 +72,28 @@ Start a new session, then call `doctor`, then `engine_reference` with `["overvie
 
 ### When something fails
 
-- **The server does not start:** run `gameengine doctor`, and `gameengine setup --projects ~/Games` for an entry with full paths. Clients do not expand `~`, and may not look in `~/.dotnet/tools`. In Codex set `startup_timeout_sec = 30`.
+- **The server does not start:** run `unscripted doctor`, and `unscripted setup --projects ~/Games` for an entry with full paths. Clients do not expand `~`, and may not look in `~/.dotnet/tools`. In Codex set `startup_timeout_sec = 30`.
 - **No tools in the session:** start a new session.
 - **An answer has a job id and no result:** call `job_wait` with it. Do not start the job again.
 - **A change was refused:** read the file again and repeat your change. The message names what is allowed.
 - **The game stands still:** time passes only in `play_step`. 60 ticks are one second.
-- **From a shell without MCP:** every tool is a command, such as `gameengine play_start '{ "steps": [{ "ticks": 60 }] }' --projects ~/Games --project MyGame`. A game ends with its command, so give `play_start` all its steps.
+- **From a shell without MCP:** every tool is a command, such as `unscripted play_start '{ "steps": [{ "ticks": 60 }] }' --projects ~/Games --project MyGame`. A game ends with its command, so give `play_start` all its steps.
 - **A mistake some changes ago:** `history`, then `undo`.
 
 ## Docs
 
-- [Agent guide](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-guide.md): setup for Claude Code, Codex and any stdio MCP client, a first game step by step, limits, common mistakes and recovery
-- [Every tool](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-tools.md): names, arguments and effects, generated from the server
-- [Write a game in C#](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/write-in-csharp.md): start by hand, without an agent
+- [Agent guide](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md): setup for Claude Code, Codex and any stdio MCP client, a first game step by step, limits, common mistakes and recovery
+- [Every tool](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-tools.md): names, arguments and effects, generated from the server
+- [Write a game in C#](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/write-in-csharp.md): start by hand, without an agent
 
 ## Background
 
-- [Moth Light](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/moth-light.md): what two assistants made from the same request, with times and problems
-- [Compared with other engines](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/compared-with-other-engines.md): when to choose Godot, Unity, GDevelop, MonoGame or Phaser instead
-- [Source code](https://github.com/JoshuaPeddle/GameEngine): MIT licensed
+- [Moth Light](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/moth-light.md): what two assistants made from the same request, with times and problems
+- [Compared with other engines](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/compared-with-other-engines.md): when to choose Godot, Unity, GDevelop, MonoGame or Phaser instead
+- [Source code](https://github.com/JoshuaPeddle/UnscriptedEngine): MIT licensed
 
 ## Optional
 
-- [Sample games](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/sample-games.md): written by hand in C#
-- [Scripting guide](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/16-scripting.md): patterns, quiet failures and costs
-- [Engine reference](https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/engine-reference.md): components, input, assets, level files
+- [Sample games](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/sample-games.md): written by hand in C#
+- [Scripting guide](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/16-scripting.md): patterns, quiet failures and costs
+- [Engine reference](https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/engine-reference.md): components, input, assets, level files

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/GameEngine.Core/assets.schema.json",
+  "$id": "https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/GameEngine.Core/assets.schema.json",
   "title": "GameEngine asset manifest",
   "description": "Names every texture, animation and sound a game can ask for by name. Paths are resolved by the game's IAssetSource, which by default looks under assets/.",
   "type": "object",

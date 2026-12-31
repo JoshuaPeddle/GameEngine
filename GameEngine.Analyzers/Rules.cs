@@ -7,7 +7,7 @@ internal static class Rules
     public const string SuggestionKey = "Suggestion";
     public const string KeysMappedKey = "KeysMapped";
     private const string Category = "GameEngine";
-    private const string HelpFile = "https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md";
+    private const string HelpFile = "https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/20-analyzer.md";
 
     // These can still be wrong about unusual code. The compiler is given them as suggestions, and
     // GameEngine.Core.targets shows them as warnings that TreatWarningsAsErrors does not fail on.

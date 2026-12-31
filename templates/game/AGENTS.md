@@ -79,7 +79,7 @@ vocabulary. Property names are case-insensitive.
 callback that runs twice, reviving a destroyed entity, and loading or searching for the same thing
 in every frame. `GAME001`, `GAME003` and `GAME005` fail this build. The others are warnings: act on
 one when it is right about your game, and suppress it where it is not. Each is explained at
-https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md
+https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/20-analyzer.md
 
 ## Conventions
 

@@ -2,10 +2,10 @@
 
 # Agent guide
 
-GameEngine is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same. **If you are an agent setting this up for someone,** tell them what you are about to install and where, do steps 1 and 2, and ask them to start a new session.
+Unscripted is a free, MIT licensed 2D game engine with an MCP server. With its tools you can take a game from one sentence to a tested package without any other tool. This page is all you need to set it up. You may be a person or an agent: the steps are the same. **If you are an agent setting this up for someone,** tell them what you are about to install and where, do steps 1 and 2, and ask them to start a new session.
 
-- Plain text of this page: https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-guide.md
-- Every tool with its arguments: https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-tools.md
+- Plain text of this page: https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md
+- Every tool with its arguments: https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-tools.md
 
 ## What you need
 
@@ -23,56 +23,56 @@ You do not need a display, a graphics card, an account or an API key.
 The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
 
 ```bash
-git clone https://github.com/JoshuaPeddle/GameEngine.git
-cd GameEngine
+git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
+cd UnscriptedEngine
 ```
 
 ```bash
 dotnet run site/build.cs -- records 0.1.0-trial
-dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.gameengine/feed
-dotnet tool install --global gameengine --version 0.1.0-trial --source ~/.gameengine/feed
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.unscripted/feed
+dotnet tool install --global UnscriptedEngine --version 0.1.0-trial --source ~/.unscripted/feed
 ```
 
 To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
 
-`gameengine --help` should now answer. If the shell cannot find it, see [the command is not found](agent-guide.md#the-command-is-not-found).
+`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](agent-guide.md#the-command-is-not-found).
 
 Then look at what your computer can do:
 
 ```bash
-gameengine doctor
+unscripted doctor
 ```
 
-It says how to fix what is missing. A gap for Android or iOS does not matter for a desktop game. `gameengine prepare` fetches everything new games need, for work without a network later.
+It says how to fix what is missing. A gap for Android or iOS does not matter for a desktop game. `unscripted prepare` fetches everything new games need, for work without a network later.
 
 ## 2. Connect your client
 
-`gameengine setup --projects ~/Games` prints the entry for Claude Code, Codex and any other client, with your own full paths. `gameengine setup claude --write --projects ~/Games` adds it, and so does `codex` in place of `claude`. `--remove` in place of `--write` takes it out again. The rest of this part does the same by hand.
+`unscripted setup --projects ~/Games` prints the entry for Claude Code, Codex and any other client, with your own full paths. `unscripted setup claude --write --projects ~/Games` adds it, and so does `codex` in place of `claude`. `--remove` in place of `--write` takes it out again. The rest of this part does the same by hand.
 
 The server speaks MCP on its standard input and output. The client starts it. There is no port and nothing to keep running.
 
 ### Claude Code
 
 ```bash
-claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
+claude mcp add unscripted --scope user -- unscripted mcp --projects ~/Games
 claude mcp list
 ```
 
-The list should show `gameengine` as connected. **Start a new session**: one that was already open may not see the tools until you run `/mcp` in it and reconnect. Tools appear with the prefix `mcp__gameengine__`, for example `mcp__gameengine__doctor`.
+The list should show `unscripted` as connected. **Start a new session**: one that was already open may not see the tools until you run `/mcp` in it and reconnect. Tools appear with the prefix `mcp__unscripted__`, for example `mcp__unscripted__doctor`.
 
-Claude Code asks before each new tool. To allow all of this server's tools for one session, start it with `claude --allowedTools "mcp__gameengine"`. Read [what it may touch](#what-it-may-touch) first.
+Claude Code asks before each new tool. To allow all of this server's tools for one session, start it with `claude --allowedTools "mcp__unscripted"`. Read [what it may touch](#what-it-may-touch) first.
 
 ### Codex
 
 ```bash
-codex mcp add gameengine -- gameengine mcp --projects ~/Games
+codex mcp add unscripted -- unscripted mcp --projects ~/Games
 ```
 
 `codex mcp list` shows it as enabled, which does not prove that it starts. Then add one line by hand, `startup_timeout_sec = 30`, because the default of 10 seconds can be too short. The entry in `~/.codex/config.toml` then looks like this, with your own full paths:
 
 ```toml
-[mcp_servers.gameengine]
-command = "/Users/you/.dotnet/tools/gameengine"
+[mcp_servers.unscripted]
+command = "/Users/you/.dotnet/tools/unscripted"
 args = ["mcp", "--projects", "/Users/you/Games"]
 startup_timeout_sec = 30
 ```
@@ -88,16 +88,16 @@ See [your own or your company's assistant](#your-own-or-your-companys-assistant)
 Every tool is also a command that takes JSON and prints JSON. This makes a game, reads the engine's overview, checks the game, plays one second of it and runs its tests:
 
 ```bash
-gameengine project_create '{ "name": "MyGame" }' --projects ~/Games
-gameengine engine_reference '{ "topics": ["overview"] }' --projects ~/Games
-gameengine game_build --projects ~/Games --project MyGame
-gameengine play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }' --projects ~/Games --project MyGame --images ~/Games
-gameengine tests_run --projects ~/Games --project MyGame
+unscripted project_create '{ "name": "MyGame" }' --projects ~/Games
+unscripted engine_reference '{ "topics": ["overview"] }' --projects ~/Games
+unscripted game_build --projects ~/Games --project MyGame
+unscripted play_start '{ "steps": [{ "hold": ["Right"], "ticks": 60 }] }' --projects ~/Games --project MyGame --images ~/Games
+unscripted tests_run --projects ~/Games --project MyGame
 ```
 
 - **A game ends with its command**, so `play_step` finds no running game. Give `play_start` all the steps, or continue where the last one stopped by adding `"recording": "last"`.
 - **Screenshots are files.** The answer names each one under `images`. Without `--images` they go to the temporary folder.
-- **To see the commands**, use `gameengine operations`, and `gameengine operations play_start` for the arguments of one.
+- **To see the commands**, use `unscripted operations`, and `unscripted operations play_start` for the arguments of one.
 - A command that was refused prints an `error` that says what to do.
 
 ## Your own or your company's assistant
@@ -105,7 +105,7 @@ gameengine tests_run --projects ~/Games --project MyGame
 Any assistant works that can start a program on your computer and speak MCP with it over standard input and output. It needs one entry in its settings. This prints the entry with your own paths:
 
 ```bash
-gameengine setup json --projects ~/Games
+unscripted setup json --projects ~/Games
 ```
 
 On a Mac. On Linux the paths begin with `/home/you` in place of `/Users/you`:
@@ -113,8 +113,8 @@ On a Mac. On Linux the paths begin with `/home/you` in place of `/Users/you`:
 ```json
 {
   "mcpServers": {
-    "gameengine": {
-      "command": "/Users/you/.dotnet/tools/gameengine",
+    "unscripted": {
+      "command": "/Users/you/.dotnet/tools/unscripted",
       "args": ["mcp", "--projects", "/Users/you/Games"]
     }
   }
@@ -126,8 +126,8 @@ On Windows, where nobody has tried it yet:
 ```json
 {
   "mcpServers": {
-    "gameengine": {
-      "command": "C:\\Users\\you\\.dotnet\\tools\\gameengine.exe",
+    "unscripted": {
+      "command": "C:\\Users\\you\\.dotnet\\tools\\unscripted.exe",
       "args": ["mcp", "--projects", "C:\\Users\\you\\Games"]
     }
   }
@@ -139,23 +139,23 @@ On Windows, where nobody has tried it yet:
 In the file where the assistant keeps its MCP servers. Ask the assistant itself: "In which file do you keep your MCP servers, and what does an entry look like?" Or search its help for "MCP". If you know the file, this puts the entry into it, or makes the file if there is none yet, and then starts the server from what the file says:
 
 ```bash
-gameengine setup json --write <file> --projects ~/Games
-gameengine doctor --config <file>
+unscripted setup json --write <file> --projects ~/Games
+unscripted doctor --config <file>
 ```
 
 Comments, other servers and everything else outside this entry stay as they are. Running `--write` again keeps what you added to the entry by hand, the server's own options included: it changes only where the program is, and the games folder if you give `--projects`, and it lists what it changed. `--replace` writes the entry anew. The file as it was before the first change stays beside it, with `.before` at the end of its name. `setup json --remove <file>` takes the entry out again. A file that cannot be changed safely is left alone, and the entry is printed for you to paste.
 
 ### The file looks different
 
-- **Another outer key.** Most files say `mcpServers`. Some say `servers`. Use the one that is already there, and put only the inner part, from `"gameengine"` on, into it. `setup json --write` finds `servers` by itself when the file already keeps such entries there. For any other word, add `--key <word>`.
+- **Another outer key.** Most files say `mcpServers`. Some say `servers`. Use the one that is already there, and put only the inner part, from `"unscripted"` on, into it. `setup json --write` finds `servers` by itself when the file already keeps such entries there. For any other word, add `--key <word>`.
 - **Other names inside.** Some want `"type": "stdio"` in the entry as well, or the command and its arguments in one list. Copy the shape of an entry that works.
 - **No file, only a form.** Enter the command and each argument by itself: `mcp`, `--projects`, and the folder.
 
 ### It does not start
 
-`gameengine doctor --config <file>` starts the server exactly as the file says, and names what is wrong. Most often it is the path.
+`unscripted doctor --config <file>` starts the server exactly as the file says, and names what is wrong. Most often it is the path.
 
-Use complete paths. The assistant starts the program without a shell, so `~`, `$HOME` and `%USERPROFILE%` mean nothing there. `which gameengine` on a Mac or on Linux, and `where gameengine` on Windows, print the path. In JSON every backslash is written twice. If `gameengine doctor` works in a terminal and the assistant still fails, it probably cannot find `dotnet`: give the entry an `env` with a `PATH` that holds the folder `which dotnet` names, if your assistant allows that.
+Use complete paths. The assistant starts the program without a shell, so `~`, `$HOME` and `%USERPROFILE%` mean nothing there. `which unscripted` on a Mac or on Linux, and `where unscripted` on Windows, print the path. In JSON every backslash is written twice. If `unscripted doctor` works in a terminal and the assistant still fails, it probably cannot find `dotnet`: give the entry an `env` with a `PATH` that holds the folder `which dotnet` names, if your assistant allows that.
 
 ### How long may a call take?
 
@@ -165,7 +165,7 @@ Allow at least 60 seconds. A call answers within about 45 seconds. Longer work g
 
 Then the entry alone is not enough: the assistant starts the server and refuses every tool. Look at another entry in the file, or at its comments, for the field that holds the names, and add it to this entry by hand after `--write`.
 
-These are all 29. `gameengine setup names` prints them too, one to a line and in one line with commas. Some assistants put the server's name in front, such as `gameengine__doctor`. If the other entries in the file do not, leave it out. If they do, `setup names --prefix gameengine__` prints them that way.
+These are all 29. `unscripted setup names` prints them too, one to a line and in one line with commas. Some assistants put the server's name in front, such as `unscripted__doctor`. If the other entries in the file do not, leave it out. If they do, `setup names --prefix unscripted__` prints them that way.
 
 ```json
 [
@@ -215,9 +215,9 @@ The tools have to be installed where the games are made. An assistant that can s
 ```json
 {
   "mcpServers": {
-    "gameengine": {
+    "unscripted": {
       "command": "ssh",
-      "args": ["-T", "you@games.example.com", "/home/you/.dotnet/tools/gameengine", "mcp", "--projects", "/home/you/Games"]
+      "args": ["-T", "you@games.example.com", "/home/you/.dotnet/tools/unscripted", "mcp", "--projects", "/home/you/Games"]
     }
   }
 }
@@ -234,14 +234,14 @@ If it can run commands, it can do everything from [the command line](#no-mcp-cli
 First without the assistant. This reads the entry from the file, starts the server as it says, lists the tools and makes one harmless call:
 
 ```bash
-gameengine doctor --config <file>
+unscripted doctor --config <file>
 ```
 
 Four lines that begin with `ok` are right: `entry`, `start`, `tools` and `call`. A line that begins with `missing` says what to change. **This does not check your assistant's own rules**, such as a list of allowed tools or a time limit that is too short.
 
-Then with the assistant. Restart it, or start a new session, whichever makes it read its settings again. First ask "Which gameengine tools do you have?" It should name 29, or as many as you allowed. Then ask:
+Then with the assistant. Restart it, or start a new session, whichever makes it read its settings again. First ask "Which unscripted tools do you have?" It should name 29, or as many as you allowed. Then ask:
 
-> Use the gameengine tools. Run doctor. Then look up the topic "overview" with engine_reference and tell me in two sentences what a scene does. Do not make anything yet.
+> Use the unscripted tools. Run doctor. Then look up the topic "overview" with engine_reference and tell me in two sentences what a scene does. Do not make anything yet.
 
 **A good answer** says how many checks found a gap and names it, for example a missing part for iOS, and says that creating, playing and testing work. Then it says that a scene builds its entities in `Initialize` and reacts in `Update`. Nothing in your games folder has changed.
 
@@ -264,7 +264,7 @@ If you are the agent, this order works well:
 
 At the end, tell the person what you could not check. You cannot hear sounds or run the finished package.
 
-**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md).
+**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/THIRD-PARTY-NOTICES.md).
 
 ## What it can and cannot do
 
@@ -294,7 +294,7 @@ Within that:
 
 ### The command is not found
 
-`dotnet tool install --global` puts commands in `~/.dotnet/tools`, or `%USERPROFILE%\.dotnet\tools` on Windows. A shell that was already open, and most desktop apps, do not look there. Open a new shell, and give the client the full path, such as `/Users/you/.dotnet/tools/gameengine`. The server itself needs to find `dotnet`: `gameengine doctor` says so when it cannot.
+`dotnet tool install --global` puts commands in `~/.dotnet/tools`, or `%USERPROFILE%\.dotnet\tools` on Windows. A shell that was already open, and most desktop apps, do not look there. Open a new shell, and give the client the full path, such as `/Users/you/.dotnet/tools/unscripted`. The server itself needs to find `dotnet`: `unscripted doctor` says so when it cannot.
 
 ### The client says the server failed to start or timed out
 
@@ -354,9 +354,9 @@ It is signed for local use only. On the other Mac, open it once and then allow i
 
 ## Remove it
 
-1. Run `gameengine setup claude --remove`, or `codex` in place of `claude`. For any other assistant, `gameengine setup json --remove <file>`.
-2. Run `dotnet tool uninstall --global gameengine`.
-3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. Delete `~/.gameengine` and the folder you cloned. The next two are easily forgotten.
+1. Run `unscripted setup claude --remove`, or `codex` in place of `claude`. For any other assistant, `unscripted setup json --remove <file>`.
+2. Run `dotnet tool uninstall --global UnscriptedEngine`.
+3. Delete the undo history and build output, unless you want to keep them. They are in `~/Library/Application Support/GameEngine/Editor` on a Mac and `~/.local/share/GameEngine/Editor` on Linux. Delete `~/.unscripted` and the folder you cloned. The next two are easily forgotten.
 4. Delete the copy of your assistant's settings from before the first change, if you do not need it. It lies beside them and ends in `.before`.
 5. NuGet keeps the packages it fetched in `~/.nuget/packages`, about 2 GB, for all .NET projects on the computer. To remove only the engine, delete the folders there that are named like the files in a game's `engine-packages` folder. If you have no other .NET projects, `dotnet nuget locals all --clear` empties it.
 

@@ -1,29 +1,29 @@
 {
-  "_": "The one place for the product's name and release state. GameEngine is a working title. After a change run: dotnet run site/build.cs -- write",
+  "_": "The one place for the product's name and release state. After a change run: dotnet run site/build.cs -- write",
 
-  "name": "GameEngine",
-  "packageId": "gameengine",
-  "command": "gameengine",
+  "name": "Unscripted",
+  "packageId": "UnscriptedEngine",
+  "command": "unscripted",
 
   "_published": "The version on nuget.org that the public pages may tell people to install, or null. The release gate asks nuget.org and refuses a version that is not there.",
   "published": null,
 
   "owner": "JoshuaPeddle",
   "author": "Joshua Peddle",
-  "repository": "https://github.com/JoshuaPeddle/GameEngine",
-  "site": "https://joshuapeddle.com/GameEngine/",
+  "repository": "https://github.com/JoshuaPeddle/UnscriptedEngine",
+  "site": "https://joshuapeddle.com/UnscriptedEngine/",
 
   "_serverProject": "The project that is packed as the tool.",
   "serverProject": "GameEngine.Editor.Mcp",
 
   "_nugetOwner": "The nuget.org account that owns the package. The release gate asks nuget.org whether it does.",
-  "nugetOwner": null,
+  "nugetOwner": "OutportSoftware",
 
   "_toolArguments": "What the installed command needs before its options to act as an MCP server. CI packs the tool, installs it and starts it with this.",
   "toolArguments": ["mcp"],
 
   "_nameConfirmed": "Set to true after step 1 of docs/release-checklist.md. Until then the new site is not deployed and no release can be made.",
-  "nameConfirmed": false,
+  "nameConfirmed": true,
 
   "_comparisonChecked": "When the facts in site/pages/compare.md were last checked against their sources.",
   "comparisonChecked": "2026-12-29",

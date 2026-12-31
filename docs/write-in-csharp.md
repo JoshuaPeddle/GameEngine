@@ -2,7 +2,7 @@
 
 # Write a game in C\#
 
-You do not need an AI agent. A GameEngine game is an ordinary .NET 10 project that you can open in Rider, Visual Studio or VS Code.
+You do not need an AI agent. A Unscripted game is an ordinary .NET 10 project that you can open in Rider, Visual Studio or VS Code.
 
 The namespaces start with `GameEngine.Core` and its neighbours, whatever the product is called.
 
@@ -11,7 +11,7 @@ The namespaces start with `GameEngine.Core` and its neighbours, whatever the pro
 First [install the tool](agent-guide.md#1-install). It can make a project from the command line, with no agent:
 
 ```bash
-gameengine project_create '{ "name": "MyGame" }' --projects ~/Games
+unscripted project_create '{ "name": "MyGame" }' --projects ~/Games
 cd ~/Games/MyGame
 dotnet run --project src/MyGame.Desktop
 ```
@@ -65,14 +65,14 @@ Coordinates are virtual: the scene says how big it is, and the engine fits it to
 ## What helps you
 
 - **Tests without a window.** `dotnet test` starts your scenes in a real engine and plays them step by step.
-- **Compiler warnings** for common mistakes in game code, `GAME001` to `GAME007`: [the list](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/20-analyzer.md).
-- **Reports that name slow code**, with who asked for it: [script reports](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/19-script-reports.md).
+- **Compiler warnings** for common mistakes in game code, `GAME001` to `GAME007`: [the list](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/20-analyzer.md).
+- **Reports that name slow code**, with who asked for it: [script reports](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/19-script-reports.md).
 - **Strict files.** A level or `assets.json` with a typo is refused with the names that are allowed.
 - **An editor** for levels, pictures and code that reloads scenes while you type: `dotnet run --project GameEngine.Editor.Desktop` in a clone of the repository.
 
 ## Read next
 
-- [Engine reference](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/engine-reference.md): components, input, assets, level files, embedding
-- [Scripting guide](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/16-scripting.md)
-- [Visual effects](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/12-render-effects.md) and the [UI kit](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/13-ui-kit.md)
-- [Phones](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/09-mobile-platforms.md) and [sound](https://github.com/JoshuaPeddle/GameEngine/blob/master/docs/11-platform-audio.md)
+- [Engine reference](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/engine-reference.md): components, input, assets, level files, embedding
+- [Scripting guide](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/16-scripting.md)
+- [Visual effects](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/12-render-effects.md) and the [UI kit](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/13-ui-kit.md)
+- [Phones](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/09-mobile-platforms.md) and [sound](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/docs/11-platform-audio.md)

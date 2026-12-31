@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/GameEngine.Core/levels/level.schema.json",
+  "$id": "https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/GameEngine.Core/levels/level.schema.json",
   "title": "GameEngine level",
   "description": "A list of entities and the components they are built from. The loader rejects any key not described here.",
   "type": "object",

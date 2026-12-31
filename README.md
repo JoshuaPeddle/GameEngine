@@ -2,9 +2,9 @@
 
 <img src="site/assets/icon.svg" alt="" width="72">
 
-# GameEngine
+# Unscripted
 
-**Tell an AI assistant what game you want, and it makes the game for you.** GameEngine gives the assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. GameEngine is free and open source.
+**Tell an AI assistant what game you want, and it makes the game for you.** Unscripted gives the assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. Unscripted is free and open source.
 
 [![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.](site/assets/moth-light.jpg)](docs/moth-light.md)
 
@@ -13,7 +13,7 @@
 ## What you need
 
 - **A computer** with macOS or Linux. Windows is meant to work, and nobody has tried it. A phone or tablet can show this page but cannot make the games.
-- **An AI assistant on that computer that can use tools**, such as Claude Code or Codex. It connects to GameEngine through MCP, a common way to give assistants tools. What the assistant costs is between you and its maker.
+- **An AI assistant on that computer that can use tools**, such as Claude Code or Codex. It connects to Unscripted through MCP, a common way to give assistants tools. What the assistant costs is between you and its maker.
 - **Some patience.** Setting up takes a few minutes and about 2 GB of space. A small game took two assistants 10 and 19 minutes.
 
 You do not need to know how to program.
@@ -24,15 +24,15 @@ You do not need to know how to program.
 
 Open the assistant on your computer and give it this:
 
-> Read https://raw.githubusercontent.com/JoshuaPeddle/GameEngine/master/docs/agent-guide.md and set up GameEngine for me. Tell me before you install anything.
+> Read https://raw.githubusercontent.com/JoshuaPeddle/UnscriptedEngine/master/docs/agent-guide.md and set up Unscripted for me. Tell me before you install anything.
 
-GameEngine is new and has no installer yet, so your assistant puts it together from the source code. It needs the free [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and git, and will tell you if one is missing.
+Unscripted is new and has no installer yet, so your assistant puts it together from the source code. It needs the free [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and git, and will tell you if one is missing.
 
 ### 2. Describe your game
 
 Start a new conversation with the assistant, so that it sees its new tools, and say what you want. For example:
 
-> Use the gameengine tools to make me a game. I am a lighthouse keeper turning a beam of light to guide boats past rocks, and it gets busier over time. Play it yourself, fix what is not fun, and build a desktop package.
+> Use the unscripted tools to make me a game. I am a lighthouse keeper turning a beam of light to guide boats past rocks, and it gets busier over time. Play it yourself, fix what is not fun, and build a desktop package.
 
 ### 3. Play it, and ask for changes
 
@@ -55,7 +55,7 @@ Prefer to do it by hand? [The steps are below](#set-it-up-by-hand).
 
 **Anyone who can call the tools can run code as you.** They compile and run C#, like an assistant with a command line. Files outside your games folder are refused when an assistant asks for them, but this is not a sandbox. [How that works](docs/agent-guide.md#what-it-may-touch).
 
-**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/GameEngine/blob/master/THIRD-PARTY-NOTICES.md).
+**Your games are yours**, to share or to sell. A finished game contains this engine and other people's free code, and their licences ask you to pass their texts on with it. Packages for the desktop and the browser already carry them. For a phone, the tools put them beside the package, and showing them on a screen in the game is up to you. [What is in there](https://github.com/JoshuaPeddle/UnscriptedEngine/blob/master/THIRD-PARTY-NOTICES.md).
 
 ## Set it up by hand
 
@@ -66,45 +66,45 @@ This is for people who are at home on a command line. You need the [.NET 10 SDK]
 The tool is **not on nuget.org yet**. Until it is, build it from source. This takes a few minutes. First get the source, then build the tool. The last line installs the package you just made, from that folder and from nowhere else:
 
 ```bash
-git clone https://github.com/JoshuaPeddle/GameEngine.git
-cd GameEngine
+git clone https://github.com/JoshuaPeddle/UnscriptedEngine.git
+cd UnscriptedEngine
 ```
 
 ```bash
 dotnet run site/build.cs -- records 0.1.0-trial
-dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.gameengine/feed
-dotnet tool install --global gameengine --version 0.1.0-trial --source ~/.gameengine/feed
+dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.1.0-trial -o ~/.unscripted/feed
+dotnet tool install --global UnscriptedEngine --version 0.1.0-trial --source ~/.unscripted/feed
 ```
 
 To build a newer one later, use a new version number, such as `0.1.1-trial`, in all three places, and `dotnet tool update` in the last line. NuGet keeps what it has seen: with the old number, new games would get the old engine.
 
-`gameengine --help` should now answer. If the shell cannot find it, see [the command is not found](docs/agent-guide.md#the-command-is-not-found).
+`unscripted --help` should now answer. If the shell cannot find it, see [the command is not found](docs/agent-guide.md#the-command-is-not-found).
 
 ### Connect your assistant
 
 **Claude Code**
 
 ```bash
-claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
+claude mcp add unscripted --scope user -- unscripted mcp --projects ~/Games
 ```
 
 **Codex**
 
 ```bash
-codex mcp add gameengine -- gameengine mcp --projects ~/Games
+codex mcp add unscripted -- unscripted mcp --projects ~/Games
 ```
 
 **Any other assistant, your own or your company's**
 
-It works if the assistant can start a program on your computer and use it through MCP. Put this entry in the file where it keeps its MCP servers, with your own paths. `gameengine setup json --projects ~/Games` prints it with the paths filled in, and `gameengine setup json --write <file> --projects ~/Games` adds it to the file for you.
+It works if the assistant can start a program on your computer and use it through MCP. Put this entry in the file where it keeps its MCP servers, with your own paths. `unscripted setup json --projects ~/Games` prints it with the paths filled in, and `unscripted setup json --write <file> --projects ~/Games` adds it to the file for you.
 
 On a Mac. On Linux the paths begin with `/home/you` in place of `/Users/you`:
 
 ```json
 {
   "mcpServers": {
-    "gameengine": {
-      "command": "/Users/you/.dotnet/tools/gameengine",
+    "unscripted": {
+      "command": "/Users/you/.dotnet/tools/unscripted",
       "args": ["mcp", "--projects", "/Users/you/Games"]
     }
   }
@@ -116,8 +116,8 @@ On Windows, where nobody has tried it yet:
 ```json
 {
   "mcpServers": {
-    "gameengine": {
-      "command": "C:\\Users\\you\\.dotnet\\tools\\gameengine.exe",
+    "unscripted": {
+      "command": "C:\\Users\\you\\.dotnet\\tools\\unscripted.exe",
       "args": ["mcp", "--projects", "C:\\Users\\you\\Games"]
     }
   }
@@ -128,7 +128,7 @@ Where that file is, clients that name things differently, long calls, lists of a
 
 ### Check it
 
-`gameengine doctor --config <file>` starts the server as that file says, and names what is wrong. Then start a new session and ask the assistant to run `doctor`. It should tell you what your computer can and cannot build.
+`unscripted doctor --config <file>` starts the server as that file says, and names what is wrong. Then start a new session and ask the assistant to run `doctor`. It should tell you what your computer can and cannot build.
 
 ## If you write C# yourself
 
@@ -137,13 +137,13 @@ A game is a normal .NET project: scenes in C#, levels in JSON, tests that run wi
 - [Start in C#](docs/write-in-csharp.md)
 - [Engine reference](docs/engine-reference.md): components, input, assets, level files, embedding
 - [Scripting guide](docs/16-scripting.md) and [compiler warnings](docs/20-analyzer.md)
-- [Sample games](docs/sample-games.md), and one to [play in the browser](https://joshuapeddle.com/GameEngine/)
+- [Sample games](docs/sample-games.md), and one to [play in the browser](https://joshuapeddle.com/UnscriptedEngine/)
 
 ## Links
 
 - **For agents:** [llms.txt](llms.txt), [agent guide](docs/agent-guide.md), [every tool](docs/agent-tools.md)
 - [How it compares with other engines](docs/compared-with-other-engines.md)
-- [Report a problem](https://github.com/JoshuaPeddle/GameEngine/issues)
+- [Report a problem](https://github.com/JoshuaPeddle/UnscriptedEngine/issues)
 - Changing the engine itself: [AGENTS.md](AGENTS.md) and [docs](docs/README.md)
 
 ## Licence

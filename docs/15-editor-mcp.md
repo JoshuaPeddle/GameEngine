@@ -20,8 +20,8 @@ dotnet tool install --global gameengine --version 0.2.0-trial --source ~/.gameen
 Then let it say what your client needs, or do it:
 
 ```bash
-gameengine setup --projects ~/Games           # prints an entry for Claude Code, Codex and any other client
-gameengine setup claude --write               # has the client's own command add it
+unscripted setup --projects ~/Games           # prints an entry for Claude Code, Codex and any other client
+unscripted setup claude --write               # has the client's own command add it
 gameengine doctor                             # what this machine can build, and how to fix what is missing
 gameengine prepare                            # fetches what new games need, to make them without a network later
 ```
