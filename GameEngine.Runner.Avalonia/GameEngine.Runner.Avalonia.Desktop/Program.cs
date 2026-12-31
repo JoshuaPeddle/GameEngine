@@ -29,13 +29,14 @@ namespace GameEngine.Runner.Avalonia.Desktop
         // Avalonia configuration, don't remove; also used by visual designer.
         public static AppBuilder BuildAvaloniaApp()
             => AppBuilder.Configure<App>()
+                // The processor comes last: a virtual machine or a remote desktop may have no graphics chip.
                 .With(new Win32PlatformOptions
                 {
-                    RenderingMode = [Win32RenderingMode.Wgl, Win32RenderingMode.Vulkan, Win32RenderingMode.AngleEgl]// , ,
+                    RenderingMode = [Win32RenderingMode.Wgl, Win32RenderingMode.Vulkan, Win32RenderingMode.AngleEgl, Win32RenderingMode.Software]
                 })
                 .With(new X11PlatformOptions 
                 { 
-                    RenderingMode = [X11RenderingMode.Egl, X11RenderingMode.Vulkan] 
+                    RenderingMode = [X11RenderingMode.Egl, X11RenderingMode.Vulkan, X11RenderingMode.Software]
                 })
                 .UsePlatformDetect()
                 .LogToTrace();

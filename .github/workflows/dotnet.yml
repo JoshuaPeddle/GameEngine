@@ -332,16 +332,18 @@ jobs:
       run: dotnet publish GameEngine.Editor.Desktop/GameEngine.Editor.Desktop.csproj -c Release -r ${{ matrix.rid }} -p:Version=0.0.${{ github.run_number }} -o "$RUNNER_TEMP/editor"
     - name: It has what it needs, and the programs that play a game start
       run: bash scripts/check-published-editor.sh "$RUNNER_TEMP/editor" ${{ matrix.rid }}
-    - name: Its window opens
+    - name: Its window opens, and that of the demo
       if: matrix.rid == 'linux-x64'
       run: |
         sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb x11-utils imagemagick
-        bash scripts/open-published-editor.sh "$RUNNER_TEMP/editor" "$RUNNER_TEMP/editor.png"
+        bash scripts/open-published.sh "$RUNNER_TEMP/editor/GameEngine.Editor.Desktop" GameEngine "$RUNNER_TEMP/editor.png"
+        dotnet publish GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Desktop/GameEngine.Runner.Avalonia.Desktop.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/runner"
+        bash scripts/open-published.sh "$RUNNER_TEMP/runner/GameEngine.Runner.Avalonia.Desktop" "GameEngine.Runner.Avalonia" "$RUNNER_TEMP/runner.png"
     - uses: actions/upload-artifact@v7
       if: matrix.rid == 'linux-x64'
       with:
         name: published-editor
-        path: ${{ runner.temp }}/editor.png
+        path: ${{ runner.temp }}/*.png
     - name: New games and samples are made from it, and build
       if: matrix.rid == 'linux-x64'
       env:
