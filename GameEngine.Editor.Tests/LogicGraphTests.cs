@@ -890,6 +890,9 @@ public class LogicGraphTests
         _window.Width = 1040;
         _window.Height = 520;
         Render();
+        // What stands beside the panel takes some of the window.
+        _window.Width += 1040 - _panel.Bounds.Width;
+        Render();
         Assert.That(Graph.IsEffectivelyVisible, Is.True, "just wide enough for both");
         _panel.CodeShare = 0.95;
         Render();
