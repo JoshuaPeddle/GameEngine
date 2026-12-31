@@ -5,8 +5,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using GameEngine.Editor.Graph.Extraction;
+using GameEngine.Editor.Graph.Front;
 using GameEngine.Editor.Graph.Layout;
 using GameEngine.Editor.Graph.Model;
 using GameEngine.Editor.Graph.Rendering;
@@ -16,6 +18,8 @@ namespace GameEngine.Editor.Graph.Controls;
 
 public abstract record LogicPage
 {
+    // What the game is about, before any of its steps.
+    public sealed record Front : LogicPage;
     public sealed record Overview : LogicPage;
     public sealed record Everything : LogicPage;
     public sealed record Event(string Id) : LogicPage;
@@ -38,6 +42,11 @@ public sealed class LogicPanel : UserControl
     private readonly Button play = new() { Content = "Play and trace" };
     private readonly CheckBox looks = new() { Content = "Visual changes" };
     private readonly CheckBox details = new() { Content = "Code details" };
+    private readonly Button aboutGame = new() { Content = "About" };
+    private readonly FrontPage front = new() { IsVisible = false };
+    // The first picture of each scene that was asked for, and the version of the code it shows.
+    private readonly Dictionary<string, (Bitmap Picture, LogicProject From)> pictures = [];
+    private bool isTakingPicture;
     private readonly CheckBox asList = new() { Content = "As a list" };
     private readonly StepTextList list = new() { IsVisible = false, Background = Back };
     // What this is, for somebody who has never seen it.
@@ -109,7 +118,7 @@ public sealed class LogicPanel : UserControl
         Canvas.Opened += OnOpened;
 
         fading.Tick += (_, _) => Fade();
-        tools.Children.AddRange([looks, details, asList, fit, play, aboutPlay]);
+        tools.Children.AddRange([aboutGame, looks, details, asList, fit, play, aboutPlay]);
         AutomationProperties.SetName(aboutPlay, "What Play does");
         ToolTip.SetTip(aboutPlay, PlayNote);
         aboutPlay.IsCheckedChanged += (_, _) => TellAboutPlay();
@@ -123,8 +132,7 @@ public sealed class LogicPanel : UserControl
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         asList.IsCheckedChanged += (_, _) =>
         {
-            list.IsVisible = asList.IsChecked == true;
-            Canvas.IsVisible = !list.IsVisible;
+            ArrangePage();
             Explain();
             list.Show(list.IsVisible ? Canvas.Graph : null);
         };
@@ -140,6 +148,10 @@ public sealed class LogicPanel : UserControl
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
+        ToolTip.SetTip(aboutGame, "What the game is about, on one page");
+        aboutGame.Click += (_, _) => Open(new LogicPage.Front());
+        front.Chosen += GoTo;
+        front.PictureAsked += () => _ = TakePictureAsync();
         // After the layout and not during it: a text that goes in the middle of one leaves its gap
         // behind. What the others need for the new width is known by then too.
         SizeChanged += (_, _) => ExplainSoon();
@@ -161,7 +173,7 @@ public sealed class LogicPanel : UserControl
         DockPanel.SetDock(playNote, Dock.Top);
         DockPanel.SetDock(legend, Dock.Bottom);
         DockPanel.SetDock(about, Dock.Top);
-        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list, nothing } }]);
+        middle.Children.AddRange([about, bar, playNote, legend, new Panel { Children = { Canvas, list, nothing, front } }]);
 
         grid.ColumnDefinitions = new ColumnDefinitions("230,*,0,0");
         var splitter = new GridSplitter { Background = Brush.Parse("#2B303A") };
@@ -306,6 +318,8 @@ public sealed class LogicPanel : UserControl
                     .Concat(n.Source is { } whole ? [(n, null, whole)] : []))
                 .Where(p => Holds(p.Span)).OrderBy(p => p.Span.EndLine - p.Span.StartLine).ThenBy(p => p.Row == null ? 1 : 0).FirstOrDefault();
             if (node == null) return false;
+            // Somebody went to a line that is in the graph, so that is what they want to see.
+            if (Page is LogicPage.Front) { Open(new LogicPage.Overview()); return Pick(); }
             if (Canvas.State.SelectedNode != node.Id || Canvas.State.SelectedRow != row) Canvas.Select(node, row);
             Canvas.Reveal(node, row);
             return true;
@@ -316,6 +330,7 @@ public sealed class LogicPanel : UserControl
     public void RevealChanges()
     {
         if (!Changes.Any || scene is not { Logic: var logic }) return;
+        if (Page is LogicPage.Front) Open(new LogicPage.Overview());
         if (Canvas.State.Changes is not { Any: true } && Changes.Changed.FirstOrDefault() is { } first) Open(logic.Methods.ContainsKey(first) ? new LogicPage.Method(first) : new LogicPage.Event(first));
         if (Canvas.State.Changes is not { Any: true } marks || Canvas.Graph is not { } graph) return;
         var node = graph.Nodes.FirstOrDefault(n => n.Rows.Any(marks.Rows.Contains)) ?? graph.Nodes.First(n => marks.Nodes.Contains(n.Id));
@@ -403,15 +418,16 @@ public sealed class LogicPanel : UserControl
             var logic = read.Logic;
             var before = samePlace ? previous ?? scene!.Logic
                 : since != null && since.Scenes.Any(s => s.Name == name) ? (await workspace.ReadAsync(since, name, cancel.Token)).Value?.Logic : null;
-            var page = samePlace ? Page : new LogicPage.Overview();
+            var page = samePlace ? Page : new LogicPage.Front();
             var options = Options(logic, page);
             // Comparing and laying out a large scene takes longer than a key press may wait.
-            var (view, changes, marks) = await Task.Run(() =>
+            var (view, changes, marks, brief) = await Task.Run(() =>
             {
+                var told = page is LogicPage.Front ? BriefWriter.Write(read) : null;
                 var laid = Build(logic, page, options);
-                if (before == null) return (laid, LogicChanges.None, GraphChanges.None);
+                if (before == null) return (laid, LogicChanges.None, GraphChanges.None, told);
                 var news = LogicChanges.Between(before, logic);
-                return (laid, news, news.Any ? GraphChanges.Between(Build(before, page, options), laid, news.Changed) : GraphChanges.None);
+                return (laid, news, news.Any ? GraphChanges.Between(Build(before, page, options), laid, news.Changed) : GraphChanges.None, told);
             }, cancel.Token);
             if (cancel.IsCancellationRequested) return;
             scene = read;
@@ -433,6 +449,8 @@ public sealed class LogicPanel : UserControl
                 heading.Text = Title(logic, page);
                 Canvas.Show(view, samePlace, compact, StartOn(view, marks));
                 Mark(marks);
+                if (brief != null) ShowFront(brief);
+                ArrangePage();
             }
             if (changes.Any) { changedAt = DateTime.UtcNow; fading.Start(); }
         }
@@ -494,6 +512,9 @@ public sealed class LogicPanel : UserControl
         heading.Text = "";
         ListScenes(null);
         contents.Items.Clear();
+        foreach (var (picture, _) in pictures.Values) picture.Dispose();
+        pictures.Clear();
+        front.IsVisible = false;
         Canvas.Clear();
         list.Show(null);
         // Another game: whoever wrote it, what Play does has to be said again.
@@ -515,6 +536,7 @@ public sealed class LogicPanel : UserControl
     private void FillContents(SceneLogic logic)
     {
         contents.Items.Clear();
+        Add("About the game", new LogicPage.Front());
         Add("Overview", new LogicPage.Overview());
         bool large = logic.Methods.Values.Count(m => !m.IsCosmetic) > OverviewBuilder.LargeScene;
         if (!large) Add("Everything, step by step", new LogicPage.Everything());
@@ -559,6 +581,96 @@ public sealed class LogicPanel : UserControl
         var marks = previous != null ? GraphChanges.Between(Build(previous, Page, options), view, Changes.Changed) : GraphChanges.None;
         Canvas.Show(view, keepPlace, compact, StartOn(view, marks));
         Mark(marks);
+        if (Page is LogicPage.Front) ShowFront(BriefWriter.Write(scene));
+        ArrangePage();
+    }
+
+    // The front page lies over the drawing of the whole scene, which its lines lead into.
+    private void ArrangePage()
+    {
+        bool isFront = Page is LogicPage.Front && scene != null;
+        front.IsVisible = isFront;
+        Canvas.Focusable = !isFront;
+        looks.IsVisible = details.IsVisible = asList.IsVisible = !isFront;
+        aboutGame.IsVisible = !isFront && scene != null;
+        list.IsVisible = !isFront && asList.IsChecked == true;
+        Canvas.IsVisible = !list.IsVisible;
+        ExplainSoon();
+    }
+
+    private void ShowFront(GameBrief brief)
+    {
+        front.Show(brief);
+        TellPicture();
+    }
+
+    // To the card a line is about, with the page to come back to.
+    private void GoTo(BriefLine line)
+    {
+        Open(new LogicPage.Overview());
+        if (Canvas.Graph?.Nodes.FirstOrDefault(n => n.Id == line.Target) is { Style: NodeStyle.State } stage)
+        {
+            Highlight(stage, null);
+            return;
+        }
+        var place = line.Step ?? line.Source;
+        if (!ShowLine(place.FilePath, place.StartLine) && scene != null)
+            Open(scene.Logic.Methods.ContainsKey(line.Target) ? new LogicPage.Method(line.Target) : new LogicPage.Event(line.Target));
+        else if (Canvas.Graph?.Nodes.FirstOrDefault(n => n.Id == Canvas.State.SelectedNode) is { } found) RevealAgain(found, Canvas.State.SelectedRow);
+    }
+
+    // Selects and shows without moving the caret of an editor beside it.
+    private void Highlight(GraphNode node, GraphRow? row)
+    {
+        following = true;
+        try { Canvas.Select(node, row); }
+        finally { following = false; }
+        Canvas.Reveal(node, row);
+        RevealAgain(node, row);
+    }
+
+    // The texts above the drawing come back when the front page goes, which leaves it less room.
+    private void RevealAgain(GraphNode node, GraphRow? row) =>
+        Dispatcher.UIThread.Post(() => { if (Canvas.Graph?.Nodes.Contains(node) == true && Canvas.State.SelectedNode == node.Id) Canvas.Reveal(node, row); }, DispatcherPriority.Background);
+
+    private void TellPicture()
+    {
+        if (scene == null) return;
+        bool has = pictures.TryGetValue(scene.Logic.Name, out var taken);
+        front.ShowPicture(has ? taken.Picture : null, CanPlayHere && !isTakingPicture && (!has || taken.From != shown),
+            isTakingPicture ? "Starting the game to take a picture…"
+            : has ? taken.From == shown ? "The game, a third of a second after it starts" : "The game shortly after it starts, before the last change"
+            : CanPlayHere ? "This runs the game for a moment, as Play does." : "No picture on Windows yet: the game would use your real saves.");
+    }
+
+    // Runs the scene for twenty frames, in a process and with folders of its own as Play does, and
+    // keeps what it drew.
+    public async Task TakePictureAsync()
+    {
+        if (isTakingPicture || !CanPlayHere || shown is not { } from || scene is not { } read) return;
+        isTakingPicture = true;
+        TellPicture();
+        string? problem = null;
+        try
+        {
+            (var traced, problem) = await workspace.CompileAsync(from, read.Logic.Name, CancellationToken.None);
+            if (traced == null) return;
+            using var game = await traced.StartAsync(1280, 800, allowRealSaves: AllowRealSaves);
+            await game.AskAsync(new Worker.PlayRequest { Id = 0, Operation = Worker.PlayRequest.Advance, Ticks = [.. Enumerable.Repeat(1 / 60.0, 20)], Picture = true });
+            problem = game.Problem;
+            if (problem != null) return;
+            var picture = new WriteableBitmap(new PixelSize(game.Width, game.Height), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+            using (var pixels = picture.Lock()) game.ReadPicture(pixels.Address, pixels.RowBytes);
+            if (pictures.Remove(read.Logic.Name, out var old)) old.Picture.Dispose();
+            pictures[read.Logic.Name] = (picture, from);
+        }
+        catch (Exception failed) { problem = failed is TraceException ? failed.Message : "The game could not be started: " + (failed.InnerException ?? failed).Message; }
+        finally
+        {
+            isTakingPicture = false;
+            TellPicture();
+            if (problem != null) front.ShowPicture(null, true, problem);
+        }
     }
 
     // The note about brackets is for the drawing, and gives way to it where there is little room.
@@ -572,8 +684,8 @@ public sealed class LogicPanel : UserControl
         double taken = bar.DesiredSize.Height + (compact ? tools.DesiredSize.Height + status.DesiredSize.Height : 0) + (playNote.IsVisible ? playNote.DesiredSize.Height : 0) + (previewFrame.IsVisible && compact ? previewFrame.Height : 0);
         double left = Bounds.Height - taken;
         bool isPlayingBeside = compact && previewFrame.IsVisible;
-        about.IsVisible = !isPlayingBeside && left >= 240;
-        legend.IsVisible = !list.IsVisible && (isPlayingBeside || left >= 300);
+        about.IsVisible = !isPlayingBeside && !front.IsVisible && left >= 240;
+        legend.IsVisible = !list.IsVisible && !front.IsVisible && (isPlayingBeside || left >= 300);
     }
 
     // Beside the code a large scene cannot be read whole, so it opens on what changed last, or at
@@ -602,6 +714,7 @@ public sealed class LogicPanel : UserControl
         LogicPage.Event e => logic.Events.FirstOrDefault(x => x.Id == e.Id)?.Title,
         LogicPage.Method m => logic.Methods.GetValueOrDefault(m.Id)?.Title,
         LogicPage.Area a => a.Name,
+        LogicPage.Front => "About the game",
         _ => "Overview"
     };
 

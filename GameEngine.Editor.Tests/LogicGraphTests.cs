@@ -122,6 +122,9 @@ public class LogicGraphTests
     {
         Editor.Code.Show(PathOf(file));
         Wait(() => _panel.IsSettled && Graph.Scene != null);
+        // Most tests here are about the drawing behind the first page.
+        if (Graph.Page is LogicPage.Front)
+            Graph.Open(new LogicPage.Overview(), remember: false);
     }
 
     private AvaloniaEdit.TextEditor Code => _window.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().Single();

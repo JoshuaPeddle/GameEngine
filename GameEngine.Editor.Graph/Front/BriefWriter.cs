@@ -81,7 +81,9 @@ public sealed partial class BriefWriter
 
     // What the scene writes on the screen first: most games begin with their name.
     private List<string> Opening() => logic.Events.Where(e => e.Id == "start").SelectMany(e => e.Body.Steps).OfType<ActionStep>().Where(a => a.Kind == StepKind.Visual || a.Kind == StepKind.Spawn)
-        .SelectMany(a => a.Shows).Where(s => s.When == null && !s.Text.Contains('{')).Select(s => s.Text.Trim()).Where(s => s.Length is > 2 and < 60).Distinct().Take(2).ToList();
+        .SelectMany(a => a.Shows).Where(s => s.When == null && !s.Text.Contains('{')).Select(s => s.Text.Trim()).Where(s => s.Length is > 2 and < 60 && !Letters(s).Equals(Letters(SceneName().Replace(logic.Name, "")), StringComparison.OrdinalIgnoreCase)).Distinct().Take(2).ToList();
+
+    private static string Letters(string s) => string.Concat(s.Where(char.IsLetterOrDigit));
 
     private static bool IsLast(StateMachine m, string state) => state != m.Initial && m.Transitions.Any(t => t.To == state) && !m.Transitions.Any(t => t.From == state || t.From == null && t.To != state);
 
