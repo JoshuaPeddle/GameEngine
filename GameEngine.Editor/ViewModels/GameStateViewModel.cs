@@ -33,6 +33,8 @@ namespace GameEngine.Editor.ViewModels
             _editor = editor;
             PlayCommand = ReactiveCommand.CreateFromTask(PlayOrPauseAsync, this.WhenAnyValue(v => v.CanPlay));
             BuildCommand = ReactiveCommand.CreateFromTask(BuildAsync, this.WhenAnyValue(v => v.CanPlay));
+            StartCommand = ReactiveCommand.CreateFromTask(StartAsync, this.WhenAnyValue(v => v.CanPlay));
+            NotNowCommand = ReactiveCommand.Create(() => { AsksBeforePlaying = false; });
 
             editor.ProjectEditor.PropertyChanged += Look;
             editor.LevelEditor.PropertyChanged += Look;
@@ -88,6 +90,27 @@ namespace GameEngine.Editor.ViewModels
 
         public ReactiveCommand<Unit, Unit> BuildCommand { get; }
 
+        // The game whose player knows that it runs with the real saves.
+        private string? _toldFor;
+
+        private string? _askedFor;
+
+        private bool _asksBeforePlaying;
+
+        /// <summary>
+        /// Before the first Play of a game in this window. It runs inside the editor, and what it saves
+        /// goes where the finished game keeps it, which nobody expects of a try.
+        /// </summary>
+        public bool AsksBeforePlaying
+        {
+            get => _asksBeforePlaying;
+            private set => this.RaiseAndSetIfChanged(ref _asksBeforePlaying, value);
+        }
+
+        public ReactiveCommand<Unit, Unit> StartCommand { get; }
+
+        public ReactiveCommand<Unit, Unit> NotNowCommand { get; }
+
         // Whoever asks for a build wants to know what is wrong with it.
         private async Task BuildAsync()
         {
@@ -104,12 +127,28 @@ namespace GameEngine.Editor.ViewModels
                 return;
             }
 
+            if (_toldFor != _editor.ProjectEditor.ProjectFolderPath)
+            {
+                _askedFor = _editor.ProjectEditor.ProjectFolderPath;
+                AsksBeforePlaying = true;
+                return;
+            }
+
+            await StartAsync();
+        }
+
+        private async Task StartAsync()
+        {
             _editor.SelectedTab = (int)EditorTab.Level;
             await PlayAsync();
         }
 
+        /// <summary>Plays without asking: for whoever was told already, and for the samples, which save nothing.</summary>
         public async Task PlayAsync()
         {
+            _toldFor = _editor.ProjectEditor.ProjectFolderPath;
+            AsksBeforePlaying = false;
+
             // Whoever changes something and presses Play wants to see the change. Undo still takes it back.
             var isAllSaved = !_editor.HasUnsavedWork || await _editor.SaveAllAsync();
 
@@ -143,6 +182,9 @@ namespace GameEngine.Editor.ViewModels
                 _ => (GamePhase.NotBuilt, "Not built yet")
             };
             CanPlay = Phase is not (GamePhase.NoGame or GamePhase.Building);
+            // Another game was opened in the meantime. What was asked is not about that one.
+            if (AsksBeforePlaying && _askedFor != _editor.ProjectEditor.ProjectFolderPath)
+                AsksBeforePlaying = false;
         }
     }
 }

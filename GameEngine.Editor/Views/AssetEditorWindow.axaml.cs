@@ -37,6 +37,12 @@ public partial class AssetEditorWindow : Window
         RestoreSize();
         NameWindow();
         _editor.ProjectEditor.PropertyChanged += (_, _) => NameWindow();
+        _editor.Game.PropertyChanged += (_, change) =>
+        {
+            // The answer is one key away for whoever pressed Play on the keyboard.
+            if (change.PropertyName == nameof(GameStateViewModel.AsksBeforePlaying) && _editor.Game.AsksBeforePlaying)
+                Dispatcher.UIThread.Post(() => StartButton.Focus(NavigationMethod.Tab));
+        };
         LowerSplitter.DragCompleted += (_, _) => Lower.OnDragged();
         ShowLowerPane();
         _editor.ProjectEditor.PropertyChanged += (_, _) => ShowLowerPane();
