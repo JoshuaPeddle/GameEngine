@@ -55,6 +55,7 @@ namespace GameEngine.Editor.ViewModels
             {
                 this.RaiseAndSetIfChanged(ref _phase, value);
                 this.RaisePropertyChanged(nameof(IsRunning));
+                this.RaisePropertyChanged(nameof(PlayText));
                 this.RaisePropertyChanged(nameof(IsFailed));
                 this.RaisePropertyChanged(nameof(IsBuilding));
                 this.RaisePropertyChanged(nameof(HasGame));
@@ -62,6 +63,9 @@ namespace GameEngine.Editor.ViewModels
         }
 
         public bool IsRunning => Phase == GamePhase.Running;
+
+        /// <summary>What the button does now.</summary>
+        public string PlayText => IsRunning ? "Pause" : "Play";
 
         public bool IsFailed => Phase == GamePhase.Failed;
 

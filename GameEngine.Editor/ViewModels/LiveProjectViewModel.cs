@@ -57,6 +57,35 @@ namespace GameEngine.Editor.ViewModels
         /// <summary>Raised when an assistant has done something while the game is open here.</summary>
         public event Action? StepTaken;
 
+        /// <summary>
+        /// Whether somebody is typing here, or playing. Then nothing moves by itself, or the next letters
+        /// would land in another file than the one they were meant for.
+        /// </summary>
+        public Func<bool>? IsPersonBusy { get; set; }
+
+        /// <summary>Raised before following goes to another place, so that the keyboard does not go along.</summary>
+        public event Action? Moving;
+
+        private ActivityItem? _waiting;
+
+        /// <summary>What following has not shown yet, because somebody is typing.</summary>
+        public ActivityItem? Waiting
+        {
+            get => _waiting;
+            private set
+            {
+                this.RaiseAndSetIfChanged(ref _waiting, value);
+                this.RaisePropertyChanged(nameof(WaitingText));
+            }
+        }
+
+        public string WaitingText => Waiting switch
+        {
+            null => string.Empty,
+            { HasFiles: true } item => $"{Path.GetFileName(item.Files[^1])} changed",
+            _ => "The assistant is playing"
+        };
+
         /// <summary>Goes to what a step changed.</summary>
         public ReactiveCommand<ActivityItem, Unit> ShowCommand { get; }
 
@@ -281,11 +310,16 @@ namespace GameEngine.Editor.ViewModels
             _editor.LevelEditor.Level.ExpireHighlights(expired);
             _editor.Code.ExpireHighlights(expired);
 
-            if (Follow)
+            if (!Follow)
             {
-                foreach (var done in newEvents.Where(done => done.Succeeded && done.Operation != ActivityItem.SavedHere))
-                    FollowTo(done);
+                Waiting = null;
+                return;
             }
+
+            foreach (var done in newEvents.Where(done => done.Succeeded && done.Operation != ActivityItem.SavedHere))
+                FollowOrWait(done);
+            if (Waiting is { } waiting)
+                FollowOrWait(waiting.Done);
         }
 
         private IEnumerable<CodeFile> SourceFiles() =>
@@ -339,29 +373,72 @@ namespace GameEngine.Editor.ViewModels
                 Activity.RemoveAt(Activity.Count - 1);
         }
 
+        private static bool IsPlay(ActivityEvent done) => done.Operation is "play_start" or "play_step";
+
+        private void FollowOrWait(ActivityEvent done)
+        {
+            if (!IsPlay(done) && Target(done) == null)
+                return;
+
+            if (!IsOnShow(done))
+            {
+                if (IsPersonBusy?.Invoke() == true)
+                {
+                    if (Waiting?.Done != done)
+                        Waiting = new ActivityItem(done, isNew: true);
+                    return;
+                }
+
+                Moving?.Invoke();
+            }
+
+            FollowTo(done);
+        }
+
+        // Then there is nowhere to go, and showing the step moves nothing.
+        private bool IsOnShow(ActivityEvent done)
+        {
+            if (IsPlay(done) || Target(done) is not { } target)
+                return false;
+
+            return (EditorTab)_editor.SelectedTab switch
+            {
+                EditorTab.Code => _editor.Code.SelectedFile?.Path == ConfinedFolder.RealPath(target.Full),
+                EditorTab.Level => _editor.LevelEditor.IsShowingLevel && _editor.LevelEditor.Level.LevelFilePath == OpenedAs(target.Full),
+                _ => false
+            };
+        }
+
+        // The editor knows its files by the path it was given, which may lead here through a link.
+        private string OpenedAs(string full) => Path.Combine(
+            Path.GetDirectoryName(_editor.ProjectEditor.ProjectFolderPath)!, Path.GetRelativePath(_game!.Folder, full));
+
+        private (string Name, string Full)? Target(ActivityEvent done)
+        {
+            if (_files == null || _game == null)
+                return null;
+
+            // A picture is more to look at than the list it was entered in.
+            var changed = done.Files.Select(name => (Name: name, Full: Path.Combine(_files.Root, name.Replace('/', Path.DirectorySeparatorChar)))).ToList();
+            var picture = changed.LastOrDefault(one => one.Full.StartsWith(_game.AssetsFolder + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            return picture.Name != null ? picture : changed.Count > 0 ? changed[^1] : null;
+        }
+
         private void FollowTo(ActivityEvent done)
         {
-            if (done.Operation is "play_start" or "play_step")
+            Waiting = null;
+            if (IsPlay(done))
             {
                 ShowAgentPicture();
                 return;
             }
 
-            if (_files == null || _game == null)
-                return;
-
-            // A picture is more to look at than the list it was entered in.
-            var changed = done.Files.Select(name => (Name: name, Full: Path.Combine(_files.Root, name.Replace('/', Path.DirectorySeparatorChar)))).ToList();
-            var picture = changed.LastOrDefault(one => one.Full.StartsWith(_game.AssetsFolder + Path.DirectorySeparatorChar, StringComparison.Ordinal));
-            var (file, full) = picture.Name != null ? picture : changed.LastOrDefault();
-            if (file == null)
+            if (_game == null || Target(done) is not var (file, full))
                 return;
 
             if (full.StartsWith(_game.LevelsFolder, StringComparison.Ordinal))
             {
-                // The editor knows its files by the path it was given, which may lead here through a link.
-                var opened = Path.Combine(
-                    Path.GetDirectoryName(_editor.ProjectEditor.ProjectFolderPath)!, Path.GetRelativePath(_game.Folder, full));
+                var opened = OpenedAs(full);
                 var level = _editor.LevelEditor.Level;
                 var alreadyOpen = level.LevelFilePath == opened;
                 if (!level.TryOpen(opened))

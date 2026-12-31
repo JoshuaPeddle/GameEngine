@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using AvaloniaEdit.Editing;
 using GameEngine.Editor.Controls;
 using GameEngine.Editor.Services;
 using GameEngine.Editor.Theme;
@@ -43,6 +44,11 @@ public partial class AssetEditorWindow : Window
             if (change.PropertyName == nameof(GameStateViewModel.AsksBeforePlaying) && _editor.Game.AsksBeforePlaying)
                 Dispatcher.UIThread.Post(() => StartButton.Focus(NavigationMethod.Tab));
         };
+        _editor.Live.IsPersonBusy = IsPersonBusy;
+        _editor.Live.Moving += LeaveField;
+        AddHandler(KeyDownEvent, NoteInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(TextInputEvent, NoteInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, NoteInput, RoutingStrategies.Tunnel, handledEventsToo: true);
         LowerSplitter.DragCompleted += (_, _) => Lower.OnDragged();
         ShowLowerPane();
         _editor.ProjectEditor.PropertyChanged += (_, _) => ShowLowerPane();
@@ -60,6 +66,28 @@ public partial class AssetEditorWindow : Window
             KeepSize();
             EditorSettings.Current.Save();
         };
+    }
+
+    /// <summary>After this long without a key, following an assistant goes on.</summary>
+    public TimeSpan TypingPause { get; set; } = TimeSpan.FromSeconds(10);
+
+    private long _lastInput;
+
+    private void NoteInput(object? sender, RoutedEventArgs e) => _lastInput = Environment.TickCount64;
+
+    private bool IsPersonBusy() => FocusManager?.GetFocusedElement() switch
+    {
+        TextBox or TextArea => Environment.TickCount64 - _lastInput < TypingPause.TotalMilliseconds,
+        // Leaving the view would end the game.
+        EngineView => _editor.LevelEditor.IsShowingGame && _editor.LevelEditor.IsEngineRunning,
+        _ => false
+    };
+
+    // Whoever goes on typing after a pause finds nothing typed, and not something typed elsewhere.
+    private void LeaveField()
+    {
+        if (FocusManager?.GetFocusedElement() is TextBox or TextArea)
+            Views.ContainerFromIndex(_editor.SelectedTab)?.Focus();
     }
 
     private void ShowLowerPane()
