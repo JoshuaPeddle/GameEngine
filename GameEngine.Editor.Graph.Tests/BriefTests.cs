@@ -99,7 +99,7 @@ public class BriefTests
             foreach (Match said in Regex.Matches(text, @"(?<title>[a-z][a-z0-9 ]*?) \((?<amount>[+−][\d.]+)\)"))
             {
                 string title = Regex.Replace(said.Groups["title"].Value, "^.*(with|and) ", "");
-                var code = logic.Methods.Values.Where(m => m.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).Select(m => m.Source.Code).Concat(logic.Events.Where(e => e.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).Select(e => e.Source.Code)).ToList();
+                var code = logic.Methods.Values.Where(m => (m.Title.Equals(title, StringComparison.OrdinalIgnoreCase) || m.Title.Equals("Handle " + title, StringComparison.OrdinalIgnoreCase))).Select(m => m.Source.Code).Concat(logic.Events.Where(e => e.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).Select(e => e.Source.Code)).ToList();
                 Assert.That(code, Is.Not.Empty, title);
                 string amount = said.Groups["amount"].Value;
                 bool up = amount[0] == '+';
@@ -163,6 +163,26 @@ public class BriefTests
         Assert.That(snake.Sections.Single(s => s.Part == BriefPart.Ends).Lines.Select(l => $"{l.Lead} {l.Shown}"), Is.EqualTo(new[] { "It starts over when snake head hits wall …", "It starts over when snake head hits snake body …" }));
 
         Assert.That(Line(Page("ScenePong"), BriefPart.Ends, "Nothing found").Text, Is.EqualTo("no step that ends the game or starts it over by itself"));
+    }
+
+    // Up asks nothing and down does, so one line for both may not sound as if neither did.
+    [Test]
+    public void KeysOnOneLineThatAskDifferentThingsLeaveAMark()
+    {
+        var (_, scene) = Sources.Scene("""
+            private bool alive = true; private double way; private Entity hero = null!;
+            public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> reset)
+            {
+                hero = entities.CreateEntity("hero"); hero.AddComponent(new CTransform());
+                input.AddAction(GeKeys.W, "Up"); input.OnPressed("Up", () => way = -1);
+                input.AddAction(GeKeys.S, "Down"); input.OnPressed("Down", () => { if (alive) way = 1; });
+            }
+            public override void Update(EntityManager entities, SystemContainer systems, double deltaSeconds) { hero.GetComponent<CTransform>().Velocity = new Vec2(0, way * 100); }
+            """);
+
+        var line = BriefWriter.Write(scene).Sections.Single(s => s.Part == BriefPart.Controls).Lines.Single();
+        Assert.That((line.Lead, line.Shown), Is.EqualTo(("W, S", "set how the hero moves …")));
+        Assert.That(string.Join("\n", line.Details), Does.Contain("if alive"));
     }
 
     [Test]

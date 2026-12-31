@@ -81,7 +81,7 @@ public sealed partial class BriefWriter
 
     // What the scene writes on the screen first: most games begin with their name.
     private List<string> Opening() => logic.Events.Where(e => e.Id == "start").SelectMany(e => e.Body.Steps).OfType<ActionStep>().Where(a => a.Kind == StepKind.Visual || a.Kind == StepKind.Spawn)
-        .SelectMany(a => a.Shows).Where(s => s.When == null && !s.Text.Contains('{')).Select(s => s.Text.Trim()).Where(s => s.Length is > 2 and < 60 && !Letters(s).Equals(Letters(SceneName().Replace(logic.Name, "")), StringComparison.OrdinalIgnoreCase)).Distinct().Take(2).ToList();
+        .SelectMany(a => a.Shows).Where(s => s.When == null && !s.Text.Contains('{')).Select(s => s.Text.Trim()).Where(s => s.Length is > 2 and < 60 && !Reading().IsMatch(s) && !Letters(s).Equals(Letters(SceneName().Replace(logic.Name, "")), StringComparison.OrdinalIgnoreCase)).Distinct().Take(2).ToList();
 
     private static string Letters(string s) => string.Concat(s.Where(char.IsLetterOrDigit));
 
@@ -184,6 +184,8 @@ public sealed partial class BriefWriter
     [GeneratedRegex(@"^there is |^not \(for every |^the (first|second) thing |time since |^for each |^not .* held$")] private static partial Regex Inside();
     [GeneratedRegex(@"^\(?([A-Z][\w ]*|[A-Z][\w]* or [A-Z][\w]*) (is down|is up|was pressed|was let go)\)?$")] private static partial Regex OwnKey();
     [GeneratedRegex(@"^([a-z]+) \(([A-Z][\w ]*)\)$")] private static partial Regex Asked();
+    // "Score: 0" is a number to watch and not what a game says about itself.
+    [GeneratedRegex(@"^[A-Za-z ]+[: ]*\d+(/\d+)?$|:$")] private static partial Regex Reading();
     [GeneratedRegex("(?i) stage$")] private static partial Regex StageWord();
     // "invulnerability has run out": a wait, which a player feels and does not think of.
     [GeneratedRegex("(has run out|is still running|have run out)$")] private static partial Regex Clock();

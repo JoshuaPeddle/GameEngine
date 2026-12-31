@@ -111,7 +111,7 @@ public sealed class FrontPage : UserControl
     {
         var words = new StackPanel { Spacing = 1 };
         words.Children.Add(Text(line.Lead, Lead, 12.5, FontWeight.SemiBold));
-        if (line.Shown.Length > 0) words.Children.Add(Text(char.ToUpperInvariant(line.Shown[0]) + line.Shown[1..], Ink, 12.5));
+        if (line.Shown.Length > 0) words.Children.Add(Text(Shown(line), Ink, 12.5));
         if (line.Quote != null) words.Children.Add(Text($"“{line.Quote}”", Said, 12.5));
         var go = new Button
         {
@@ -135,6 +135,9 @@ public sealed class FrontPage : UserControl
         row.Children.AddRange([go, more, all]);
         return row;
     }
+
+    // The mark for what is left out stays with the last word instead of starting a line.
+    private static string Shown(BriefLine line) => char.ToUpperInvariant(line.Shown[0]) + (line.IsShort ? line.Shown[1..^2] + "\u00A0…" : line.Shown[1..]);
 
     private static TextBlock Text(string text, IBrush color, double size, FontWeight weight = FontWeight.Normal, Thickness margin = default) =>
         new() { Text = text, Foreground = color, FontSize = size, FontWeight = weight, TextWrapping = TextWrapping.Wrap, Margin = margin };

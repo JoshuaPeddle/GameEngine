@@ -97,7 +97,7 @@ public sealed partial class BriefWriter
             var parts = way.Select(s => (ActionStep)s.Step).ToList();
             // Set first and called after: then the call is a side of it, as the burst of a dash is.
             var calls = parts[0].Kind == StepKind.State && called(item) != null && !several ? [] : parts.Where(IsBehaviour).ToList();
-            var named = calls.Count > 0 ? calls.Select(a => Low(logic.Methods[a.Target!].Title)).Distinct().ToList()
+            var named = calls.Count > 0 ? calls.Select(a => Deed(logic.Methods[a.Target!].Title)).Distinct().ToList()
                 : parts.Where(a => a.Kind is StepKind.Scene or StepKind.Say or StepKind.Spawn or StepKind.Remove).Select(a => a.Kind == StepKind.Say ? "say something" : Doing(a.Text)).Distinct().ToList();
             if (named.Count == 0) named = [several || called(item) is not { } name ? Low(Setting(parts[0])) : name];
             // What a behaviour asks before it does anything is a rule for the key too.
@@ -119,6 +119,9 @@ public sealed partial class BriefWriter
         string lead = name2 != null && !several && !said.Any(s => s.Contains(name2, StringComparison.OrdinalIgnoreCase)) ? $"{line.Lead} ({name2})" : line.Lead;
         return line with { Lead = lead, Text = said.Count == 0 ? "changes only how things look" : string.Join("; ", said), IsShort = isShort, Details = [.. whole.Distinct(), .. line.Details], Quote = quote };
     }
+
+    // "Handle snake head food collision": every behaviour handles something, so that says nothing.
+    private static string Deed(string title) => title.StartsWith("Handle ", StringComparison.Ordinal) ? title[7..] : Low(title);
 
     private static string Doing(string text) => OneSet().Replace(text, "") is var plain && plain == "Restart this scene" ? "start over" : Low(plain);
 
@@ -192,7 +195,7 @@ public sealed partial class BriefWriter
         }
         return lines;
 
-        string Where(Placed p) => logic.Events.Any(e => e.Id == p.Owner) ? $"“{p.Title}”" : Low(p.Title);
+        string Where(Placed p) => logic.Events.Any(e => e.Id == p.Owner) ? $"“{p.Title}”" : Deed(p.Title);
 
         string Amount(List<ActionStep> all) => all is [var one] && Plain().Match(one.Text) is { Success: true } m ? $" ({m.Value.Replace('-', '−')})" : "";
     }
@@ -236,7 +239,7 @@ public sealed partial class BriefWriter
         {
             var rest = s.Block.Steps.SkipWhile(b => b != s.Step).Skip(1).ToList();
             if (round != null && rest.OfType<ActionStep>().Any(a => a.Subject == round.Variable)) continue;
-            var said = rest.OfType<ActionStep>().Where(Tells).Where(a => a.Kind != StepKind.Say).Select(a => a.Kind == StepKind.Call && a.Target != null ? Low(logic.Methods[a.Target].Title) : Low(a.Text)).ToList();
+            var said = rest.OfType<ActionStep>().Where(Tells).Where(a => a.Kind != StepKind.Say).Select(a => a.Kind == StepKind.Call && a.Target != null ? Deed(logic.Methods[a.Target].Title) : Low(a.Text)).ToList();
             string asked = ((GuardStep)s.Step).Condition;
             foreach (var (_, name, label, _) in OnScreen()) if (asked.StartsWith(name + " ≤ 0", StringComparison.Ordinal)) asked = asked == name + " ≤ 0" ? label.ToLowerInvariant() + " runs out" : label.ToLowerInvariant() + asked[name.Length..];
             lines.Add(new BriefLine("When " + asked, string.Join("; ", said.Take(3)), s.Step.Source, s.Owner)
