@@ -140,8 +140,9 @@ public sealed class LogicPanel : UserControl
         list.Chosen += (node, row) => Canvas.Select(node, row);
         list.PointerReleased += (_, _) => { if (list.SelectedItem is StepTextList.Line line) Canvas.Select(line.Node, line.Row); };
         list.Opened += OnOpened;
-        // What the texts need is known once they have been laid out for the new width.
-        SizeChanged += (_, _) => { Explain(); Dispatcher.UIThread.Post(Explain); };
+        // After the layout and not during it: a text that goes in the middle of one leaves its gap
+        // behind. What the others need for the new width is known by then too.
+        SizeChanged += (_, _) => ExplainSoon();
         DockPanel.SetDock(back, Dock.Left);
         DockPanel.SetDock(tools, Dock.Right);
         heading.Margin = new Thickness(12, 0);
@@ -561,6 +562,9 @@ public sealed class LogicPanel : UserControl
     }
 
     // The note about brackets is for the drawing, and gives way to it where there is little room.
+    // Playing ends in the middle of a layout too, when the window gets too small for the graph.
+    private void ExplainSoon() => Dispatcher.UIThread.Post(Explain);
+
     // In a very small panel the line about what this is goes too.
     private void Explain()
     {
@@ -568,8 +572,8 @@ public sealed class LogicPanel : UserControl
         double taken = bar.DesiredSize.Height + (compact ? tools.DesiredSize.Height + status.DesiredSize.Height : 0) + (playNote.IsVisible ? playNote.DesiredSize.Height : 0) + (previewFrame.IsVisible && compact ? previewFrame.Height : 0);
         double left = Bounds.Height - taken;
         bool isPlayingBeside = compact && previewFrame.IsVisible;
-        about.IsVisible = !isPlayingBeside && left >= 200;
-        legend.IsVisible = !list.IsVisible && (isPlayingBeside || left >= 290);
+        about.IsVisible = !isPlayingBeside && left >= 240;
+        legend.IsVisible = !list.IsVisible && (isPlayingBeside || left >= 300);
     }
 
     // Beside the code a large scene cannot be read whole, so it opens on what changed last, or at
@@ -671,7 +675,7 @@ public sealed class LogicPanel : UserControl
         legend.Text = GraphPainter.RowsLegend;
         previewFrame.IsVisible = false;
         TellAboutPlay();
-        Explain();
+        ExplainSoon();
         Canvas.State = Canvas.State with { Heat = null, Count = null, Current = null };
         if (unread is { } edited) { unread = null; _ = UpdateAsync(edited); }
     }

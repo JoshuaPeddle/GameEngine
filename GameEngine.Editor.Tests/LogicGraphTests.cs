@@ -708,14 +708,9 @@ public class LogicGraphTests
     [AvaloniaTest]
     public void NothingIsReadWhileTheGraphCannotBeSeen()
     {
-        // Away before there is a project: the window's own timer may read one at any moment before.
         Open(EditorTab.Level);
-        for (var i = 0; i < 20; i++)
-        {
-            _panel.Tick();
-            Dispatcher.UIThread.RunJobs();
-        }
-
+        // Longer than a reading would need to begin. At once, there would be none to see yet.
+        Pump(1000);
         Assert.That(_opened, Is.Zero);
 
         Editor.SelectedTab = (int)EditorTab.Code;
@@ -890,15 +885,19 @@ public class LogicGraphTests
     {
         Open();
         Edit("HopScene.cs");
-        _window.Width = 1020;
+        _window.Width = 1040;
         _window.Height = 520;
         Render();
+        Assert.That(Graph.IsEffectivelyVisible, Is.True, "just wide enough for both");
         _panel.CodeShare = 0.95;
         Render();
         Render();
 
         Assert.That(Graph.Bounds.Width, Is.LessThan(400));
-        Assert.That(Graph.Canvas.Bounds.Height, Is.GreaterThan(190));
+        Wait(() => Graph.Canvas.Bounds.Height > 190);
+        Pump(300);
+        Assert.That(Graph.Canvas.Bounds.Height, Is.GreaterThan(190), "and it stays that way");
+        TestContext.Out.WriteLine($"the drawing is {Graph.Canvas.Bounds.Size} in a panel of {Graph.Bounds.Size}");
         Assert.That(PlayButton.IsEffectivelyVisible, Is.True);
     }
 
