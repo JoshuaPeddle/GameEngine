@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
 using GameEngine.Editor.PlayWorker;
@@ -20,7 +21,8 @@ public static partial class TestRunner
     private static readonly TimeSpan LockPatience = TimeSpan.FromMinutes(5);
 
     public static async Task<TestOutcome> RunAsync(
-        OpenProject project, string? filter, TimeSpan timeout, JobBoard.Progress progress, CancellationToken cancellation)
+        OpenProject project, string? filter, TimeSpan timeout, JobBoard.Progress progress, CancellationToken cancellation,
+        PlaySaves saves = PlaySaves.Fresh)
     {
         if (project.Game.TestProjects.Count == 0)
             throw new OperationException("This project has no test project. The template makes one under tests/.");
@@ -32,7 +34,7 @@ public static partial class TestRunner
 
         var outcomes = new List<TestOutcome>();
         foreach (var tests in project.Game.TestProjects)
-            outcomes.Add(await RunOneAsync(project, tests, filter, timeout, progress, cancellation));
+            outcomes.Add(await RunOneAsync(project, tests, filter, timeout, progress, saves, cancellation));
 
         return new TestOutcome(
             outcomes.All(outcome => outcome.Succeeded),
@@ -46,12 +48,20 @@ public static partial class TestRunner
     }
 
     private static async Task<TestOutcome> RunOneAsync(
-        OpenProject project, string tests, string? filter, TimeSpan timeout, JobBoard.Progress progress, CancellationToken cancellation)
+        OpenProject project, string tests, string? filter, TimeSpan timeout, JobBoard.Progress progress, PlaySaves saves, CancellationToken cancellation)
     {
         var results = Path.Combine(project.SessionFolder, "tests-" + Guid.NewGuid().ToString("n")[..6]);
         progress.Latest = $"Building and running {Path.GetFileNameWithoutExtension(tests)}.";
 
         string[] arguments = ["test", tests, "-nologo", "-v", "quiet", "--logger", "trx;LogFileName=results.trx", "--results-directory", results];
+
+        // Only for the process that runs the tests: the build before it needs the real home.
+        if (saves != PlaySaves.Real)
+        {
+            foreach (var (name, value) in new OwnSaves(project, "tests").Prepare(keep: saves == PlaySaves.Keep))
+                arguments = [.. arguments, "--environment", $"{name}={value}"];
+        }
+
         if (filter != null)
             arguments = [.. arguments, "--filter", $"FullyQualifiedName~{filter}"];
 

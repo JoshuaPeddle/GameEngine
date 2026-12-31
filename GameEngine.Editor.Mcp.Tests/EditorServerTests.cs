@@ -344,6 +344,96 @@ public class EditorServerTests
         });
     }
 
+    private const string WritesEverywhere = """
+                // Not those of the computer, such as /Applications.
+                private static bool OfAPerson(System.Environment.SpecialFolder folder) =>
+                    !new[] { "Common", "Program", "System", "Windows", "Admin" }.Any(folder.ToString().StartsWith) || folder == System.Environment.SpecialFolder.Programs;
+                public int Found { get; private set; }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    var folders = System.Enum.GetValues<System.Environment.SpecialFolder>().Where(OfAPerson).Select(System.Environment.GetFolderPath).ToList();
+                    folders.Add(System.IO.Path.GetTempPath());
+                    foreach (var name in new[] { "HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME" })
+                        folders.Add(System.Environment.GetEnvironmentVariable(name) ?? "");
+                    var files = folders.Where(folder => folder.Length > 0).Select(folder => System.IO.Path.Combine(folder, "MARK")).Distinct().ToList();
+                    Found = files.Count(System.IO.File.Exists);
+                    foreach (var file in files)
+                    {
+                        try { System.IO.File.WriteAllText(file, "x"); System.Console.WriteLine("landed " + file); }
+                        catch (System.Exception problem) when (problem is System.IO.IOException or System.UnauthorizedAccessException) { }
+                    }
+                }
+            """;
+
+    // The people whose games are tried out here have saves of their own.
+    [Test]
+    [Platform(Exclude = "Win", Reason = "There the system decides on the folders, and playing is refused until someone agrees.")]
+    public async Task NothingAPlayedGameSavesLandsInARealFolder()
+    {
+        var mark = "ge-mark-" + Guid.NewGuid().ToString("N");
+        await WriteScene("Everywhere", WritesEverywhere.Replace("MARK", mark));
+
+        var first = await _server.DoAsync("play_start", new { scene = "Everywhere", steps = new[] { new { ticks = 1 } } });
+        var again = await _server.DoAsync("play_start", new { scene = "Everywhere" });
+        var kept = await _server.DoAsync("play_start", new { scene = "Everywhere", saves = "keep" });
+        await Undo();
+
+        var own = System.Text.RegularExpressions.Regex.Match(first["saves"]!.GetValue<string>(), "player's: (.*?)/home\\.").Groups[1].Value;
+        var landed = first["log"]!.AsArray().Select(line => line!.GetValue<string>()).Where(line => line.StartsWith("landed ")).Select(line => line[7..]).ToArray();
+        var real = Enum.GetValues<Environment.SpecialFolder>().Where(folder => folder != Environment.SpecialFolder.ProgramFiles).Select(Environment.GetFolderPath).Append(Path.GetTempPath())
+            .Where(folder => folder.Length > 0).Select(folder => Path.Combine(folder, mark)).Where(File.Exists).ToArray();
+        foreach (var file in real)
+            File.Delete(file);
+        Assert.Multiple(() =>
+        {
+            Assert.That(real, Is.Empty, "a real folder was written to");
+            Assert.That(own, Is.Not.Empty, first["saves"]!.GetValue<string>());
+            Assert.That(landed, Has.Length.GreaterThan(5).And.All.StartsWith(own + "/"));
+            Assert.That(first["saves"]!.GetValue<string>(), Does.Contain("empty at the start").And.Contain(mark));
+            Assert.That(first["sceneState"]!["found"]!.GetValue<int>(), Is.Zero);
+            Assert.That(again["sceneState"]!["found"]!.GetValue<int>(), Is.Zero, "each start is a fresh one");
+            Assert.That(kept["sceneState"]!["found"]!.GetValue<int>(), Is.GreaterThan(5), "unless it goes on from the last");
+        });
+    }
+
+    [Test]
+    [Platform(Exclude = "Win", Reason = "There the system decides on the folders, and testing is refused until someone agrees.")]
+    public async Task NothingATestSavesLandsInARealFolder()
+    {
+        var mark = "ge-mark-" + Guid.NewGuid().ToString("N");
+        await _server.DoAsync("files_write", new
+        {
+            path = "tests/Hopper.Tests/SavesTests.cs",
+            content = $$"""
+                using NUnit.Framework;
+
+                namespace Hopper.Tests;
+
+                public class SavesTests
+                {
+                    [Test]
+                    public void Saves()
+                    {
+                        var file = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "{{mark}}");
+                        System.IO.File.WriteAllText(file, "x");
+                        Assert.Fail(file);
+                    }
+                }
+                """
+        });
+
+        var tested = await _server.DoAsync("tests_run", new { filter = "SavesTests" });
+        await Undo();
+
+        var message = tested["failures"]![0]!["message"]!.GetValue<string>();
+        var wrong = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), mark);
+        var landedThere = File.Exists(wrong);
+        if (landedThere)
+            File.Delete(wrong);
+        Assert.That(landedThere, Is.False);
+        Assert.That(message, Does.Contain(Path.Combine("tests", "home")).And.Contain(mark));
+    }
+
     [Test]
     public async Task ASeedReachesASceneThatTakesOne()
     {

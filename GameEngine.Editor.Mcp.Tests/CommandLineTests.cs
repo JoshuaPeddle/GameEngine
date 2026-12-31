@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using GameEngine.Editor.Operations;
+using GameEngine.Editor.Operations.Play;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
+using GameEngine.Editor.PlayWorker;
 
 namespace GameEngine.Editor.Mcp.Tests;
 
@@ -674,6 +676,35 @@ public class CommandLineTests
         Assert.That(new FileInfo(link).LinkTarget, Is.EqualTo(real));
         Assert.That(File.ReadAllText(real), Does.Contain("gameengine"));
         Assert.That(File.GetUnixFileMode(real), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+    }
+
+    [Test]
+    public async Task WhereGamesCannotBeKeptApartSomeoneAgreesOnceForEachProject()
+    {
+        _temporary.Write("agreed/One/One.slnx", "<Solution />");
+        _temporary.Write("agreed/One/One.csproj", "<Project><ItemGroup><PackageReference Include=\"GameEngine.Core\" /></ItemGroup></Project>");
+        await using var session = new EditorSession(new EditorSessionOptions
+        {
+            ProjectsFolder = Path.Combine(_temporary.Path, "agreed"), StateFolder = Path.Combine(_temporary.Path, "agreed-state")
+        });
+        var project = await session.OpenAsync("One");
+        var before = OwnSaves.SystemDecides;
+        try
+        {
+            OwnSaves.SystemDecides = true;
+            Assert.That(() => OwnSaves.Choose(project, null), Throws.TypeOf<OperationException>().With.Message.Contains("\"saves\":\"real\""));
+            Assert.That(() => OwnSaves.Choose(project, PlaySaves.Fresh), Throws.TypeOf<OperationException>());
+            Assert.That(OwnSaves.Choose(project, PlaySaves.Real), Is.EqualTo(PlaySaves.Real));
+            Assert.That(OwnSaves.Choose(project, null), Is.EqualTo(PlaySaves.Real), "it was agreed to");
+            Assert.That(() => OwnSaves.Choose(project, PlaySaves.Fresh), Throws.TypeOf<OperationException>(), "what cannot be is still not promised");
+
+            OwnSaves.SystemDecides = false;
+            Assert.That(OwnSaves.Choose(project, null), Is.EqualTo(PlaySaves.Fresh), "agreeing means nothing where games are kept apart");
+        }
+        finally
+        {
+            OwnSaves.SystemDecides = before;
+        }
     }
 
     [Test]
