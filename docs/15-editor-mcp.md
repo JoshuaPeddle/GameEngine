@@ -14,16 +14,19 @@ It is not on nuget.org yet, so it is installed from a checkout:
 ```bash
 dotnet run site/build.cs -- records 0.2.0-trial
 dotnet pack GameEngine.Editor.Mcp -c Release -p:Version=0.2.0-trial -o ~/.gameengine/feed
-dotnet tool install --global gameengine --version 0.2.0-trial --source ~/.gameengine/feed
+dotnet tool install --global $PACKAGE --version 0.2.0-trial --source ~/.gameengine/feed
 ```
+
+`$TOOL` and `$PACKAGE` stand for the names of the installed command and of its package, which are
+`command` and `packageId` in [`site/product.json`](../site/product.json).
 
 Then let it say what your client needs, or do it:
 
 ```bash
-unscripted setup --projects ~/Games           # prints an entry for Claude Code, Codex and any other client
-unscripted setup claude --write               # has the client's own command add it
-gameengine doctor                             # what this machine can build, and how to fix what is missing
-gameengine prepare                            # fetches what new games need, to make them without a network later
+$TOOL setup --projects ~/Games           # prints an entry for Claude Code, Codex and any other client
+$TOOL setup claude --write               # has the client's own command add it
+$TOOL doctor                             # what this machine can build, and how to fix what is missing
+$TOOL prepare                            # fetches what new games need, to make them without a network later
 ```
 
 | Command | What it does |
@@ -37,7 +40,7 @@ gameengine prepare                            # fetches what new games need, to 
 Without installing anything, once:
 
 ```bash
-dotnet tool exec gameengine@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
+dotnet tool exec $TOOL@0.2.0-trial --source ~/.gameengine/feed --yes -- mcp --projects ~/Games
 ```
 
 **Updates.** `dotnet tool update` changes the program and no game. A game keeps the engine it was made
@@ -50,18 +53,18 @@ number of the installed one, because it would use that.
 
 **A folder in place of a tool** works as before: `dotnet publish GameEngine.Editor.Mcp -c Release -o
 ~/.gameengine/mcp`, and `dotnet ~/.gameengine/mcp/GameEngine.Editor.Mcp.dll` where the examples say
-`gameengine`.
+`$TOOL`.
 
 **Claude Code**
 
 ```bash
-claude mcp add gameengine --scope user -- gameengine mcp --projects ~/Games
+claude mcp add $TOOL --scope user -- $TOOL mcp --projects ~/Games
 ```
 
 **Codex**
 
 ```bash
-codex mcp add gameengine -- gameengine mcp --projects ~/Games
+codex mcp add $TOOL -- $TOOL mcp --projects ~/Games
 ```
 
 **Any other client.** Most read a JSON file with an `mcpServers` object. Paths have to be complete: such
@@ -70,15 +73,15 @@ a client starts the server without a shell, so `~` and variables are not filled 
 ```json
 {
   "mcpServers": {
-    "gameengine": {
-      "command": "/Users/you/.dotnet/tools/gameengine",
+    "$TOOL": {
+      "command": "/Users/you/.dotnet/tools/$TOOL",
       "args": ["mcp", "--projects", "/Users/you/Games"]
     }
   }
 }
 ```
 
-`gameengine setup json` prints this with the paths of the machine it runs on. `setup json --write <file>` puts
+`$TOOL setup json` prints this with the paths of the machine it runs on. `setup json --write <file>` puts
 it into the client's file, and `--remove <file>` takes it out again. Only that entry is touched: comments,
 entries that are switched off, order and spacing stay as they are, and a copy from before the first change
 stays beside the file. Doing it again changes only the command, its arguments and the time limit if one is
@@ -86,7 +89,7 @@ asked for; what you added to the entry yourself stays. A file whose layout leave
 belongs in it. Servers are looked for under `mcpServers`, or `servers` when the file uses that; `--key <name>`
 names another place. `--timeout-key <name>` adds the time limit under the name the client has for it.
 
-`gameengine doctor --config <file>` tries it out: it reads the entry back, starts the server with exactly the
+`$TOOL doctor --config <file>` tries it out: it reads the entry back, starts the server with exactly the
 command, arguments, folder and variables in it, and makes one call. When that works and the client still
 does not, the cause is in the client.
 
@@ -104,7 +107,7 @@ What a client has to be able to do, and what helps:
 - **Call tools and read text.** That is all. The server offers no resources or prompts, asks the client for
   nothing, and puts everything it says into the text of an answer. Pictures come beside it, for those who
   can see them, and the text says what is in them.
-- **Allow each tool by name.** `gameengine setup names` prints the names, one per line and then joined by commas.
+- **Allow each tool by name.** `$TOOL setup names` prints the names, one per line and then joined by commas.
   `--prefix gameengine__` puts in front what some clients add. The names are stable.
 - **Everything is an argument.** No environment variable is needed; `--help` lists the options.
 - **Its own time limit.** A call answers within 45 seconds unless it is told to wait longer. Longer work goes
@@ -121,7 +124,7 @@ five games to make, records what is said, and counts what was refused.
 ### Without MCP
 
 ```bash
-gameengine play_start '{ "steps": [{ "ticks": 60 }] }' --projects ~/Games --project MyGame
+$TOOL play_start '{ "steps": [{ "ticks": 60 }] }' --projects ~/Games --project MyGame
 ```
 
 Every operation is also a command: JSON in, one JSON object out, images saved as files.

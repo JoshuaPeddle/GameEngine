@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Reflection;
 using System;
 using System.IO;
 using System.Text.Encodings.Web;
@@ -6,13 +8,16 @@ using System.Text.Json.Nodes;
 
 namespace GameEngine.Editor
 {
-    // Everything a person reads takes it from here, and the mark
-    // beside it is IconKind.Mark.
+    // Everything a person reads takes the name from here, and the build takes it from site/product.json,
+    // the one place that holds it. The mark beside it is IconKind.Mark.
     public static class Product
     {
-        public const string Name = "Unscripted";
+        public static string Name { get; } = Fact("ProductName");
 
-        public const string Tool = "unscripted";
+        public static string Tool { get; } = Fact("ProductCommand");
+
+        private static string Fact(string key) =>
+            typeof(Product).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(fact => fact.Key == key).Value!;
 
         public static string ConnectClaude(string projectsFolder) => $"{Tool} setup claude --write --projects \"{projectsFolder}\"";
 
