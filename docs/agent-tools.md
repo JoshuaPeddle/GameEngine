@@ -314,6 +314,7 @@ Arguments:
 - `tickRate` (integer): Simulated ticks per second, 10 to 240. Defaults to 60.
 - `width` (integer): Width of a level shown on its own. Defaults to the start scene's.
 - `height` (integer): Height of a level shown on its own. Defaults to the start scene's.
+- `saves` (one of `fresh`, `keep`, `real`): Where the game saves. fresh (the default): in a folder of its own that is empty at the start, so that the same steps end the same way. keep: in that folder as the last play left it, to try out loading. real: in the player's real folders, which can change or lose their progress.
 - `view` (object)
   - `tags` (list of strings): Entity tags to describe in full. Omit for every tag that has at most 3 entities.
   - `limit` (integer): Most entities to describe in full. Defaults to 20, at most 200.
@@ -373,12 +374,13 @@ No arguments.
 
 Run the project's tests. *changes, uses the network.*
 
-Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics.
+Builds and runs the project's own tests. Returns counts, and for each failure its message and the file and line. Compile errors come back as diagnostics. What the tests save goes to a folder of their own, empty at the start, and not to the player's real ones.
 
 Arguments:
 
 - `filter` (string): Only tests whose full name contains this.
 - `timeoutSeconds` (integer): Stop the tests after this long, 10 to 1800 seconds. Defaults to 300.
+- `saves` (one of `fresh`, `keep`, `real`): Where the game saves while it is tested: fresh, keep or real, as in play_start.
 - `waitSeconds` (integer): Seconds to wait before answering that the job is still running, 0 to 300. Defaults to 45. Then ask job_wait.
 
 ## job_wait

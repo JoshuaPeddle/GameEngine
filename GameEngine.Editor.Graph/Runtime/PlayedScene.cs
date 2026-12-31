@@ -86,11 +86,6 @@ public sealed class PlayedScene : IDisposable
 
     private static Process Launch(string run, string assembly)
     {
-        string home = Path.Combine(run, "home"), temporary = Path.Combine(run, "temp");
-        string support = Path.Combine(home, "Library", "Application Support"), roaming = Path.Combine(home, "AppData", "Roaming"), local = Path.Combine(home, "AppData", "Local");
-        string data = Path.Combine(home, ".local", "share"), settings = Path.Combine(home, ".config");
-        // .NET answers with nothing for a folder that is not there, which is not what a game sees at home.
-        foreach (var folder in new[] { temporary, support, roaming, local, data, settings, Path.Combine(home, "Documents"), Path.Combine(home, "Desktop") }) Directory.CreateDirectory(folder);
         var start = new ProcessStartInfo(DotNet())
         {
             WorkingDirectory = Path.GetDirectoryName(assembly)!, UseShellExecute = false, CreateNoWindow = true,
@@ -101,11 +96,8 @@ public sealed class PlayedScene : IDisposable
         var kept = new[] { "PATH", "LANG", "SystemRoot", "windir", "SystemDrive", "NUMBER_OF_PROCESSORS", "DOTNET_ROOT" }.Select(n => (Name: n, Value: Environment.GetEnvironmentVariable(n))).Where(v => v.Value != null).ToList();
         start.Environment.Clear();
         foreach (var (name, value) in kept) start.Environment[name] = value;
-        foreach (var (name, value) in new[]
-        {
-            ("HOME", home), ("CFFIXED_USER_HOME", home), ("USERPROFILE", home), ("APPDATA", roaming), ("LOCALAPPDATA", local), ("XDG_DATA_HOME", data), ("XDG_CONFIG_HOME", settings), ("XDG_CACHE_HOME", temporary), ("XDG_STATE_HOME", data),
-            ("TMPDIR", temporary + Path.DirectorySeparatorChar), ("TEMP", temporary), ("TMP", temporary), ("SCENE_LOGIC_RUN", run), ("DOTNET_NOLOGO", "1"), ("DOTNET_EnableDiagnostics", "0"), ("DOTNET_GCHeapHardLimit", "0x80000000")
-        }) start.Environment[name] = value;
+        foreach (var (name, value) in GameEngine.Editor.PlayWorker.GameFolders.Make(run)) start.Environment[name] = value;
+        foreach (var (name, value) in new[] { ("DOTNET_NOLOGO", "1"), ("DOTNET_EnableDiagnostics", "0"), ("DOTNET_GCHeapHardLimit", "0x80000000") }) start.Environment[name] = value;
         try { return Process.Start(start) ?? throw new TraceException("The game's process could not be started."); }
         catch (System.ComponentModel.Win32Exception missing) { throw new TraceException("Play needs the .NET runtime, and it could not be started: " + missing.Message); }
     }

@@ -287,6 +287,7 @@ Within that:
 
 - A path you give is always inside the open project. Paths that lead outside are refused, including through links. Pictures and sounds can also come from the games folder, or from a folder the server was started with `--import-from`.
 - Git's own files and files that look like keys or passwords are refused.
+- A game that is played or tested saves in a folder of its own, not in the player's. That holds for the usual folders of a person; a game can still write to a full path it names itself, or to a folder of the computer such as `/Applications`. On Windows that is not possible, so the first time for each project it is refused until you agree to the real one.
 - Every change to a project's files can be undone, and `history` lists them.
 - Nothing is uploaded. The network is used to download packages from nuget.org.
 

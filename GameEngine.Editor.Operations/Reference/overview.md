@@ -106,5 +106,6 @@ Things that surprise people:
 - Do not name a type or namespace of the game Input, Audio or Entities: inside a scene those are its properties.
 - A scene that throws stops the engine; it does not throw out of a test or a tick by itself.
 - Public number, text, flag and vector properties of the scene are reported while playing, which makes state like Points easy to check. So is anything written with Console.WriteLine.
+- A game saves in files of its own, below Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData). play_start gives it such a folder for itself, empty each time; with saves keep it goes on from the last play, which tests loading.
 - Randomness comes from new Random(Seed) with a public int Seed property, or runs cannot be repeated.
 - The game is compiled with warnings as errors.

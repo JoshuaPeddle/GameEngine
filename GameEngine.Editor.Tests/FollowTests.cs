@@ -173,9 +173,10 @@ public class FollowTests
         Assert.That((Code.Text, Editor.Live.Waiting, Code.TextArea.IsKeyboardFocusWithin), Is.EqualTo(("// other\n", (ActivityItem?)null, true)));
     }
 
-    // Quitting the program, as with Cmd+Q: the system asks the application, and that closes the windows.
+    // Cmd+Q is the Quit entry of the menu, and that calls TryShutdown, which closes the windows as if
+    // code had decided it. Logging out comes from the system instead. Both have to ask.
     [AvaloniaTest]
-    public void QuittingAsksAboutUnsavedWorkToo()
+    public void QuittingAsksAboutUnsavedWorkToo([Values] bool fromTheMenu)
     {
         using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -196,6 +197,13 @@ public class FollowTests
 
         bool Quit()
         {
+            if (fromTheMenu)
+            {
+                var hasQuit = lifetime.TryShutdown();
+                Settle();
+                return hasQuit;
+            }
+
             var asked = new ShutdownRequestedEventArgs();
             typeof(ClassicDesktopStyleApplicationLifetime).GetMethod("OnShutdownRequested", Hidden)!.Invoke(lifetime, [null, asked]);
             Settle();

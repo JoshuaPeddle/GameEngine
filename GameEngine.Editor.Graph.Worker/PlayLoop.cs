@@ -39,7 +39,7 @@ public static class PlayLoop
             try
             {
                 // Before anything of the game is loaded: a constructor can already write a file.
-                if (request is { Operation: PlayRequest.Start, AllowRealSaves: false } && !PlaySession.FilesAreApart())
+                if (request is { Operation: PlayRequest.Start, AllowRealSaves: false } && !GameEngine.Editor.PlayWorker.GameFolders.AreApart())
                 {
                     output.WriteLine(PlayJson.LinePrefix + JsonSerializer.Serialize(new PlayResponse { Id = request.Id, WouldUseRealFiles = true }, PlayJson.Default.PlayResponse));
                     continue;

@@ -23,13 +23,8 @@
     <IncludeSymbols>false</IncludeSymbols>
     <Description>A 2D game engine that AI agents drive: make, play, test and package games over MCP or from a shell.</Description>
   </PropertyGroup>
-  <!-- A version given on the command line holds for every project, and one from Tool.props only for this
-       one. The engine is packed by a second build that writes to the same folders, so it has to be told
-       the first kind and not the second, or it leaves an engine there with another version than the one
-       this program was compiled against. -->
-  <PropertyGroup>
-    <_EngineVersion Condition="'$(Version)' != ''">-p:Version=$(Version)</_EngineVersion>
-  </PropertyGroup>
+  <!-- Before Tool.props, whose version is that of the tool alone. -->
+  <Import Project="../packaging/EnginePackages.props" />
   <Import Project="../artifacts/packaging/tool/Tool.props" Condition="Exists('../artifacts/packaging/tool/Tool.props')" />
   <ItemGroup>
     <AssemblyMetadata Include="Command" Value="$(ToolCommandName)" />
@@ -54,48 +49,5 @@
   <ItemGroup>
     <ProjectReference Include="..\GameEngine.Editor.Operations\GameEngine.Editor.Operations.csproj" />
   </ItemGroup>
-  <!-- New projects are given these packages. In a release they have the version of the tool.
-       Otherwise they get one of their own, from the time of the build, because NuGet caches by
-       version: with a fixed one, a game made after an engine change would silently get the engine
-       from before it. -->
-  <PropertyGroup>
-    <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(Version)</EnginePackageVersion>
-    <EnginePackageVersion Condition="'$(EnginePackageVersion)' == ''">$(VersionPrefix)-local.$([System.DateTime]::UtcNow.ToString(yyyyMMddHHmmss))</EnginePackageVersion>
-    <EnginePackagesFolder>$(MSBuildThisFileDirectory)obj/engine-packages/$(EnginePackageVersion)/</EnginePackagesFolder>
-  </PropertyGroup>
-  <ItemGroup>
-    <EnginePackageProject Include="..\GameEngine.Core\GameEngine.Core.csproj" />
-    <EnginePackageProject Include="..\GameEngine.Audio.Sdl\GameEngine.Audio.Sdl.csproj" />
-    <EnginePackageProject Include="..\GameEngine.UI.Avalonia\GameEngine.UI.Avalonia.csproj" />
-    <EnginePackageProject Include="..\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia\GameEngine.Runner.Avalonia.csproj" />
-    <EnginePackageProject Include="..\templates\GameEngine.Templates.csproj" />
-  </ItemGroup>
-  <Target Name="PackEnginePackages" Condition="!Exists('$(EnginePackagesFolder)complete')">
-    <RemoveDir Directories="$(MSBuildThisFileDirectory)obj/engine-packages" />
-    <Exec Command="dotnet pack &quot;%(EnginePackageProject.FullPath)&quot; -c Release -nologo -v quiet $(_EngineVersion) -p:PackageVersion=$(EnginePackageVersion) -p:IncludeSymbols=false -p:DebugType=none -o &quot;$(EnginePackagesFolder)&quot;" EnvironmentVariables="PackEveryPlatform=" />
-    <Touch Files="$(EnginePackagesFolder)complete" AlwaysCreate="true" />
-  </Target>
-  <!-- The platforms are packed at the same time, so what they share is made before the first of
-       them starts, and each only takes it. A package without an engine looks fine until someone
-       makes a game with it, which is why its absence is an error here. -->
-  <Target Name="PackEngineForEveryPlatform" BeforeTargets="BeforeBuild;_CreateRIDSpecificToolPackages" DependsOnTargets="PackEnginePackages"
-          Condition="'$(PackEveryPlatform)' == 'true' and '$(RuntimeIdentifier)' == ''" />
-  <PropertyGroup>
-    <_EngineComesFrom Condition="'$(PackEveryPlatform)' != 'true'">PackEnginePackages</_EngineComesFrom>
-  </PropertyGroup>
-  <!-- Publishing and packing a tool both start from this list of files. -->
-  <Target Name="IncludeEnginePackages" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="$(_EngineComesFrom)">
-    <Error Condition="'$(PackEveryPlatform)' == 'true' and '$(Version)' == ''" Text="Packing for every platform needs a version: -p:Version=1.2.3" />
-    <Error Condition="!Exists('$(EnginePackagesFolder)complete')" Text="The engine packages of version $(EnginePackageVersion) were not made." />
-    <!-- Left from an earlier version, they would go into the package again. -->
-    <RemoveDir Directories="$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))engine-packages" />
-    <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
-      <EnginePackageFile Include="$(EnginePackagesFolder)*.nupkg" />
-      <EnginePackageProjectName Include="@(EnginePackageProject->'%(Filename)')" />
-      <ResolvedFileToPublish Include="@(EnginePackageFile)" RelativePath="engine-packages/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
-    </ItemGroup>
-    <Error Condition="'@(EnginePackageFile->Count())' != '@(EnginePackageProjectName->Count())'"
-           Text="Found @(EnginePackageFile->Count()) engine packages, and there are @(EnginePackageProjectName->Count()): @(EnginePackageFile->'%(Filename)')" />
-  </Target>
+  <Import Project="../packaging/EnginePackages.targets" />
 </Project>

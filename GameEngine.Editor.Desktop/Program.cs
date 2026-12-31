@@ -25,11 +25,12 @@ internal class Program
         => AppBuilder.Configure<App>()
             .With(new Win32PlatformOptions
             {
-                RenderingMode = [Win32RenderingMode.Wgl, Win32RenderingMode.Vulkan, Win32RenderingMode.AngleEgl]// , ,
+                // The last one needs no graphics chip: a virtual machine or a remote desktop may have none.
+                RenderingMode = [Win32RenderingMode.Wgl, Win32RenderingMode.Vulkan, Win32RenderingMode.AngleEgl, Win32RenderingMode.Software]
             })
             .With(new X11PlatformOptions
             {
-                RenderingMode = [X11RenderingMode.Egl, X11RenderingMode.Vulkan]
+                RenderingMode = [X11RenderingMode.Egl, X11RenderingMode.Vulkan, X11RenderingMode.Software]
             })
             .UsePlatformDetect()
             .LogToTrace()
