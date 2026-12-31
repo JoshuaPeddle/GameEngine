@@ -69,10 +69,13 @@ public sealed class Polygon
     {
         if (!Bounds.Contains(p)) return false;
         bool inside = false;
-        foreach (var ring in Rings)
+        for (int k = 0; k < Rings.Count; k++)
+        {
+            var ring = Rings[k];
             for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
                 if (ring[i].Y > p.Y != ring[j].Y > p.Y && p.X < (ring[j].X - ring[i].X) * (p.Y - ring[i].Y) / (ring[j].Y - ring[i].Y) + ring[i].X)
                     inside = !inside;
+        }
         return inside;
     }
 
@@ -228,11 +231,14 @@ public sealed class SpatialIndex
             yield break;
         }
         foreach (int i in _large) if (_boxes[i].Overlaps(box)) yield return i;
-        var seen = new HashSet<int>();
-        foreach (var key in Cells(box))
-            if (_cells.TryGetValue(key, out var list))
-                foreach (int i in list)
-                    if (_boxes[i].Overlaps(box) && seen.Add(i)) yield return i;
+        int x0 = (int)Math.Floor(box.X0 / _cell), x1 = (int)Math.Floor(box.X1 / _cell), y0 = (int)Math.Floor(box.Y0 / _cell), y1 = (int)Math.Floor(box.Y1 / _cell);
+        // Within one cell nothing can be met twice, and that is nearly every question.
+        var seen = x0 == x1 && y0 == y1 ? null : new HashSet<int>();
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (_cells.TryGetValue((x, y), out var list))
+                    foreach (int i in list)
+                        if (_boxes[i].Overlaps(box) && seen?.Add(i) != false) yield return i;
     }
 }
 

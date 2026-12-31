@@ -30,6 +30,7 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
     private const string MemoryLimit = "0x80000000";
 
     private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly OwnSaves _saves = new(project, "play");
     private Running? _running;
 
     private sealed record Running(
@@ -40,7 +41,18 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         public required PlayRecording Recording { get; set; }
 
         public SourceState? Sources { get; init; }
+
+        public PlaySaves Saves { get; init; }
     }
+
+    /// <summary>Whether this session has seen a picture of the game.</summary>
+    public bool WasSeen { get; set; }
+
+    /// <summary>Whether it was told that it has not.</summary>
+    public bool WasAskedToLook { get; set; }
+
+    /// <summary>Where the running game saves.</summary>
+    public string? Saves => _running is { } running ? _saves.Say(running.Saves) : null;
 
     public PlayRecording? Recording => _running?.Recording;
 
@@ -71,7 +83,7 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
 
     public async Task<PlayResponse> StartAsync(
         string assembly, PlayRecording recording, PlayView view, bool screenshot, TimeSpan timeout, CancellationToken cancellation,
-        SourceState? sources = null)
+        SourceState? sources = null, PlaySaves saves = PlaySaves.Fresh)
     {
         Check(recording);
         Check(recording.Steps, view);
@@ -80,7 +92,7 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         try
         {
             StopProcess();
-            _running = Launch(assembly, recording, sources);
+            _running = Launch(assembly, recording, sources, saves);
             return await AskAsync(new PlayRequest
             {
                 Id = 0,
@@ -93,7 +105,8 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
                 TickRate = recording.TickRate,
                 Steps = recording.Steps,
                 View = view,
-                FinalScreenshot = screenshot
+                FinalScreenshot = screenshot,
+                RealSaves = saves == PlaySaves.Real
             }, timeout, stopOnError: true, cancellation);
         }
         finally
@@ -188,7 +201,7 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
             throw new OperationException($"view.imageSize must be from 64 to 1600 pixels, but was {view.ImageSize}.");
     }
 
-    private Running Launch(string assembly, PlayRecording recording, SourceState? sources)
+    private Running Launch(string assembly, PlayRecording recording, SourceState? sources, PlaySaves saves)
     {
         var worker = typeof(PlayRequest).Assembly.Location;
         var start = ProcessRunner.PrepareUnsupervised(ProcessRunner.DotNet,
@@ -196,9 +209,14 @@ public sealed class GamePlayer(OpenProject project) : IAsyncDisposable
         foreach (var (name, value) in project.PassedEnvironment)
             start.Environment[name] = value;
         start.Environment["DOTNET_GCHeapHardLimit"] = MemoryLimit;
+        if (saves != PlaySaves.Real)
+        {
+            foreach (var (name, value) in _saves.Prepare(keep: saves == PlaySaves.Keep))
+                start.Environment[name] = value;
+        }
 
         var process = Process.Start(start) ?? throw new OperationException("The game process could not be started.");
-        var running = new Running(process, Path.GetDirectoryName(assembly)!, [], new ConcurrentQueue<string>()) { Recording = recording, Sources = sources };
+        var running = new Running(process, Path.GetDirectoryName(assembly)!, [], new ConcurrentQueue<string>()) { Recording = recording, Sources = sources, Saves = saves };
 
         process.ErrorDataReceived += (_, line) => Remember(running, line.Data);
         process.BeginErrorReadLine();

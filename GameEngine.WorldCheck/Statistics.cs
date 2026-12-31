@@ -4,11 +4,14 @@ public static class Statistics
 {
     public static double Quantile(IEnumerable<double> values, double q)
     {
-        var s = values.Where(double.IsFinite).Order().ToArray();
-        if (s.Length == 0) return double.NaN;
-        double i = q * (s.Length - 1);
+        var s = values.ToArray();
+        int n = 0;
+        foreach (double v in s) if (double.IsFinite(v)) s[n++] = v;
+        if (n == 0) return double.NaN;
+        Array.Sort(s, 0, n);
+        double i = q * (n - 1);
         int k = (int)i;
-        return k + 1 < s.Length ? s[k] + (s[k + 1] - s[k]) * (i - k) : s[^1];
+        return k + 1 < n ? s[k] + (s[k + 1] - s[k]) * (i - k) : s[n - 1];
     }
 
     public static double Median(IEnumerable<double> values) => Quantile(values, 0.5);
@@ -78,11 +81,13 @@ public static class Statistics
         var b = new double[n];
         for (int k = 0; k < rows.Count; k++)
         {
-            double w = weights?[k] ?? 1;
+            double w = weights?[k] ?? 1, value = values[k];
+            var row = rows[k];
             for (int i = 0; i < n; i++)
             {
-                b[i] += w * rows[k][i] * values[k];
-                for (int j = 0; j < n; j++) a[i, j] += w * rows[k][i] * rows[k][j];
+                double part = w * row[i];
+                b[i] += part * value;
+                for (int j = 0; j < n; j++) a[i, j] += part * row[j];
             }
         }
         return Solve(a, b);

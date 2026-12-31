@@ -119,7 +119,7 @@ internal sealed class ProjectOperations(EditorSession session)
         var changed = await project.Journal.CommitAsync(updateEngine == true ? "update the engine" : "change project settings", changes, cancellation);
         return OperationResult.Of(
             changed.Count == 0 ? "The settings already had those values."
-                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}{(raised.Count > 0 ? $"With it went {string.Join(", ", raised)}. " : string.Empty)}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.{warning}",
+                : $"{Moved(engineBefore, EngineUpgrade.VersionOf(project))}{(raised.Count > 0 ? $"With it, {string.Join("; ", raised)}. " : string.Empty)}Changed {changed.Count} {(changed.Count == 1 ? "file" : "files")}: {string.Join(", ", changed)}.{warning}",
             new { settings = settings.Read(), engine = EngineUpgrade.VersionOf(project), changed });
     }
 
