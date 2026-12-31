@@ -109,3 +109,11 @@ Things that surprise people:
 - A game saves in files of its own, below Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData). play_start gives it such a folder for itself, empty each time; with saves keep it goes on from the last play, which tests loading.
 - Randomness comes from new Random(Seed) with a public int Seed property, or runs cannot be repeated.
 - The game is compiled with warnings as errors.
+
+Before you say that a game is done:
+- Play it as its player will, from the first screen to the end and into a second round. Use every key and touch it has, also the wrong ones, and hold them down.
+- Show that the goal can be reached: by a play that reaches it, or a test that does.
+- Read the numbers. Does each rule pay what it says? 3 / 10 is 0 between two whole numbers, and a bonus made that way is never paid.
+- Ask what a person can see. A moment to act has to be visible before it comes, and the first screen has to say what to do.
+- Something made in the last tick of a round is not found by the clean-up of that tick.
+- Then say what you saw, what you did not check, and nothing you did not see.

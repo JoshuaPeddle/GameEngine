@@ -144,7 +144,12 @@ internal sealed class LevelOperations(EditorSession session)
     private static string Locate(OpenProject project, string level)
     {
         if (level.Contains('/') || level.Contains('\\'))
-            return level;
+        {
+            // The game's own code says levels/level1.json, from its folder. The same words mean the same file here.
+            var isAsTheGameSaysIt = level.StartsWith("levels/", StringComparison.Ordinal) && project.Game.RelativeFolder.Length > 0
+                && !File.Exists(project.Files.ResolveForWriting(level));
+            return isAsTheGameSaysIt ? project.Game.RelativeFolder + level : level;
+        }
 
         var file = level.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? level : level + ".json";
         return $"{project.Game.RelativeFolder}levels/{file}";
