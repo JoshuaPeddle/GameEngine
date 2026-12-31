@@ -13,12 +13,18 @@ say "install $older from $feed and nowhere else"
 dotnet tool install "$id" --version "$older" --source "$feed" --tool-path "$tool"
 test "$("$tool/$command" --version)" = "$older"
 
+# What an assistant is told to start, which has to be there after an update as well.
+starts() { "$tool/$command" setup json --projects "$home/games" 2>/dev/null | python3 -c 'import json, sys; print(next(iter(json.load(sys.stdin)["mcpServers"].values()))["command"])'; }
+told=$(starts)
+test "$("$told" --version)" = "$older"
+
 say "connect, create, build, test and play over MCP"
 python3 "$here/try-tool.py" make "$tool/$command" "$home/games" "$home/state" "$older"
 
 say "update to $newer; the game keeps its engine until asked"
 dotnet tool update "$id" --version "$newer" --source "$feed" --tool-path "$tool"
 test "$("$tool/$command" --version)" = "$newer"
+test "$("$told" --version)" = "$newer" || { echo "An assistant was told to start $told, which the update took away." >&2; exit 1; }
 python3 "$here/try-tool.py" move "$tool/$command" "$home/games" "$home/state" "$older" "$newer"
 
 say "run once without installing"
