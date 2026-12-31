@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GameEngine.Editor.Operations.Projects;
 using GameEngine.Editor.Operations.Workspace;
 
@@ -8,7 +9,7 @@ public sealed record BuildOutcome(bool Succeeded, IReadOnlyList<BuildDiagnostic>
 
 // Compiles the game library with the same dotnet build that ships it, so a scene that runs
 // here is one that compiles there: same analyzers, same warnings as errors, same content.
-public sealed class GameBuilder(OpenProject project)
+public sealed partial class GameBuilder(OpenProject project)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan LockPatience = TimeSpan.FromMinutes(5);
@@ -42,6 +43,29 @@ public sealed class GameBuilder(OpenProject project)
         BuildMemory.Keep(project, BuildMemory.Game, succeeded, diagnostics);
         return new BuildOutcome(succeeded, diagnostics, succeeded ? assembly : null, Math.Round(outcome.Duration.TotalSeconds, 1));
     }
+
+    /// <summary>
+    /// Fetches the library that draws, of the version the game uses. On Linux it is a package of its own,
+    /// named by the projects that run and not by the one just built.
+    /// </summary>
+    public async Task FetchWhatPlayingNeedsAsync(string assembly, JobBoard.Progress progress, CancellationToken cancellation)
+    {
+        var dependencies = Path.ChangeExtension(assembly, ".deps.json");
+        if (!OperatingSystem.IsLinux() || !File.Exists(dependencies)
+            || SkiaVersion().Match(await File.ReadAllTextAsync(dependencies, cancellation)) is not { Success: true } skia
+            || PackageFolders().Any(folder => Directory.Exists(Path.Combine(folder, "skiasharp.nativeassets.linux", skia.Groups["version"].Value.ToLowerInvariant())))
+            || (project.Game.TestProjects.FirstOrDefault() ?? project.Game.Heads.GetValueOrDefault(GamePlatform.Desktop)) is not { } runs)
+            return;
+
+        // Without a network the one beside the play process may still be right, and if it is not, the
+        // play process says so.
+        progress.Latest = "Fetching the drawing library of the game's version.";
+        await ProcessRunner.RunAsync(ProcessRunner.DotNet, ["restore", runs, "-nologo", "-v", "quiet"],
+            project.Files.Root, Patience, cancellation, line => progress.Latest = line, project.PassedEnvironment);
+    }
+
+    [GeneratedRegex(@"""SkiaSharp/(?<version>[^""]+)""")]
+    private static partial Regex SkiaVersion();
 
     /// <summary>Where NuGet unpacked what the game was restored with.</summary>
     public IReadOnlyList<string> PackageFolders()

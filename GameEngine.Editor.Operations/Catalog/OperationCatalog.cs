@@ -11,7 +11,7 @@ namespace GameEngine.Editor.Operations.Catalog;
 public sealed class Operation
 {
     // Past this a client starts dropping or spilling results, which looks like a broken tool.
-    private const int MaxResultCharacters = 60_000;
+    public const int MaxResultCharacters = 60_000;
 
     private readonly EditorSession _session;
     private readonly MethodInfo _method;
