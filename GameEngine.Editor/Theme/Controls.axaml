@@ -127,9 +127,6 @@
     <Setter Property="MinHeight" Value="{DynamicResource TargetSize}"/>
     <Setter Property="CornerRadius" Value="5"/>
   </Style>
-  <Style Selector="ListBoxItem:selected TextBlock.Quiet">
-    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
-  </Style>
 
   <Style Selector="GridSplitter">
     <Setter Property="Background" Value="{DynamicResource EdgeBrush}"/>
@@ -159,6 +156,10 @@
   </Style>
   <Style Selector="TextBlock.Changed">
     <Setter Property="Foreground" Value="{DynamicResource ChangedInkBrush}"/>
+  </Style>
+  <!-- On a chosen row. After the styles above, because the last one that fits wins. -->
+  <Style Selector="ListBoxItem:selected TextBlock.Quiet, ListBoxItem:selected TextBlock.Failed">
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
   </Style>
   <Style Selector="ListBoxItem:selected TextBlock.Changed">
     <Setter Property="Foreground" Value="{DynamicResource ChangedOnChosenBrush}"/>

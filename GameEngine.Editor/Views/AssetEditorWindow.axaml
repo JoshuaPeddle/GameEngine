@@ -35,6 +35,14 @@
         <Button Classes="Plain" Content="Stay here" Command="{Binding ProjectEditor.StayCommand}"/>
       </WrapPanel>
     </Border>
+    <Border x:Name="PlayNotice" DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding Game.AsksBeforePlaying}">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
+        <TextBlock Text="Your game runs here as if you had started it. It uses and changes your real saves. Play and trace, beside the code, keeps them apart." VerticalAlignment="Center" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="StartButton" Classes="Primary" Content="Play" Command="{Binding Game.StartCommand}" AutomationProperties.Name="Play with your real saves"/>
+        <Button Classes="Plain" Content="Not now" Command="{Binding Game.NotNowCommand}"/>
+      </WrapPanel>
+    </Border>
     <Border DockPanel.Dock="Top" Classes="Notice" IsVisible="{Binding AssetsChangedOutside}">
       <WrapPanel ItemSpacing="8" LineSpacing="4">
         <TextBlock Text="Textures, animations or sounds were changed outside the editor while you have unsaved ones." VerticalAlignment="Center"/>

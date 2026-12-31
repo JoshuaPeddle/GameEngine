@@ -69,7 +69,7 @@
                   SelectedItem="{Binding LevelEditor.SceneCatalog.SelectedScene, Mode=TwoWay}"
                   PlaceholderText="Scene to play" ToolTip.Tip="The scene that Play starts"
                   AutomationProperties.Name="Scene"/>
-        <Button x:Name="PlayButton" Classes="Play" Command="{Binding Game.PlayCommand}" VerticalAlignment="Center" MinWidth="84">
+        <Button x:Name="PlayButton" Classes="Play" Command="{Binding Game.PlayCommand}" VerticalAlignment="Center" MinWidth="84" AutomationProperties.Name="{Binding Game.PlayText}">
           <Panel>
             <StackPanel Classes="Labelled" IsVisible="{Binding !Game.IsRunning}">
               <theme:Icon Kind="Play" Width="12" Height="12" Foreground="{DynamicResource RunningBrush}"/>

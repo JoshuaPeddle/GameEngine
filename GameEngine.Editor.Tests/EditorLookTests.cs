@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -126,13 +127,17 @@ public class EditorLookTests
         control is Button or ComboBox or TextBox or CheckBox or RadioButton or ListBoxItem or TabItem
         && control.TemplatedParent is null or ItemsPresenter;
 
-    private static string NameOf(Control control) =>
-        AutomationProperties.GetName(control) ?? (control switch
+    // Buttons are asked for what a screen reader is told. It does not look for a text inside them.
+    private static string NameOf(Control control) => control switch
+    {
+        Button => ControlAutomationPeer.CreatePeerForElement(control).GetName() is { } name && name != control.GetType().Name && !name.StartsWith("Avalonia.", StringComparison.Ordinal) ? name : string.Empty,
+        _ => AutomationProperties.GetName(control) ?? (control switch
         {
             HeaderedContentControl { Header: string header } => header,
             ContentControl { Content: string content } => content,
             _ => null
-        }) ?? control.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? string.Empty;
+        }) ?? control.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? string.Empty
+    };
 
     // What a scrolling pane holds may go on below its edge.
     private bool IsOutside(Control control)
@@ -181,6 +186,37 @@ public class EditorLookTests
 
         var (a, b) = (Light(one), Light(other));
         return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    [AvaloniaTest]
+    public void WhatIsWrittenOnAChosenRowIsReadableToo()
+    {
+        Show(Sizes[0], withGame: true);
+        string[] operations = ["level_edit", "files_edit", "asset_add", "play_start", "game_build", "undo", ActivityItem.SavedHere, "project_open"];
+        foreach (var operation in operations)
+        {
+            Editor.Live.Activity.Add(new ActivityItem(new ActivityEvent(DateTimeOffset.UtcNow, "agent", operation, operation != "undo", "Something was done.", ["assets/a.png"]), isNew: false));
+            Editor.LevelEditor.SceneCatalog.Diagnostics.Add(new CompileDiagnostic(operation == "undo" ? "warning" : "error", "CS1002", "; expected", "HopScene.cs", 3, 5));
+        }
+
+        typeof(LiveProjectViewModel).GetProperty(nameof(LiveProjectViewModel.HasAssistant))!.SetValue(Editor.Live, true);
+        typeof(SceneCatalogViewModel).GetProperty(nameof(SceneCatalogViewModel.HasDiagnostics))!.SetValue(Editor.LevelEditor.SceneCatalog, true);
+        var lower = _window.GetVisualDescendants().OfType<LowerPane>().Single();
+        lower.SetFolded(false);
+        Settle();
+
+        foreach (var problems in new[] { false, true })
+        {
+            Editor.ShowsProblems = problems;
+            Settle();
+            var list = lower.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+            for (var row = 0; row < list.ItemCount; row++)
+            {
+                list.SelectedIndex = row;
+                Settle();
+                Assert.That(list.ContainerFromIndex(row)!.GetVisualDescendants().OfType<TextBlock>().Where(IsTooFaint).Select(Describe), Is.Empty, $"row {row}, problems: {problems}");
+            }
+        }
     }
 
     [AvaloniaTest]
