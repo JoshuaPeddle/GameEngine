@@ -26,7 +26,8 @@ sleep 8
 kill -0 $program || { echo "The program closed after its window opened:" >&2; cat "$log" >&2; exit 1; }
 import -window root "$3"
 colours=$(identify -format %k "$3")
-if [ "$colours" -lt 200 ]; then echo "The window is empty: $colours colours" >&2; exit 1; fi
+# An empty window has a handful. The simplest one checked here has about 185.
+if [ "$colours" -lt 100 ]; then echo "The window is empty: $colours colours" >&2; exit 1; fi
 # The screen in memory has no graphics chip, so the program has to have found that out and said so.
 if ! grep "Drawing on the processor" "$log"; then echo "It does not say how it draws:" >&2; cat "$log" >&2; exit 1; fi
 echo "The window opens and is drawn ($colours colours)"
