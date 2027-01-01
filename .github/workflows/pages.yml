@@ -37,6 +37,9 @@ jobs:
         run: |
           dotnet run site/build.cs -- ready
           dotnet run site/build.cs -- check
+      # The machine has newer SDKs too, and the newest is used unless this says otherwise. .NET 11 cannot
+      # link the native graphics library of a .NET 10 game.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
       - name: Install WebAssembly workload
         run: dotnet workload install wasm-tools
       - name: Publish browser client
@@ -51,6 +54,9 @@ jobs:
           test -f artifacts/browser/wwwroot/index.html
           test -f artifacts/browser/wwwroot/main.js
           test -f artifacts/browser/wwwroot/_framework/dotnet.js
+      # The files can all be there and the game still not start.
+      - name: Start the game
+        run: dotnet run site/starts.cs -- artifacts/browser/wwwroot artifacts/game.png
       - name: Publish the demo alone
         if: steps.what.outputs.site != 'true'
         run: |
