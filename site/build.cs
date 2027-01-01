@@ -798,12 +798,25 @@ async Task<int> Links(string[] files)
             catch (Exception problem) { result = problem.Message; }
         }
 
-        if (result != "200")
+        // A page that is added here is online only after the change is.
+        if (result == "404" && IsBuiltHere(address))
+            result = "new";
+        else if (result != "200")
             failed++;
         Console.WriteLine($"{result} {address}");
     }
 
     return failed == 0 ? 0 : 1;
+}
+
+bool IsBuiltHere(string address)
+{
+    if (!address.StartsWith(site))
+        return false;
+    var rest = address[site.Length..];
+    return rest is "play/" or "coin-dash/play/"
+        || rest.StartsWith("assets/") && File.Exists(Path.Combine(siteFolder, rest))
+        || Regex.Match(rest, @"^([\w-]+)(?:\.md|/)$") is { Success: true } page && pages.ContainsKey(page.Groups[1].Value);
 }
 
 // GitHub shows a line like this on the page of the run.
