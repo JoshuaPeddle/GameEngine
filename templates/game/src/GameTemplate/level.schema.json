@@ -184,7 +184,7 @@
         },
         "blockVision": {
           "type": "boolean",
-          "description": "Whether the box blocks line of sight."
+          "description": "Whether the box blocks line of sight, and the light of a CLight with castsShadows."
         },
         "blockMovement": {
           "type": "boolean",
@@ -250,6 +250,10 @@
         "flicker": {
           "type": "number",
           "description": "How much it wavers like a flame, from 0 to 1; defaults to 0."
+        },
+        "castsShadows": {
+          "type": "boolean",
+          "description": "Whether boxes with blockVision throw shadows in it; defaults to false."
         }
       }
     },

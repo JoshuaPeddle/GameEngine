@@ -68,7 +68,8 @@ namespace GameEngine.Core.Components
             {
                 Radius = data.Number("radius", 100),
                 Strength = data.Number("strength", 1),
-                Flicker = data.Number("flicker")
+                Flicker = data.Number("flicker"),
+                CastsShadows = data.Boolean("castsShadows")
             };
             string color = data.Text("color");
             if (color.Length > 0)
