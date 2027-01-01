@@ -18,6 +18,7 @@ New here? Start with the [README](../README.md).
 | [UI kit](13-ui-kit.md) | Buttons, panels and themes |
 | [Phones](09-mobile-platforms.md) and [sound](11-platform-audio.md) | What each platform needs |
 | [Sample games](sample-games.md) | How to play and run them |
+| [Coin Dash](coin-dash.md) | A game from one sentence: how it was made, and what went wrong. Its code is in [`showcase/coin-dash`](../showcase/coin-dash). |
 | [Moth Light](moth-light.md) | One request, two assistants, and what they made. The [record](moth-light-record.md) has the numbers. |
 | [Compared with other engines](compared-with-other-engines.md) | When to choose another one |
 

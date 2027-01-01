@@ -75,6 +75,7 @@ Start a new session, then call `doctor`, then `engine_reference` with `["overvie
 
 ## Background
 
+- [Coin Dash](https://joshuapeddle.com/UnscriptedEngine/coin-dash.md): a platformer that an assistant made from one sentence, with what went wrong, and [the game itself](https://joshuapeddle.com/UnscriptedEngine/coin-dash/play/)
 - [Moth Light](https://joshuapeddle.com/UnscriptedEngine/moth-light.md): what two assistants made from the same request, with times and problems
 - [Compared with other engines](https://joshuapeddle.com/UnscriptedEngine/compare.md): when to choose Godot, Unity, GDevelop, MonoGame or Phaser instead
 - [Source code](https://github.com/JoshuaPeddle/UnscriptedEngine): MIT licensed

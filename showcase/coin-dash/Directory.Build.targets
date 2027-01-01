@@ -1,0 +1,6 @@
+<Project>
+  <!-- Added for the site. The browser's compiler crashes on this one library, so it stays interpreted. -->
+  <ItemGroup>
+    <_AOT_InternalForceInterpretAssemblies Include="SkiaSharp.dll" />
+  </ItemGroup>
+</Project>

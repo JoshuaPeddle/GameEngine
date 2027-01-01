@@ -1,0 +1,20 @@
+{
+  "$schema": "./assets.schema.json",
+  "textures": {
+    "TexDashIcon": "images/DashIcon.png"
+  },
+  "animations": {
+    "DashIcon": {
+      "texture": "TexDashIcon",
+      "frames": 1,
+      "frameDelayMs": 0
+    }
+  },
+  "sounds": {
+    "Leap": "sounds/Leap.wav",
+    "Splash": "sounds/Splash.wav",
+    "Ping": "sounds/Ping.wav",
+    "Open": "sounds/Open.wav",
+    "Warp": "sounds/Warp.wav"
+  }
+}

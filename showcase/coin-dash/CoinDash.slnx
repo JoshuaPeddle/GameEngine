@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CoinDash.Android/CoinDash.Android.csproj" />
+    <Project Path="src/CoinDash.Browser/CoinDash.Browser.csproj" />
+    <Project Path="src/CoinDash.Desktop/CoinDash.Desktop.csproj" />
+    <Project Path="src/CoinDash.iOS/CoinDash.iOS.csproj" />
+    <Project Path="src/CoinDash/CoinDash.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CoinDash.Tests/CoinDash.Tests.csproj" />
+  </Folder>
+</Solution>
