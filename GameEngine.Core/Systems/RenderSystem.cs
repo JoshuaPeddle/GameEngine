@@ -315,7 +315,7 @@ namespace GameEngine.Core.Systems
             var lights = snapshot.Lights;
             if (darkness <= 0 && lights.Count == 0) return;
             float width = options.VirtualWidth, height = options.VirtualHeight;
-            FindWhatHoldsLightBack(snapshot);
+            BuildShadows(snapshot);
 
             if (darkness > 0)
             {
@@ -326,16 +326,17 @@ namespace GameEngine.Core.Systems
                 dark.Clear(PixelCanvas.Mix(SKColors.White, options.DarknessColor.WithAlpha(255), darkness));
                 dark.Save();
                 dark.Scale(detail);
-                for (int i = 0; i < lights.Count; i++) DrawSpot(dark, lights[i], snapshot.ActiveCamera, 1, 1);
+                for (int i = 0; i < lights.Count; i++) DrawSpot(dark, lights[i], ShadowsOf(i), snapshot.ActiveCamera, 1, 1);
                 dark.Restore();
                 using var image = lightSurface.Snapshot();
                 canvas.DrawImage(image, SKRect.Create(width, height), SoftSampling, _multiplyPaint);
             }
 
-            for (int i = 0; i < lights.Count; i++) DrawSpot(canvas, lights[i], snapshot.ActiveCamera, .7f, .3f);
+            for (int i = 0; i < lights.Count; i++) DrawSpot(canvas, lights[i], ShadowsOf(i), snapshot.ActiveCamera, .7f, .3f);
+            ForgetShadows();
         }
 
-        private void DrawSpot(SKCanvas canvas, in RenderSnapshot.LightData light, RenderSnapshot.CameraData? camera, float reach, float strength)
+        private void DrawSpot(SKCanvas canvas, in RenderSnapshot.LightData light, ReadOnlySpan<SKPath> shadows, RenderSnapshot.CameraData? camera, float reach, float strength)
         {
             var place = OnCanvas((float)light.Position.X, (float)light.Position.Y, camera);
             float x = place.X, y = place.Y, radius = light.Radius * reach * (camera?.Zoom ?? 1) * cameraEffect.Zoom;
@@ -351,8 +352,7 @@ namespace GameEngine.Core.Systems
             var spot = SKRect.Create(x - radius, y - radius, radius * 2, radius * 2);
             _lightPaint.ColorFilter = TintFor(light.Color);
             strength = Math.Clamp(strength * light.Strength, 0, 1);
-            float flame = light.CastsShadows ? GatherBlockers(light.EntityId, place, radius, camera) : 0;
-            if (_near.Count == 0 || !light.CastsShadows)
+            if (shadows.IsEmpty)
             {
                 _lightPaint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * strength));
                 canvas.DrawImage(Spot.Value, spot, SoftSampling, _lightPaint);
@@ -361,32 +361,65 @@ namespace GameEngine.Core.Systems
 
             // A flame is not a point, so shadows blur with distance: it is drawn in parts, each seen from another side of it.
             int given = 0;
-            for (int i = 0; i < FlameParts; i++)
+            for (int i = 0; i < shadows.Length; i++)
             {
-                int upToHere = (int)Math.Round(255 * strength * (i + 1) / FlameParts);
+                int upToHere = (int)Math.Round(255 * strength * (i + 1) / shadows.Length);
                 _lightPaint.Color = SKColors.White.WithAlpha((byte)(upToHere - given));
                 given = upToHere;
-                var (sin, cos) = MathF.SinCos(MathF.Tau * i / FlameParts + .3f);
                 canvas.Save();
-                ClipShadows(canvas, new SKPoint(x + cos * flame, y + sin * flame), radius);
+                // The parts already soften the edges, and smoothing each of them as well costs three times as much.
+                canvas.ClipPath(shadows[i], SKClipOperation.Difference, antialias: false);
                 canvas.DrawImage(Spot.Value, spot, SoftSampling, _lightPaint);
                 canvas.Restore();
             }
         }
 
         private const int FlameParts = 5;
-        private readonly List<SKRect> _near = [];
         private readonly List<(int EntityId, SKRect Box)> _blockers = [];
+        private readonly List<SKRect> _near = [];
+        private readonly List<SKPath> _shadows = [];
+        private readonly List<int> _shadowsBefore = [];
 
-        private void FindWhatHoldsLightBack(RenderSnapshot snapshot)
+        private ReadOnlySpan<SKPath> ShadowsOf(int light) => _shadows.Count == 0 ? default
+            : System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_shadows)[_shadowsBefore[light].._shadowsBefore[light + 1]];
+
+        private void ForgetShadows()
         {
+            foreach (var shadow in _shadows) shadow.Dispose();
+            _shadows.Clear();
+        }
+
+        // Once for both passes, because in a browser this is most of the work.
+        private void BuildShadows(RenderSnapshot snapshot)
+        {
+            ForgetShadows();
             _blockers.Clear();
+            _shadowsBefore.Clear();
+            var lights = snapshot.Lights;
             bool isNeeded = false;
-            for (int i = 0; i < snapshot.Lights.Count; i++) isNeeded |= snapshot.Lights[i].CastsShadows;
+            for (int i = 0; i < lights.Count; i++) isNeeded |= lights[i].CastsShadows;
             if (!isNeeded) return;
             foreach (ref readonly var entry in snapshot.Entries)
                 if (entry.BoundingBox is { BlockVision: true } box && !entry.Transform.OnScreen)
                     _blockers.Add((entry.EntityId, SpriteGeometry.BoxBounds(entry.Transform.Position, new Vec2(box.Width, box.Height))));
+
+            for (int i = 0; i < lights.Count; i++)
+            {
+                _shadowsBefore.Add(_shadows.Count);
+                if (!lights[i].CastsShadows) continue;
+                var place = OnCanvas((float)lights[i].Position.X, (float)lights[i].Position.Y, snapshot.ActiveCamera);
+                float radius = lights[i].Radius * (snapshot.ActiveCamera?.Zoom ?? 1) * cameraEffect.Zoom;
+                if (place.X + radius < 0 || place.Y + radius < 0 || place.X - radius > options.VirtualWidth || place.Y - radius > options.VirtualHeight) continue;
+                float flame = GatherBlockers(lights[i].EntityId, place, radius, snapshot.ActiveCamera);
+                if (_near.Count == 0) continue;
+                for (int part = 0; part < FlameParts; part++)
+                {
+                    var (sin, cos) = MathF.SinCos(MathF.Tau * part / FlameParts + .3f);
+                    _shadows.Add(ShadowsFrom(new SKPoint(place.X + cos * flame, place.Y + sin * flame), radius));
+                }
+            }
+
+            _shadowsBefore.Add(_shadows.Count);
         }
 
         // Finds the boxes this light can reach, where they are drawn, and says how large its flame may be: never so large
@@ -410,40 +443,43 @@ namespace GameEngine.Core.Systems
             return flame;
         }
 
-        // Takes away from the canvas what lies behind every box, seen from the light. A box itself stays lit, or walls
-        // would vanish: only the sides that face away throw a shadow.
-        private void ClipShadows(SKCanvas canvas, SKPoint light, float radius)
+        // What lies behind every box, seen from the light. A box itself stays lit, or walls would vanish: its shadow starts
+        // at the sides that face away. All go around the same way, so that where two meet it stays dark.
+        private SKPath ShadowsFrom(SKPoint light, float radius)
         {
             using var shadows = new SKPathBuilder();
+            Span<SKPoint> corners = stackalloc SKPoint[4], shape = stackalloc SKPoint[7];
+            Span<bool> isAway = stackalloc bool[4];
             foreach (var box in _near)
             {
-                if (light.Y >= box.Top) AddShadow(shadows, new(box.Left, box.Top), new(box.Right, box.Top), light, radius);
-                if (light.X <= box.Right) AddShadow(shadows, new(box.Right, box.Top), new(box.Right, box.Bottom), light, radius);
-                if (light.Y <= box.Bottom) AddShadow(shadows, new(box.Right, box.Bottom), new(box.Left, box.Bottom), light, radius);
-                if (light.X >= box.Left) AddShadow(shadows, new(box.Left, box.Bottom), new(box.Left, box.Top), light, radius);
+                corners[0] = new(box.Left, box.Top);
+                corners[1] = new(box.Right, box.Top);
+                corners[2] = new(box.Right, box.Bottom);
+                corners[3] = new(box.Left, box.Bottom);
+                isAway[0] = light.Y >= box.Top;
+                isAway[1] = light.X <= box.Right;
+                isAway[2] = light.Y <= box.Bottom;
+                isAway[3] = light.X >= box.Left;
+                int first = 0;
+                while (first < 4 && !(isAway[first] && !isAway[(first + 3) % 4])) first++;
+                if (first == 4) continue;
+                int sides = 1;
+                while (isAway[(first + sides) % 4]) sides++;
+
+                // Out from where the light grazes the box, around past its end, and back along the far sides.
+                SKPoint from = corners[first], to = corners[(first + sides) % 4], start = Toward(from), end = Toward(to);
+                SKPoint halfway = new(start.X + end.X, start.Y + end.Y);
+                float length = Math.Max(halfway.Length, .001f), far = radius * 2 + SKPoint.Distance(light, from) + SKPoint.Distance(light, to);
+                shape[0] = from;
+                shape[1] = new(light.X + start.X * far, light.Y + start.Y * far);
+                // Keeps a wide shadow, of a wall close by, from being cut short.
+                shape[2] = new(light.X + halfway.X / length * far, light.Y + halfway.Y / length * far);
+                shape[3] = new(light.X + end.X * far, light.Y + end.Y * far);
+                for (int side = sides; side > 0; side--) shape[3 + sides - side + 1] = corners[(first + side) % 4];
+                shadows.AddPoly(shape[..(4 + sides)], true);
             }
 
-            using var path = shadows.Detach();
-            // The parts of the flame already soften the edges, and smoothing each of them costs three times as much.
-            canvas.ClipPath(path, SKClipOperation.Difference, antialias: false);
-        }
-
-        // From one side of a box out past the end of the light. The corner halfway keeps a wide shadow, of a wall close
-        // by, from being cut short. All go around the same way, so that where two meet it stays dark.
-        private static void AddShadow(SKPathBuilder path, SKPoint from, SKPoint to, SKPoint light, float radius)
-        {
-            float far = radius * 3 + SKPoint.Distance(light, from) + SKPoint.Distance(light, to);
-            SKPoint first = Toward(from), second = Toward(to), halfway = new(first.X + second.X, first.Y + second.Y);
-            // Seen from right beside the wall, both ends lie in opposite directions.
-            if (halfway.Length < .01f) halfway = new SKPoint(to.Y - from.Y, from.X - to.X);
-            float length = Math.Max(halfway.Length, .001f);
-
-            path.MoveTo(from);
-            path.LineTo(light.X + first.X * far, light.Y + first.Y * far);
-            path.LineTo(light.X + halfway.X / length * far, light.Y + halfway.Y / length * far);
-            path.LineTo(light.X + second.X * far, light.Y + second.Y * far);
-            path.LineTo(to);
-            path.Close();
+            return shadows.Detach();
 
             SKPoint Toward(SKPoint point)
             {
