@@ -2,7 +2,5 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Packages.props, $(MSBuildThisFileDirectory)../))" />
   <ItemGroup>
     <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
-    <PackageVersion Include="Silk.NET.Vulkan.SwiftShader.Native" Version="2025.9.8" />
-    <PackageVersion Include="WebGPUSharp" Version="0.6.0" />
   </ItemGroup>
 </Project>

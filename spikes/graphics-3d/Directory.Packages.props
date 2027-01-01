@@ -1,6 +1,0 @@
-<Project>
-  <Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Packages.props, $(MSBuildThisFileDirectory)../))" />
-  <ItemGroup>
-    <PackageVersion Include="WebGPUSharp" Version="0.6.0" />
-  </ItemGroup>
-</Project>

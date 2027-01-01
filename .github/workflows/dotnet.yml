@@ -112,6 +112,55 @@ jobs:
         tools/try-documented.sh README.md "$RUNNER_TEMP/readme"
         tools/try-documented.sh docs/15-editor-mcp.md "$RUNNER_TEMP/guide"
 
+  graphics-3d:
+    name: 3D pictures on a software renderer (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+    - name: Install what SkiaSharp and Dawn need
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1 libc++1 libunwind-18
+    - name: Build
+      run: dotnet build GameEngine.Graphics3D.Tests -c Release
+    - name: Draw the reference pictures and compare them
+      run: scripts/with-software-gpu.sh dotnet test GameEngine.Graphics3D.Tests -c Release --no-build --logger "console;verbosity=normal"
+      env:
+        GRAPHICS3D_TESTS: required
+    - name: Keep the pictures that differ
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: pictures-${{ matrix.machine }}
+        path: GameEngine.Graphics3D.Tests/bin/Release/net10.0/*-drawn.png
+        if-no-files-found: ignore
+
+  graphics-3d-browser:
+    name: 3D scene code on the browser's runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+    # The runner also has .NET 11, which would be used otherwise and lacks the workload for .NET 10.
+    - name: Install the browser workload
+      run: |
+        echo '{ "sdk": { "version": "10.0.100", "rollForward": "latestMinor" } }' > global.json
+        dotnet --version
+        dotnet workload install wasm-tools
+    - name: Compile a 3D scene for the browser
+      run: dotnet publish tools/Browser3DCheck -c Release -o "$RUNNER_TEMP/check"
+    - name: Run it
+      run: node "$RUNNER_TEMP/check/wwwroot/main.mjs"
+
   # The runners of a public repository cost nothing, but Macs are often taken, so a missing one
   # does not hold anything up.
   agent-machines:

@@ -1,7 +1,7 @@
 # A small 3D package, and a server for agents to use it
 
-Design, December 2026. Nothing here is built except the test in
-[`spikes/graphics-3d-headless`](../spikes/graphics-3d-headless). It follows
+Design, December 2026. The tests are in [`spikes/graphics-3d-headless`](../spikes/graphics-3d-headless), and step 2 of [the plan](#5-plan) has
+begun: [`GameEngine.Graphics3D`](../GameEngine.Graphics3D) draws a world into a picture. The rest is not built. It follows
 [the 3D exploration](18-3d-graphics.md) and aims at that document's tier 1: small lit worlds with made
 and imported models, shadows, sky and physics, on desktop and one phone.
 
@@ -19,8 +19,9 @@ and imported models, shadows, sky and physics, on desktop and one phone.
 - **The phone is half answered.** On one strong phone the 2D and 3D layers work together, but not in the way designed
   at first: under a full frame the 2D layer must be painted smaller or less often. [Three of four proofs](23-3d-on-android.md#the-four-proofs)
   have passed. No weaker phone has run it, so 3D on Android would start as [experimental](18-3d-graphics.md#which-phones).
-- **20 to 30 agent sessions** to something that can be announced, without an iPhone. The browser comes after, and seven
-  rules keep the way to it open. [The smallest first step](#5-plan) needs no phone and ends with a trial by an agent.
+- **20 to 30 agent sessions** to something that can be announced, without an iPhone. The package already draws in a
+  browser, and [a first trial there](#the-browser) can come right after step 2. [The smallest first
+  step](#5-plan) needs no phone and ends with a trial by an agent.
 
 ![A valley from four views, drawn in the container](graphics-3d/headless-valley.jpg)
 
@@ -109,10 +110,11 @@ the swapchain, so neither is certain to be reachable. Finding out belongs to the
 WebGPUSharp 0.6.0 takes one reference too many for most objects, and the spikes give it back by reaching into the binding's private
 fields. That broke once between two .NET runtimes and can break with every new version of the binding. The package does not do it:
 
-- It creates and releases GPU objects through Dawn's C functions and holds the handles in a small type of its own, with exactly one
-  reference each. The binding still supplies the function declarations and structures.
-- The fault is reported to the binding's author with a small example. If a fixed version comes, its objects may be used again.
-- A test makes and loses 100 devices and compares the process's memory. Memory is what showed the leak on the phone, and only after 25 losses.
+- It creates and releases GPU objects through Dawn's C functions alone and holds the handles in a small type of its own, with exactly one
+  reference each. The binding still supplies the function declarations, the structures and Dawn itself.
+- [The same functions exist for browsers](#the-browser), so there is one GPU layer and not two.
+- A test makes 100 devices and compares the process's memory over the last 50. It reads 0.0 MB for each, and 0.6 MB when the
+  release of one object is left out on purpose.
 
 Things are not entities. The engine's `CTransform` is 2D and its systems would move, collide and draw them.
 As in 2D, the renderer reads a copy of the world made at the end of a tick, never the live one.
@@ -293,10 +295,10 @@ frames 0.6 % of pixels differed from the Mac's by more than 8 of 255, mostly on 
 A picture says nothing about frame rate on a real device, and faults of a particular GPU driver do not show.
 Heavy scenes stay usable for stills, not for watching.
 
-**What it needs:** 24 MB for the driver (71 MB to download, for all platforms at once), and on Linux `libc++1`, because WebGPUSharp's Dawn depends on it and
-plain .NET images lack it. The 2D engine already needs `libfontconfig1`. `doctor` should name both, or the
-package should carry a Dawn that has it built in. A machine where neither can be installed has not been tested,
-nor have ARM Linux and Windows without a GPU.
+**What it needs:** 24 MB for the driver (71 MB to download, for all platforms at once), and on Linux `libc++1` and `libunwind-18`, because WebGPUSharp's Dawn depends on them and
+plain .NET images lack them. On Ubuntu 24.04 the first brings the second, on 26.04 it does not. The 2D engine already needs `libfontconfig1`. `doctor` should name
+what is missing, or the package should carry a Dawn that has them built in. A machine where none can be installed has not been
+tested, nor has Windows without a GPU.
 
 ## 3. The server
 
@@ -516,33 +518,70 @@ times at first, then 20 times with locking the screen, but in a small app of its
 
 ## The browser
 
-Not in the first version, and nothing in it may rule the browser out. What a browser version would need:
+Not in the first version, and nothing in it may rule the browser out. **The package's own code already draws there.**
+
+### What was tried, 30 December 2026
+
+A small scene (a house, trees, a ball, sun, shadows, haze) was drawn by `Painter3D`, compiled with today's .NET 10 for the browser,
+in headless Chromium 161 on a Linux server without a GPU. The picture was read back and compared: **0.14 % of its pixels differ
+visibly** from the native one.
+
+- **One GPU layer is enough.** Dawn has [a build for browsers](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/emdawnwebgpu/pkg/README.md)
+  with the same C functions, and the package calls nothing else. A second binding, which this document asked for before, is not needed.
+- The page's code is 1.0 MB compressed, and 1.8 MB with the 2D engine and its drawing library. The first picture took 0.4 s and later ones 0.06 to
+  0.12 s on that server's processor, which says nothing about a real GPU.
+- What it needed, all of it small:
+  - Dawn's browser package from the days of the binding's commit, compiled with the Emscripten that belongs to .NET.
+  - **A patch of two words in one of its scripts.** .NET 10 brings Emscripten 3.1.56, and the package is made for 4.0.10 or newer, where
+    two functions got another name.
+  - A second entry point for each callback, because .NET 10 loses a text that C hands over by value. Without it everything seems to
+    work until the first error message.
+- Not tried: the page's own canvas, a real GPU, Safari and Firefox, a phone's browser, sound, and .NET 11.
+
+**How the patch survives updates.** The build makes it on the fly from a package pinned by version and checksum, and stops when it
+does not find exactly the two places. The package and the binding change together, and a check compares the sizes of the structures on
+both sides. .NET 11 brings a much newer Emscripten, so the patch should go away there. That was not tried.
+
+### Proposal: a first trial right after step 2
+
+It can come much earlier than after step 7, because it no longer waits for a binding. **One to two sessions**, one scene from step 2:
+
+1. Draw into the page's canvas, without reading back, at the screen's own rate.
+2. Run it on a Mac's own GPU in Chrome and in Safari. Safari has WebGPU from version 26.
+3. Write down the first numbers: size of the download, time to the first picture, memory at the start and after ten minutes, and the time
+   between pictures with 1,000 and with 20,000 things, with and without
+   [compiling ahead of time](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-build-tools-and-aot).
+
+It stops, and the browser goes back to after step 7, if one of these is true:
+
+- Safari does not start, or draws something else than Chrome, and one session does not find out why.
+- With 1,000 things and compiled ahead of time, the median is over 16.7 ms on that Mac.
+- The download is over 10 MB compressed, or memory grows over the ten minutes.
+- The patch turns out to be more than these two words once the canvas is used.
+
+### What is still open for a whole game
 
 | Need | Today | What it takes |
 |---|---|---|
-| Another binding | WebGPUSharp supports the browser only through [an experimental compiler](https://github.com/EmilSV/WebGPUSharp#platform-support). Our browser games use the normal .NET one | A second implementation of the internal GPU layer on [Evergine's binding](https://github.com/EvergineTeam/WebGPU.NET). It targets .NET 11; .NET 10 needs its version 2026.3.31.26 and an older WebGPU API |
-| Async start | The spike waits for the GPU. In a browser [the adapter, the device and reading back are promises](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API), and waiting for one on the only thread never ends | The host awaits the device before it starts the scene, and shows progress |
 | Streaming | The browser app embeds every asset and opens it at once | Models as separate files, fetched before the scene that names them |
 | Memory | Desktop code can keep copies freely | One heap, whose limit [may have to be lowered for phones](https://learn.microsoft.com/en-us/aspnet/core/blazor/performance/webassembly-runtime-performance). Free meshes and pictures after upload, keep only collision shapes, set a budget per scene |
-| Older devices | The renderer of the last two spikes, which the package starts from, uses vertex buffers and no storage buffers | Keep it so: browsers' compatibility mode [allows no storage buffers in the vertex stage by default](https://github.com/gpuweb/gpuweb/blob/main/proposals/compatibility-mode.md) |
+| Older devices | The renderer uses vertex buffers and no storage buffers, and a test keeps it so | Browsers' compatibility mode [allows no storage buffers in the vertex stage by default](https://github.com/gpuweb/gpuweb/blob/main/proposals/compatibility-mode.md) |
 | Physics | No binary | Build the binding's C library with the Emscripten version of the .NET SDK. Jolt itself [runs in browsers](https://github.com/jrouwe/JoltPhysics.js) |
-| Speed | Not measured | [Compiling ahead of time](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-build-tools-and-aot), at about twice the download |
-| The page | | HTTPS, a WebGPU canvas, and a clear message where WebGPU is missing. No WebGL version |
+| The page | | HTTPS, and a clear message where WebGPU is missing. No WebGL version |
 
-Seven rules for the first version keep this possible:
+Seven rules keep this possible. The build or a test checks those marked with a star:
 
-1. No type of the WebGPU binding in the public API. All use of it is in one internal layer.
-2. Building a world never touches the GPU. This holds in the spike already.
-3. The host starts the GPU, and that call is async on every platform. No game code waits for it.
+1. No type of the WebGPU binding in the public API. All use of it is in one internal layer.*
+2. Building a world never touches the GPU.*
+3. The host starts the GPU, and that call is async on every platform. No game code waits for it.*
 4. Nothing in play reads back from the GPU. Picking a thing uses a ray in ordinary memory.
 5. A scene names the models it needs, so that a host can fetch them first. `Load` only finds what is already there.
-6. No compute shaders and no storage buffers in the vertex stage. A second thread may help but is never needed: Android paints 2D on
+6. No compute shaders and no storage buffers in the vertex stage.* A second thread may help but is never needed:* Android paints 2D on
    one, and with a single thread the same code paints before 3D is recorded. Physics must also run on one.
-7. The vector rule applies there too: the browser keeps the Mono runtime, which has not been tested for that fault.
+7. The vector rule applies there too:* the browser keeps the Mono runtime, which has not been tested for that fault.
 
-CI builds the scene code for the browser from step 2, which costs little and shows early when a
-rule is broken. A first browser trial is 3 to 5 sessions after step 7: binding, start-up, one scene in Chrome and
-Safari, then physics.
+CI compiles a 3D scene for the browser and runs its rules on that runtime
+([`tools/Browser3DCheck`](../tools/Browser3DCheck)), so a broken rule shows at once.
 
 ## 6. Rejected
 
@@ -561,12 +600,11 @@ Safari, then physics.
 
 ## Decisions needed
 
-1. **Go on to step 2 without a weaker phone?** [Three of four proofs](23-3d-on-android.md#the-four-proofs) are in, and no such phone
-   is at hand. Default: yes, because steps 2 to 5 need no phone. The Android host waits for one, and 3D on Android stays
-   [experimental](18-3d-graphics.md#which-phones) until it has passed.
+1. **Go on to step 2 without a weaker phone?** Decided on 30 December 2026: yes. Steps 2 to 5 need no phone. The Android host waits for
+   one, and 3D on Android stays [experimental](18-3d-graphics.md#which-phones) until it has passed.
 2. **First phone platform.** Default: Android. An iPhone needs our own Jolt build and a separate way to draw.
 3. **.NET 11 on Android** before 3D ships, for its runtime? Default: yes, after checking on a phone. [It builds](23-3d-on-android.md#not-tested).
-4. **When to try the browser.** Default: after step 7.
+4. **When to try the browser.** Default: [a first trial right after step 2](#proposal-a-first-trial-right-after-step-2), a whole game after step 7.
 5. **How long from a touch to the screen?** [84 ms were measured](23-3d-on-android.md#from-a-touch-to-the-screen), most of it the queue of finished
    pictures that hides late ones. To be decided before step 6:
 

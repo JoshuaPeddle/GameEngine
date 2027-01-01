@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../GameEngine.Graphics3D.Tests/Worlds.cs" />
+    <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" />
+    <ProjectReference Include="../../GameEngine.Graphics3D/GameEngine.Graphics3D.csproj" />
+  </ItemGroup>
+</Project>
