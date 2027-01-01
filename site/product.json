@@ -6,7 +6,7 @@
   "command": "unscripted",
 
   "_published": "The version on nuget.org that the public pages may tell people to install, or null. The release gate asks nuget.org and refuses a version that is not there.",
-  "published": "0.1.4",
+  "published": "0.1.5",
 
   "owner": "JoshuaPeddle",
   "author": "Joshua Peddle",
