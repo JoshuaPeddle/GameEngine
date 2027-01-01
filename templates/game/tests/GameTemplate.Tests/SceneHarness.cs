@@ -42,6 +42,8 @@ public sealed class SceneHarness
         for (var frame = 0; frame < frames; frame++)
         {
             Engine.Tick(FrameSeconds);
+            // A new scene waits for its first picture, and here nobody draws one.
+            Engine.NotifyFirstPresent();
             AssertHealthy($"frame {frame}");
             AssertStateIsFinite(frame);
         }

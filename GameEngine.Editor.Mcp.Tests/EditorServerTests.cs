@@ -568,7 +568,7 @@ public class EditorServerTests
     public async Task ThePolishedExampleInTheReferenceRunsAndCanBeFinished()
     {
         var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "look" } }))["text"]!.GetValue<string>();
-        await _server.DoAsync("files_write", new { path = "src/Hopper/ClearingScene.cs", content = guide[guide.IndexOf("using GameEngine.Core;", StringComparison.Ordinal)..] });
+        await _server.DoAsync("files_write", new { path = "src/Hopper/ClearingScene.cs", content = guide[guide.IndexOf("using GameEngine.Core;", StringComparison.Ordinal)..guide.IndexOf("Rooms from a level file", StringComparison.Ordinal)] });
         var state = await _server.DoAsync("play_start", new { scene = "ClearingScene", view = new { tags = new[] { "wisp", "walker" } }, steps = new[] { new { ticks = 30 } } });
         var notes = state["notes"];
 
@@ -592,6 +592,36 @@ public class EditorServerTests
             Assert.That(notes, Is.Null);
             Assert.That(state["succeeded"]!.GetValue<bool>(), Is.True);
             Assert.That(state["sceneState"]!["gathered"]!.GetValue<int>(), Is.EqualTo(7), state.ToJsonString());
+        });
+    }
+
+    // The other half of the guide: a level from a map, painted by code, with walls the engine holds.
+    [Test]
+    public async Task TheRoomsInTheReferenceAreALevelWithWallsThatHold()
+    {
+        var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "look" } }))["text"]!.GetValue<string>();
+        var rooms = guide[guide.IndexOf("Rooms from a level file", StringComparison.Ordinal)..];
+        System.Text.Json.Nodes.JsonNode Legend(string mark) =>
+            System.Text.Json.Nodes.JsonNode.Parse(rooms[rooms.IndexOf("{\"tag\":\"" + mark, StringComparison.Ordinal)..].Split("}]}")[0] + "}]}")!;
+        await _server.DoAsync("files_write", new { path = "src/Hopper/RoomsScene.cs", content = rooms[rooms.IndexOf("using GameEngine.Core;", StringComparison.Ordinal)..] });
+        await _server.DoAsync("level_edit", new
+        {
+            level = "level7", create = true,
+            changes = new[] { new { action = "map", map = new { tileSize = 16, rows = new[] { "..........", ".########.", ".#*....#..", ".#..@..#..", ".########." }, legend = new Dictionary<string, object> { ["#"] = Legend("wall"), ["*"] = Legend("lamp"), ["@"] = Legend("player") } } } }
+        });
+        await _server.DoAsync("files_edit", new { path = "src/Hopper/RoomsScene.cs", edits = new[] { new { find = "public int Level { get; set; } = 1;", replace = "public int Level { get; set; } = 7;" } } });
+
+        var state = await _server.DoAsync("play_start", new { scene = "RoomsScene", view = new { tags = new[] { "player", "lamp" } }, steps = new object[] { new { ticks = 10 }, new { hold = new[] { "D" }, ticks = 90 }, new { hold = new[] { "W" }, ticks = 90 } } });
+        await _server.DoAsync("play_stop", new { });
+        for (var i = 0; i < 3; i++) await Undo();
+
+        var player = state["entities"]!.AsArray().Single(entity => entity!["tag"]!.GetValue<string>() == "player")!["CTransform"]!["position"]!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(state["notes"], Is.Null, state.ToJsonString());
+            Assert.That(player["x"]!.GetValue<double>(), Is.EqualTo(7 * 16 - 10).Within(.6), "the wall on the right holds");
+            Assert.That(player["y"]!.GetValue<double>(), Is.EqualTo(2 * 16).Within(.6), "and the one above");
+            Assert.That(state["entities"]!.ToJsonString(), Does.Contain("\"flicker\":0.25"));
         });
     }
 

@@ -4,7 +4,7 @@ What makes a picture look rich is cheap here:
 - Paint what stands still by code, once, with PixelCanvas: walls of stones that all differ, a floor with cracks, a sky. Loops and a seeded Random give hundreds of details. ToAnimation() makes it a picture for one entity on a low Layer.
 - Put everything that moves, burns, can be picked up or walked into on entities of its own. The engine then moves, collides, sorts and lights it, levels and the editor can hold it, and it stays fast in a browser.
 - RenderOptions.PixelArt = true with a small screen such as 480x270: every pixel is sharp and lands on a whole position, and text is drawn in pixel letters. Use sizes of 8, 16 and 24, and pictures with scale 1 in asset_add.
-- RenderOptions.Darkness with a CLight on lamps, fires, the hero, shots and treasure. Nothing gives a place more mood for less work.
+- RenderOptions.Darkness with a CLight on lamps, fires, the hero, shots and treasure. Nothing gives a place more mood for less work. Paint the ground as bright as by day and let the darkness do the rest, at .5 to .65: what is painted dark and then darkened again cannot be seen, and players get lost.
 - OnScreen = true for hearts, scores and frames: no camera moves them and no darkness covers them.
 
 Do not paint the whole game into one picture every tick. It looks the same as this and costs a great deal: no levels, no editor, no lights, collisions and letters of your own, and a browser that stutters.
@@ -18,11 +18,11 @@ The short forms:
 - Engine!.Systems.Get<ParticleSystem>().Stream(at, perSecond: 9, color)          embers, smoke, bubbles; in Initialize
 - new CTransform(at) { OnScreen = true }          new CText("KEYS 3", 8) { Shadow = SKColors.Black, TextAlign = SKTextAlign.Left }
 
-For many rooms or floors, keep the two apart: the level file holds walls, doors, monsters and keys (level_edit's map makes them from rows of characters), and the code paints the ground for that level from its number or its walls. Give wall entities a box and no picture when the painting shows them already.
+For rooms, floors and platforms, the level file holds walls, doors, monsters and keys, and the code paints what they look like. Then the editor shows the level, and changing it needs no code. How that fits together is at the end, after the complete scene.
 
 Small things that players feel: a hop while walking, a flash and sparks on every hit, a short Engine!.CameraEffects.Shake, a shadow under whoever stands, and a different color for each area.
 
-A complete scene, with everything above. The ground is painted once, and the rest are entities:
+A complete scene in one place, without a level file. The ground is painted once, and the rest are entities:
 
 using GameEngine.Core;
 using GameEngine.Core.Components;
@@ -194,5 +194,63 @@ public class ClearingScene : Scene
         var letters = new CText(text, 8) { Color = SKColors.White, TextAlign = align, Shadow = new SKColor(0xff000000) };
         entities.CreateEntity("text").With(new CTransform(new Vec2(x, y)) { OnScreen = true, Layer = 1 }).With(letters);
         return letters;
+    }
+}
+
+Rooms from a level file, painted by code. level_edit made the level from a map, where # is {"tag":"wall","components":[{"type":"CBoundingBox","size":{"x":16,"y":16},"blockVision":true,"blockMovement":true}]}, * is {"tag":"lamp","components":[{"type":"CLight","radius":70,"color":"#ffa050","flicker":0.25}]} and @ is {"tag":"player","components":[{"type":"CBoundingBox","size":{"x":10,"y":8},"blockVision":false,"blockMovement":false}]}. The loader hands over every entity as it is made, so walls can be painted where they are, and the engine collides with them:
+
+using GameEngine.Core;
+using GameEngine.Core.Components;
+using GameEngine.Core.Systems;
+using GameEngine.Core.Utils;
+using SkiaSharp;
+
+namespace MyGame;
+
+public class RoomsScene : Scene
+{
+    public override int VirtualWidth => 480;
+    public override int VirtualHeight => 270;
+    public int Level { get; set; } = 1;
+
+    public override void Initialize(EntityManager entities, InputManager input, AudioSystem? audio, Action<Scene?> resetScene)
+    {
+        Engine!.RenderOptions.DrawFps = false;
+        Engine.RenderOptions.PixelArt = true;
+        Engine.RenderOptions.Darkness = .6;
+
+        var random = new Random(Level);
+        var stone = Level switch { 1 => new SKColor(0xff7a8296), 2 => new SKColor(0xff6f8f74), _ => new SKColor(0xff9a7466) };
+        var ground = new PixelCanvas(480, 270);
+        for (int y = 0; y < 270; y += 12)
+            for (int x = -(y / 12 % 2) * 12; x < 480; x += 24)
+            {
+                ground.Rect(x, y, 24, 12, PixelCanvas.Shade(stone, -.55));
+                ground.Rect(x, y, 23, 11, PixelCanvas.Shade(stone, random.NextDouble() * .14 - .3));
+            }
+
+        var loader = LevelManager.CreateLoader(LoadAssets());
+        loader.RegisterEntityHandler("wall", (wall, _, _) =>
+        {
+            var at = wall.GetComponent<CTransform>().Position;
+            var size = wall.GetComponent<CBoundingBox>().Size;
+            int x = (int)at.X, y = (int)at.Y, width = (int)size.X, height = (int)size.Y;
+            ground.Rect(x, y + height, width, 5, new SKColor(0x70000000));
+            ground.Rect(x, y, width, height, PixelCanvas.Shade(stone, random.NextDouble() * .1));
+            ground.Rect(x, y, width, 2, PixelCanvas.Shade(stone, .35));
+            ground.Rect(x, y + height - 4, width, 4, PixelCanvas.Shade(stone, -.35));
+        });
+        loader.RegisterEntityHandler("player", (player, _, _) =>
+        {
+            var body = new PixelCanvas(10, 14);
+            body.Oval(5, 3, 3, 3, new SKColor(0xfff0c8a0));
+            body.Rect(1, 6, 8, 7, new SKColor(0xff4f6fb0));
+            player.With(new CAnimation(body.ToAnimation()) { Offset = new Vec2(0, -4) }).With(new CLight(60, new SKColor(0xffffe0b0), .7)).With(new CMovement(900, 90)).With<CInput>();
+            player.GetComponent<CTransform>().Layer = 2;
+            input.MapDirections(player);
+        });
+        loader.LoadLevel(LevelFile.LoadFromFile($"levels/level{Level}.json", AssetSource), entities, input, audio);
+
+        entities.CreateEntity("ground").With(new CTransform(new Vec2(240, 135)) { Layer = -10 }).With(new CAnimation(ground.ToAnimation()));
     }
 }
