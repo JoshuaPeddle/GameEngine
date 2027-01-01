@@ -84,11 +84,13 @@ public sealed partial class RenderSnapshot
     {
         public readonly double Width;
         public readonly double Height;
+        public readonly bool BlockVision;
 
         public BoundingBoxData(CBoundingBox b)
         {
             Width = b.Width;
             Height = b.Height;
+            BlockVision = b.BlockVision;
         }
     }
 
@@ -104,7 +106,7 @@ public sealed partial class RenderSnapshot
         }
     }
 
-    public readonly record struct LightData(int EntityId, Vec2 Position, float Radius, SKColor Color, float Strength, float Flicker);
+    public readonly record struct LightData(int EntityId, Vec2 Position, float Radius, SKColor Color, float Strength, float Flicker, bool CastsShadows = false);
 
     public readonly struct Entry
     {

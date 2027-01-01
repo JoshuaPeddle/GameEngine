@@ -13,6 +13,7 @@ The short forms:
 - var wall = new PixelCanvas(480, 270); wall.Rect, Oval, Line, Rows (pixel art from strings), Text, Glow, ShadeEdges; PixelCanvas.Shade(color, -.3) is darker, +.3 lighter; PixelCanvas.Mix(a, b, .5)
 - new CAnimation(wall.ToAnimation())          for several frames side by side: canvas.ToAnimation(frames: 4, frameDelayMs: 90)
 - new CLight(radius, color, strength) { Flicker = .3 }          Engine!.RenderOptions.Darkness = .7, DarknessColor
+- new CLight(150, color) { CastsShadows = true }                 every CBoundingBox with blockVision: true (a wall, a trunk) throws a shadow in it. Best on the one light that moves, such as the hero's lantern: each such light costs several plain ones. Without it, light passes through walls
 - picture.FlipX = true; picture.Flash(SKColors.White, .1); picture.Offset = new Vec2(0, -3); picture.Opacity = .5          picture is a CAnimation
 - systems.Get<ParticleSystem>().Burst(at, 12, SKColors.Gold, speed: 80, isGlowing: true)          one handful of sparks
 - Engine!.Systems.Get<ParticleSystem>().Stream(at, perSecond: 9, color)          embers, smoke, bubbles; in Initialize
@@ -245,7 +246,7 @@ public class RoomsScene : Scene
             var body = new PixelCanvas(10, 14);
             body.Oval(5, 3, 3, 3, new SKColor(0xfff0c8a0));
             body.Rect(1, 6, 8, 7, new SKColor(0xff4f6fb0));
-            player.With(new CAnimation(body.ToAnimation()) { Offset = new Vec2(0, -4) }).With(new CLight(60, new SKColor(0xffffe0b0), .7)).With(new CMovement(900, 90)).With<CInput>();
+            player.With(new CAnimation(body.ToAnimation()) { Offset = new Vec2(0, -4) }).With(new CLight(110, new SKColor(0xffffe0b0), .8) { CastsShadows = true }).With(new CMovement(900, 90)).With<CInput>();
             player.GetComponent<CTransform>().Layer = 2;
             input.MapDirections(player);
         });

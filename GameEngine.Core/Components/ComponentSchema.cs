@@ -55,7 +55,7 @@ namespace GameEngine.Core.Components
                 "An axis-aligned collision box. blockMovement means solid.",
                 [
                     Required("size", ComponentValueKind.Vector, "Box size in virtual pixels."),
-                    Required("blockVision", ComponentValueKind.Boolean, "Whether the box blocks line of sight."),
+                    Required("blockVision", ComponentValueKind.Boolean, "Whether the box blocks line of sight, and the light of a CLight with castsShadows."),
                     Required("blockMovement", ComponentValueKind.Boolean, "Whether the box is solid and pushes others out.")
                 ]),
             new("CAnimation",
@@ -70,7 +70,8 @@ namespace GameEngine.Core.Components
                     Optional("radius", ComponentValueKind.Number, "How far it reaches in virtual pixels; defaults to 100."),
                     Optional("color", ComponentValueKind.Text, "Color like #ffb060; defaults to a warm white."),
                     Optional("strength", ComponentValueKind.Number, "From 0, off, to 1, full; defaults to 1."),
-                    Optional("flicker", ComponentValueKind.Number, "How much it wavers like a flame, from 0 to 1; defaults to 0.")
+                    Optional("flicker", ComponentValueKind.Number, "How much it wavers like a flame, from 0 to 1; defaults to 0."),
+                    Optional("castsShadows", ComponentValueKind.Boolean, "Whether boxes with blockVision throw shadows in it; defaults to false.")
                 ]),
             new("CInput",
                 "Directional input flags a scene maps keys onto.",

@@ -472,7 +472,7 @@ namespace GameEngine.Core
                     anyNonDefaultLayer = true;
 
                 if (entity.TryPeek<CLight>(out var light) && light.Strength > 0 && light.Radius > 0)
-                    buffer.AddLight(new(entity.Id, entity.Center, (float)light.Radius, light.Color, (float)Math.Min(light.Strength, 1), (float)Math.Clamp(light.Flicker, 0, 1)));
+                    buffer.AddLight(new(entity.Id, entity.Center, (float)light.Radius, light.Color, (float)Math.Min(light.Strength, 1), (float)Math.Clamp(light.Flicker, 0, 1), light.CastsShadows));
 
                 RenderSnapshot.AnimationData? animData = null;
                 if (entity.TryPeek<CAnimation>(out var anim))

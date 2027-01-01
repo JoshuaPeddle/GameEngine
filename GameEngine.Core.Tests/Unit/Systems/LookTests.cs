@@ -279,12 +279,12 @@ public class LookTests
     {
         var factory = new ComponentFactory(null!);
         Component Make(string type, string json) => factory.CreateComponent(type, System.Text.Json.JsonDocument.Parse(json).RootElement);
-        var light = (CLight)Make("CLight", """{ "type": "CLight", "radius": 40, "color": "#ff8000", "flicker": 0.2 }""");
+        var light = (CLight)Make("CLight", """{ "type": "CLight", "radius": 40, "color": "#ff8000", "castsShadows": true, "flicker": 0.2 }""");
         var place = (CTransform)Make("CTransform", """{ "type": "CTransform", "position": { "x": 1, "y": 2 }, "onScreen": true }""");
         Assert.Multiple(() =>
         {
             Assert.That((light.Radius, light.Color, light.Strength, light.Flicker), Is.EqualTo((40.0, new SKColor(0xffff8000), 1.0, 0.2)));
-            Assert.That(place.OnScreen, Is.True);
+            Assert.That((place.OnScreen, light.CastsShadows), Is.EqualTo((true, true)));
             Assert.That(() => Make("CLight", """{ "type": "CLight", "color": "warm" }"""), Throws.Exception.With.Message.Contains("#ffb060"));
         });
     }
@@ -405,5 +405,97 @@ public class LookTests
             engine.RenderOptions.PixelArt = true;
             entities.CreateEntity("text").With(new CTransform(new Vec2(40, 20))).With(new CText(text, 8) { Color = SKColors.Black });
         }
+    }
+
+    private static Entity Wall(EntityManager entities, double x, double y, double width, double height, bool blocks = true) =>
+        entities.CreateEntity("wall").With(new CTransform(new Vec2(x, y))).With(new CBoundingBox(new Vec2(width, height), blockVision: blocks, blockMove: true));
+
+    // A lamp at 20,20 and a post from 38 to 42, on a floor of 80 by 40.
+    private static SKBitmap Post(bool isPixelArt, bool casts = true, bool blocks = true, double darkness = .8) => Draw((engine, entities) =>
+    {
+        engine.RenderOptions.PixelArt = isPixelArt;
+        engine.RenderOptions.Darkness = darkness;
+        Floor(entities);
+        Wall(entities, 38, 18, 4, 4, blocks);
+        entities.CreateEntity("lamp").With(new CTransform(new Vec2(20, 20))).With(new CLight(70, SKColors.White) { CastsShadows = casts });
+    });
+
+    [Test]
+    public void WhatBlocksSightThrowsAShadowAndIsLitItself([Values] bool isPixelArt)
+    {
+        using var shadowed = Post(isPixelArt);
+        using var open = Post(isPixelArt, casts: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shadowed.GetPixel(55, 20).Red, Is.LessThan(open.GetPixel(55, 20).Red - 20), "behind the post");
+            Assert.That(Far(shadowed.GetPixel(40, 20), open.GetPixel(40, 20)), Is.LessThan(4), "the post itself");
+            Assert.That(Far(shadowed.GetPixel(30, 20), open.GetPixel(30, 20)), Is.LessThan(4), "before it");
+            Assert.That(Far(shadowed.GetPixel(55, 34), open.GetPixel(55, 34)), Is.LessThan(4), "beside the shadow");
+            Assert.That(Far(shadowed.GetPixel(10, 20), open.GetPixel(10, 20)), Is.LessThan(4), "on the other side");
+        });
+    }
+
+    private static int Far(SKColor one, SKColor other) =>
+        Math.Max(Math.Abs(one.Red - other.Red), Math.Max(Math.Abs(one.Green - other.Green), Math.Abs(one.Blue - other.Blue)));
+
+    [Test]
+    public void OnlyALightThatIsToldToAndABoxThatBlocksSightMakeShadows()
+    {
+        using var plain = Post(true, casts: false);
+        using var glass = Post(true, blocks: false);
+        using var day = Post(true, darkness: 0);
+        using var dayPlain = Post(true, casts: false, darkness: 0);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(glass.Bytes, Is.EqualTo(plain.Bytes));
+            Assert.That(day.GetPixel(40, 5), Is.EqualTo(dayPlain.GetPixel(40, 5)));
+            Assert.That(day.GetPixel(55, 20), Is.EqualTo(Grey), "without darkness, only what the light adds is missing");
+        });
+    }
+
+    // From right beside a long wall the shadow is nearly half the world, and no corner of it may be lit.
+    [TestCase(40, 18.5), TestCase(8, 18.5), TestCase(72, 19.9), TestCase(40, 5)]
+    public void NothingShinesThroughAWall(double x, double y)
+    {
+        using var picture = Draw((engine, entities) =>
+        {
+            engine.RenderOptions.Darkness = .8;
+            Floor(entities);
+            Wall(entities, -40, 20, 160, 2);
+            entities.CreateEntity("lamp").With(new CTransform(new Vec2(x, y))).With(new CLight(90, SKColors.White) { CastsShadows = true });
+        });
+        using var dark = Draw((engine, entities) => { engine.RenderOptions.Darkness = .8; Floor(entities); });
+
+        for (int row = 24; row < 40; row += 5)
+            for (int column = 0; column < 80; column += 4)
+                Assert.That(picture.GetPixel(column, row), Is.EqualTo(dark.GetPixel(column, row)), $"at {column},{row}");
+    }
+
+    [Test]
+    public void ShadowsFollowTheCameraAndALampOnAWallStillShines()
+    {
+        void Place(Engine engine, EntityManager entities, double x, double y, bool inWall)
+        {
+            engine.RenderOptions.Darkness = .8;
+            entities.CreateEntity("floor").With(new CTransform(new Vec2(x + 40, y + 20)) { Layer = -1 }).With(Filled(80, 40, Grey));
+            Wall(entities, x + 38, y + 18, 4, 4);
+            entities.CreateEntity("lamp").With(new CTransform(new Vec2(x + (inWall ? 40 : 20), y + 20))).With(new CLight(70, SKColors.White) { CastsShadows = true });
+        }
+
+        using var here = Draw((engine, entities) => Place(engine, entities, 0, 0, false));
+        using var there = Draw((engine, entities) =>
+        {
+            Place(engine, entities, 1000, 500, false);
+            entities.CreateEntity("camera").With(new CCamera { Position = new Vec2(1040, 520) });
+        });
+        using var onWall = Draw((engine, entities) => Place(engine, entities, 0, 0, true));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(there.Bytes, Is.EqualTo(here.Bytes));
+            Assert.That(onWall.GetPixel(55, 20).Red, Is.GreaterThan(here.GetPixel(55, 20).Red + 20));
+        });
     }
 }

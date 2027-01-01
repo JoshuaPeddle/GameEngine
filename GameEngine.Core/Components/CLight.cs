@@ -27,5 +27,11 @@ namespace GameEngine.Core.Components
 
         /// <summary>How much it wavers like a flame: 0 is steady, about 0.25 is a torch.</summary>
         public double Flicker { get; set; }
+
+        /// <summary>
+        /// Whether boxes with BlockVision, such as walls and trunks, hold this light back. What stands in the light is lit
+        /// itself, and its shadow falls behind it.
+        /// </summary>
+        public bool CastsShadows { get; set; }
     }
 }

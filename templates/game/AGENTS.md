@@ -44,7 +44,7 @@ vocabulary. Property names are case-insensitive.
 | `CText` | | `text`, `size` |
 | `CCamera` | | `position`, `zoom` |
 | `CGravity` | | `acceleration` |
-| `CLight` | | `radius`, `color`, `strength`, `flicker` |
+| `CLight` | | `radius`, `color`, `strength`, `flicker`, `castsShadows` |
 | `CInput` | | |
 
 `position`, `velocity`, `scale` and `size` are `{ "x": <number>, "y": <number> }`.
