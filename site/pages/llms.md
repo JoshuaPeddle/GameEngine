@@ -65,6 +65,7 @@ Start a new session, then call `doctor`, then `engine_reference` with `["overvie
 
 ## Background
 
+- [Coin Dash]({{site}}coin-dash.md): a platformer that an assistant made from one sentence, with what went wrong, and [the game itself]({{site}}coin-dash/play/)
 - [Moth Light]({{site}}moth-light.md): what two assistants made from the same request, with times and problems
 - [Compared with other engines]({{site}}compare.md): when to choose Godot, Unity, GDevelop, MonoGame or Phaser instead
 - [Source code]({{repo}}): MIT licensed

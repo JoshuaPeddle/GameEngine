@@ -50,6 +50,8 @@ const string MothRequest = """
     >
     > I want tests that prove the rules work, and a desktop package I can send. Play it yourself and fix what is not fun or looks wrong before you call it done. At the end, tell me anything you could not do or had to work around.
     """;
+const string CoinRequest = "Use the {0} tools to create a game called Coin Dash: a coin-collect platformer where you run, jump and collect coins.";
+const string CoinAlt = "A white cat with a red scarf in front of a sunset over a lake, with floating islands and gold coins ahead. Above it stands the title Coin Dash.";
 const string MothAlt = "Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.";
 
 // Every page of the site, and the copy of it in the repository.
@@ -60,6 +62,7 @@ var pages = new Dictionary<string, string>
     ["tools"] = "docs/agent-tools.md",
     ["csharp"] = "docs/write-in-csharp.md",
     ["demos"] = "docs/sample-games.md",
+    ["coin-dash"] = "docs/coin-dash.md",
     ["moth-light"] = "docs/moth-light.md",
     ["compare"] = "docs/compared-with-other-engines.md"
 };
@@ -115,6 +118,11 @@ string Fill(string text, bool html = false, bool forPackage = false)
         ["coreCount"] = Settings("coreTools").Length.ToString(),
         ["coreTools"] = NameList(Settings("coreTools")),
         ["toolArgs"] = string.Join(", ", Settings("toolArguments").Select(argument => $"\"{argument}\"")),
+        ["coinRequest"] = string.Format(CoinRequest, Setting("name")),
+        ["coinAlt"] = CoinAlt,
+        ["coinPicture"] = html
+            ? $"<a href=\"{site}coin-dash/play/\"><img src=\"{site}assets/coin-dash.jpg\" width=\"1280\" height=\"720\" alt=\"{CoinAlt}\"></a>"
+            : $"[![{CoinAlt}]({site}assets/coin-dash.jpg)]({site}coin-dash/play/)",
         ["mothRequest"] = MothRequest,
         ["mothAlt"] = MothAlt,
         ["media"] = html
@@ -286,7 +294,7 @@ string Located(string text, string? folder, string whole = "raw")
     {
         var rest = match.Groups[2].Value;
         // The demo is at the top of the old site, and in play/ of the new one.
-        if (rest is "" or "play/")
+        if (rest is "" or "play/" or "coin-dash/play/")
             return match.Groups[1].Value + site;
 
         var page = Regex.Match(rest, @"^([\w-]+)(?:\.md|/)$").Groups[1].Value;
@@ -502,9 +510,9 @@ int Build(string output)
 
     Save("llms.txt", Fill(File.ReadAllText(Path.Combine(siteFolder, "pages", "llms.md"))));
     Save("llms-full.txt", $"# {Setting("name")}\n\n> {Setting("description")}\n\nAll pages of {site} in one file.\n\n"
-        + string.Join("\n", new[] { "agents", "tools", "csharp", "moth-light", "compare", "demos" }.Select(name => $"---\n\nSource: {site}{name}.md\n\n{Regex.Replace(Page(name, false).Body, @"\[([^\]]+)\]\(#[^)]+\)", "$1")}")));
+        + string.Join("\n", new[] { "agents", "tools", "csharp", "coin-dash", "moth-light", "compare", "demos" }.Select(name => $"---\n\nSource: {site}{name}.md\n\n{Regex.Replace(Page(name, false).Body, @"\[([^\]]+)\]\(#[^)]+\)", "$1")}")));
     Save("sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
-        + string.Concat(pageNames.Select(name => name == "index" ? "" : name + "/").Append("play/").Select(path => $"  <url><loc>{site}{path}</loc></url>\n")) + "</urlset>\n");
+        + string.Concat(pageNames.Select(name => name == "index" ? "" : name + "/").Append("play/").Append("coin-dash/play/").Select(path => $"  <url><loc>{site}{path}</loc></url>\n")) + "</urlset>\n");
     Save(".nojekyll", "");
     File.Copy(Path.Combine(siteFolder, "style.css"), Path.Combine(output, "style.css"), true);
     Directory.CreateDirectory(Path.Combine(output, "assets"));
@@ -659,7 +667,7 @@ int Check()
         var parts = target.Split('#', 2);
         var path = parts[0].Length == 0 ? file : parts[0][0] == '/' ? Path.Combine(output, parts[0][1..]) : Path.Combine(Path.GetDirectoryName(file)!, parts[0]);
         path = Path.GetFullPath(path);
-        if (path.TrimEnd('/') == Path.Combine(output, "play"))
+        if (path.TrimEnd('/') == Path.Combine(output, "play") || path.TrimEnd('/') == Path.Combine(output, "coin-dash", "play"))
             return;
         if (Directory.Exists(path))
             path = Path.Combine(path, "index.html");
@@ -698,6 +706,8 @@ IEnumerable<string> NamesOutsideTheSettings(IEnumerable<string> generated)
     var working = Setting("name") == workingTitle;
     var names = string.Join('|', new[] { Setting("name"), Setting("packageId"), command }.Distinct(StringComparer.OrdinalIgnoreCase).Select(Regex.Escape));
     return Tracked().Except(generated)
+        // What an assistant wrote in a game stays as it is.
+        .Where(file => !file.StartsWith("showcase/"))
         .Where(file => file != "site/product.json" && (!working || (file.StartsWith("site/") && file is not ("site/tools.json" or "site/build.cs")) || file is "docs/release-checklist.md" or "docs/moth-light-record.md"))
         .Where(file => Regex.IsMatch(File.ReadAllText(Path.Combine(root, file)), $@"(?<![\w./\\-])(?:{names})(?![\w/\\*-]|\.\w|\.\*)", RegexOptions.IgnoreCase))
         .Select(file => $"{file} holds the product's name. Only site/product.json may: use {{{{name}}}}, {{{{id}}}} or {{{{command}}}} in site, and other words elsewhere.");
@@ -788,12 +798,25 @@ async Task<int> Links(string[] files)
             catch (Exception problem) { result = problem.Message; }
         }
 
-        if (result != "200")
+        // A page that is added here is online only after the change is.
+        if (result == "404" && IsBuiltHere(address))
+            result = "new";
+        else if (result != "200")
             failed++;
         Console.WriteLine($"{result} {address}");
     }
 
     return failed == 0 ? 0 : 1;
+}
+
+bool IsBuiltHere(string address)
+{
+    if (!address.StartsWith(site))
+        return false;
+    var rest = address[site.Length..];
+    return rest is "play/" or "coin-dash/play/"
+        || rest.StartsWith("assets/") && File.Exists(Path.Combine(siteFolder, rest))
+        || Regex.Match(rest, @"^([\w-]+)(?:\.md|/)$") is { Success: true } page && pages.ContainsKey(page.Groups[1].Value);
 }
 
 // GitHub shows a line like this on the page of the run.

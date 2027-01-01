@@ -57,6 +57,11 @@ jobs:
       # The files can all be there and the game still not start.
       - name: Start the game
         run: dotnet run site/starts.cs -- artifacts/browser/wwwroot artifacts/game.png
+      - name: Build Coin Dash and start it
+        if: steps.what.outputs.site == 'true'
+        run: |
+          scripts/build-coin-dash.sh artifacts/coin-dash
+          dotnet run site/starts.cs -- artifacts/coin-dash/wwwroot artifacts/coin-dash.png
       - name: Publish the demo alone
         if: steps.what.outputs.site != 'true'
         run: |
@@ -70,6 +75,8 @@ jobs:
           dotnet run site/build.cs -- build artifacts/site
           mkdir -p artifacts/site/play
           cp -R artifacts/browser/wwwroot/. artifacts/site/play/
+          mkdir -p artifacts/site/coin-dash/play
+          cp -R artifacts/coin-dash/wwwroot/. artifacts/site/coin-dash/play/
           test -f artifacts/site/index.html
           test -f artifacts/site/llms.txt
       - uses: actions/upload-pages-artifact@v5

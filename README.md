@@ -6,9 +6,13 @@
 
 **Tell an AI assistant what game you want, and it makes the game for you.** Unscripted gives the assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. Unscripted is free and open source.
 
-[![Two versions of the same small arcade game: a glowing moth catches pollen under a full moon while a bat crosses the screen.](site/assets/moth-light.jpg)](https://joshuapeddle.com/UnscriptedEngine/moth-light/)
+This is all somebody typed:
 
-*Two different AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What they were asked, and what went wrong](https://joshuapeddle.com/UnscriptedEngine/moth-light/).*
+> Use the Unscripted tools to create a game called Coin Dash: a coin-collect platformer where you run, jump and collect coins.
+
+[![A white cat with a red scarf in front of a sunset over a lake, with floating islands and gold coins ahead. Above it stands the title Coin Dash.](site/assets/coin-dash.jpg)](https://joshuapeddle.com/UnscriptedEngine/coin-dash/play/)
+
+*Eight minutes later the game was there, pictures and sounds included. [Play it in your browser](https://joshuapeddle.com/UnscriptedEngine/coin-dash/play/), or read [how it was made and what went wrong](https://joshuapeddle.com/UnscriptedEngine/coin-dash/).*
 
 ## What you need
 

@@ -11,7 +11,7 @@ description: "{{name}} is free. Describe a small 2D game to an AI assistant on y
 {{name}} gives an AI assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. It is free, and you do not need to know how to program.
 
 {{#html}}
-<p class="actions"><a class="button" href="#what-you-need">How to start</a> <a href="{{site}}moth-light.md">See two games it made</a></p>
+<p class="actions"><a class="button" href="#what-you-need">How to start</a> <a href="{{site}}coin-dash/play/">Play a game it made</a></p>
 <p class="note">You need a computer and an AI assistant that can use tools. On a phone you can read this page, and start later.</p>
 
 </div>
@@ -20,9 +20,13 @@ description: "{{name}} is free. Describe a small 2D game to an AI assistant on y
 You need a computer and an AI assistant that can use tools.
 {{/html}}
 
-{{media}}
+This is all somebody typed:
 
-*Two different AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What they were asked, and what went wrong]({{site}}moth-light.md).*
+> {{coinRequest}}
+
+{{coinPicture}}
+
+*Eight minutes later the game was there, pictures and sounds included. [Play it]({{site}}coin-dash/play/), or read [how it was made and what went wrong]({{site}}coin-dash.md).*
 
 ## What you need
 

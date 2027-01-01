@@ -17,7 +17,7 @@ jobs:
   game:
     name: The browser game starts
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -35,11 +35,13 @@ jobs:
           -p:RunAOTCompilation=false -p:WasmStripILAfterAOT=false
           -o artifacts/browser
       - run: dotnet run site/starts.cs -- artifacts/browser/wwwroot artifacts/game.png
+      - run: scripts/build-coin-dash.sh artifacts/coin-dash
+      - run: dotnet run site/starts.cs -- artifacts/coin-dash/wwwroot artifacts/coin-dash.png
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: browser-game-picture
-          path: artifacts/game.png
+          path: artifacts/*.png
           if-no-files-found: ignore
 
   current:

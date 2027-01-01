@@ -4,9 +4,13 @@
 
 **Tell an AI assistant what game you want, and it makes the game for you.** {{name}} gives the assistant what it needs to make small 2D games: it draws the pictures, writes the rules, plays the game to find what is wrong, and packs it so you can share it. {{name}} is free and open source.
 
-[![{{mothAlt}}](site/assets/moth-light.jpg)]({{site}}moth-light/)
+This is all somebody typed:
 
-*Two different AI assistants got the same request. These are their games, made in 19 and 10 minutes. [What they were asked, and what went wrong]({{site}}moth-light/).*
+> {{coinRequest}}
+
+[![{{coinAlt}}](site/assets/coin-dash.jpg)]({{site}}coin-dash/play/)
+
+*Eight minutes later the game was there, pictures and sounds included. [Play it in your browser]({{site}}coin-dash/play/), or read [how it was made and what went wrong]({{site}}coin-dash/).*
 
 ## What you need
 
