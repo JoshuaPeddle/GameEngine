@@ -384,4 +384,26 @@ public class LookTests
             Assert.That(RenderSystem.PickTopmost(snapshot, new Vec2(10, 10)), Is.Null);
         });
     }
+
+    // Seen in a game: "THE FOREST GLOWS ? PRESS R", where a long dash was meant.
+    [TestCase("glows \u2014 press R", "glows - press R"), TestCase("it\u2019s \u201Cyours\u201D\u2026", "it's \"yours\"..."), TestCase("caf\u00E9 \u00D73", "cafe x3"),
+     TestCase("\u00C6r\u00F8 stra\u00DFe", "AEro strasse"), TestCase("\u2665", "?")]
+    public void WhatTheFontLacksIsDrawnPlain(string written, string plain)
+    {
+        using var asWritten = Draw((engine, entities) => Write(engine, entities, written), 160, 40);
+        using var asPlain = Draw((engine, entities) => Write(engine, entities, plain), 160, 40);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(asWritten.Bytes, Is.EqualTo(asPlain.Bytes));
+            Assert.That(PixelFont.Measure(written), Is.EqualTo(PixelFont.Measure(plain)));
+            Assert.That(asPlain.Pixels.Distinct().Count(), Is.GreaterThan(1), "something is drawn");
+        });
+
+        static void Write(Engine engine, EntityManager entities, string text)
+        {
+            engine.RenderOptions.PixelArt = true;
+            entities.CreateEntity("text").With(new CTransform(new Vec2(40, 20))).With(new CText(text, 8) { Color = SKColors.Black });
+        }
+    }
 }

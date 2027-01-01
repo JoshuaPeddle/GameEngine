@@ -6,7 +6,8 @@ namespace GameEngine.Core;
 
 /// <summary>
 /// Letters of five by seven pixels that stay sharp at any whole size. A text of size 8 is drawn pixel for
-/// pixel, 16 at twice that. Accents are left out, and what has no letter shows as a question mark.
+/// pixel, 16 at twice that. Accents are left out, long dashes, curly quotes and the like are drawn as the plain
+/// ones, and what has no letter shows as a question mark.
 /// </summary>
 public static class PixelFont
 {
@@ -113,7 +114,30 @@ public static class PixelFont
         if (Ascii.IsValid(text)) return text;
         var plain = new StringBuilder(text.Length);
         foreach (char letter in text.Normalize(NormalizationForm.FormD))
-            if (CharUnicodeInfo.GetUnicodeCategory(letter) != UnicodeCategory.NonSpacingMark) plain.Append(letter);
+            if (letter <= '~') plain.Append(letter);
+            else if (CharUnicodeInfo.GetUnicodeCategory(letter) != UnicodeCategory.NonSpacingMark) plain.Append(InPlainLetters(letter));
         return plain.ToString();
     }
+
+    // What people and assistants write without thinking of the font. The rest is a question mark, which is seen.
+    private static string InPlainLetters(char letter) => letter switch
+    {
+        '\u2010' or '\u2011' or '\u2012' or '\u2013' or '\u2014' or '\u2015' or '\u2212' => "-",
+        '\u2018' or '\u2019' or '\u201A' or '\u2032' => "'",
+        '\u201C' or '\u201D' or '\u201E' or '\u2033' or '\u00AB' or '\u00BB' => "\"",
+        '\u2026' => "...",
+        '\u00A0' or '\u2009' or '\u202F' => " ",
+        '\u00B7' or '\u2022' => "*",
+        '\u00D7' => "x",
+        '\u2190' => "<",
+        '\u2192' => ">",
+        '\u00C6' => "AE",
+        '\u00E6' => "ae",
+        '\u00D8' => "O",
+        '\u00F8' => "o",
+        '\u0152' => "OE",
+        '\u0153' => "oe",
+        '\u00DF' => "ss",
+        _ => "?"
+    };
 }
