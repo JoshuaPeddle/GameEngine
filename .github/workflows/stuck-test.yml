@@ -34,6 +34,7 @@ jobs:
       - run: dotnet build --configuration Release
       - name: Test
         run: |
+          set +e
           lscpu | grep -E 'Model name|^CPU\(s\)'
           ( while sleep 10; do echo "$(date +%T) $(free -m | awk 'NR==2{print "free " $7} NR==3{print "swap " $3}' | tr '\n' ' ') load $(cut -d' ' -f1 /proc/loadavg)"; done > "$RUNNER_TEMP/load.txt" ) &
           dotnet test --configuration Release --no-build --logger "console;verbosity=normal" > "$RUNNER_TEMP/test.txt" 2>&1; code=$?
