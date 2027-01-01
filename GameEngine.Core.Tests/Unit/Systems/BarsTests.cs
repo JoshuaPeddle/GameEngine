@@ -33,4 +33,18 @@ public class BarsTests
 
     [Test]
     public void AWindowOfTheSameShapeHasNone() => Assert.That(Draw(320, 180, null).Bar, Is.EqualTo(SKColors.White));
+
+    [Test]
+    public void TheFrameCounterCanBeReadOnABar()
+    {
+        using var renderer = new RenderSystem(new RenderOptions { VirtualWidth = 160, VirtualHeight = 90, DrawFps = true });
+        using var bitmap = new SKBitmap(320, 320);
+        using var canvas = new SKCanvas(bitmap);
+        renderer.DrawEntitiesToCanvas(canvas, RenderSnapshot.Empty);
+        int white = 0;
+        for (int x = 8; x < 60; x++)
+            for (int y = 8; y < 40; y++)
+                if (bitmap.GetPixel(x, y) == SKColors.White) white++;
+        Assert.That(white, Is.GreaterThan(100));
+    }
 }

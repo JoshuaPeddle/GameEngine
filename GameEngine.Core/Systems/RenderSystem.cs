@@ -564,6 +564,8 @@ namespace GameEngine.Core.Systems
         {
             string fpsText = $"FPS: {fps:0.0}";
             float margin = 10;
+            // It may stand on a black bar.
+            canvas.DrawText(fpsText, margin, margin + _fpsFont.Size, SKTextAlign.Left, _fpsFont, _fpsEdgePaint);
             canvas.DrawText(
                 fpsText,
                 margin,
@@ -642,6 +644,15 @@ namespace GameEngine.Core.Systems
         private readonly static SKPaint _fpsPaint = new SKPaint
         {
             Color = SKColors.Black,
+            IsAntialias = true
+        };
+
+        private readonly static SKPaint _fpsEdgePaint = new SKPaint
+        {
+            Color = SKColors.White,
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 4,
+            StrokeJoin = SKStrokeJoin.Round,
             IsAntialias = true
         };
 
