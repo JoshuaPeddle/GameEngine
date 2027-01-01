@@ -563,6 +563,165 @@ public class EditorServerTests
         });
     }
 
+    // What assistants copy is what they read first, so the showpiece has to run as it is printed.
+    [Test]
+    public async Task ThePolishedExampleInTheReferenceRunsAndCanBeFinished()
+    {
+        var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "look" } }))["text"]!.GetValue<string>();
+        await _server.DoAsync("files_write", new { path = "src/Hopper/ClearingScene.cs", content = guide[guide.IndexOf("using GameEngine.Core;", StringComparison.Ordinal)..guide.IndexOf("Rooms from a level file", StringComparison.Ordinal)] });
+        var state = await _server.DoAsync("play_start", new { scene = "ClearingScene", view = new { tags = new[] { "wisp", "walker" } }, steps = new[] { new { ticks = 30 } } });
+        var notes = state["notes"];
+
+        // Walks to the nearest wisp until none is left, as a player would.
+        for (var turn = 0; turn < 120 && state["sceneState"]!["gathered"]!.GetValue<int>() < 7; turn++)
+        {
+            (double X, double Y) At(System.Text.Json.Nodes.JsonNode entity) => (entity["CTransform"]!["position"]!["x"]!.GetValue<double>(), entity["CTransform"]!["position"]!["y"]!.GetValue<double>());
+            var entities = state["entities"]!.AsArray();
+            var (x, y) = At(entities.Single(entity => entity!["tag"]!.GetValue<string>() == "walker")!);
+            var next = entities.Where(entity => entity!["tag"]!.GetValue<string>() == "wisp").Select(entity => At(entity!)).MinBy(at => Math.Abs(at.X - x) + Math.Abs(at.Y - y));
+            var keys = new List<string>();
+            if (Math.Abs(next.X - x) > 4) keys.Add(next.X > x ? "D" : "A");
+            if (Math.Abs(next.Y - y) > 4) keys.Add(next.Y > y ? "S" : "W");
+            state = await _server.DoAsync("play_step", new { view = new { tags = new[] { "wisp", "walker" } }, steps = new[] { new { hold = keys.ToArray(), ticks = 8 } } });
+        }
+
+        await _server.DoAsync("play_stop", new { });
+        await Undo();
+        Assert.Multiple(() =>
+        {
+            Assert.That(notes, Is.Null);
+            Assert.That(state["succeeded"]!.GetValue<bool>(), Is.True);
+            Assert.That(state["sceneState"]!["gathered"]!.GetValue<int>(), Is.EqualTo(7), state.ToJsonString());
+        });
+    }
+
+    // The other half of the guide: a level from a map, painted by code, with walls the engine holds.
+    [Test]
+    public async Task TheRoomsInTheReferenceAreALevelWithWallsThatHold()
+    {
+        var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "look" } }))["text"]!.GetValue<string>();
+        var rooms = guide[guide.IndexOf("Rooms from a level file", StringComparison.Ordinal)..];
+        System.Text.Json.Nodes.JsonNode Legend(string mark) =>
+            System.Text.Json.Nodes.JsonNode.Parse(rooms[rooms.IndexOf("{\"tag\":\"" + mark, StringComparison.Ordinal)..].Split("}]}")[0] + "}]}")!;
+        await _server.DoAsync("files_write", new { path = "src/Hopper/RoomsScene.cs", content = rooms[rooms.IndexOf("using GameEngine.Core;", StringComparison.Ordinal)..] });
+        await _server.DoAsync("level_edit", new
+        {
+            level = "level7", create = true,
+            changes = new[] { new { action = "map", map = new { tileSize = 16, rows = new[] { "..........", ".########.", ".#*....#..", ".#..@..#..", ".########." }, legend = new Dictionary<string, object> { ["#"] = Legend("wall"), ["*"] = Legend("lamp"), ["@"] = Legend("player") } } } }
+        });
+        await _server.DoAsync("files_edit", new { path = "src/Hopper/RoomsScene.cs", edits = new[] { new { find = "public int Level { get; set; } = 1;", replace = "public int Level { get; set; } = 7;" } } });
+
+        var state = await _server.DoAsync("play_start", new { scene = "RoomsScene", view = new { tags = new[] { "player", "lamp" } }, steps = new object[] { new { ticks = 10 }, new { hold = new[] { "D" }, ticks = 90 }, new { hold = new[] { "W" }, ticks = 90 } } });
+        await _server.DoAsync("play_stop", new { });
+        for (var i = 0; i < 3; i++) await Undo();
+
+        var player = state["entities"]!.AsArray().Single(entity => entity!["tag"]!.GetValue<string>() == "player")!["CTransform"]!["position"]!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(state["notes"], Is.Null, state.ToJsonString());
+            Assert.That(player["x"]!.GetValue<double>(), Is.EqualTo(7 * 16 - 10).Within(.6), "the wall on the right holds");
+            Assert.That(player["y"]!.GetValue<double>(), Is.EqualTo(2 * 16).Within(.6), "and the one above");
+            Assert.That(state["entities"]!.ToJsonString(), Does.Contain("\"flicker\":0.25"));
+        });
+    }
+
+    // Seen in a match between assistants: a hero twice as large as the corridor it walks in.
+    [Test]
+    public async Task WhoIsDrawnFarLargerThanItsBoxIsNamed()
+    {
+        await WriteScene("Giants", """
+                private static CAnimation Picture(int size, int margin)
+                {
+                    var canvas = new PixelCanvas(size, size);
+                    canvas.Rect(margin, margin, size - 2 * margin, size - 2 * margin, SkiaSharp.SKColors.Green);
+                    return new(canvas.ToAnimation());
+                }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    e.CreateEntity("slime").With(new CTransform(new Vec2(100, 50)) { Scale = new Vec2(2, 2) }).With(new CBoundingBox(new Vec2(24, 24), false, false)).With(Picture(32, 0));
+                    e.CreateEntity("bat").With(new CTransform(new Vec2(200, 50))).With(new CBoundingBox(new Vec2(24, 24), false, false)).With(Picture(64, 18));
+                    e.CreateEntity("coin").With(new CTransform(new Vec2(250, 90))).With(new CBoundingBox(new Vec2(24, 24), false, false)).With(Picture(30, 0));
+                }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Giants", steps = new[] { new { ticks = 2 } } });
+        await Undo();
+
+        var notes = state["notes"]!.AsArray().Select(note => note!.GetValue<string>()).ToArray();
+        Assert.That(notes, Has.Length.EqualTo(1), "the bat has only a clear margin around it");
+        Assert.That(notes[0], Does.StartWith("'slime' is seen 64x64, but its box is 24x24").And.Contain("multiplies that by 2"));
+    }
+
+    [Test]
+    public async Task AGameThatPaintsItselfIsShownTheOtherWay()
+    {
+        await WriteScene("Painter", """
+                private int frame;
+                private readonly SkiaSharp.SKBitmap screen = new(160, 90);
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r) =>
+                    e.CreateEntity("screen").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2)) { Scale = new Vec2(2, 2) }).With(new CAnimation(new Animation(screen, 1, 0)));
+                public override void Update(EntityManager e, SystemContainer s, double d) { screen.Erase(new SkiaSharp.SKColor((byte)++frame, 20, 60)); screen.NotifyPixelsChanged(); }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Painter", steps = new[] { new { ticks = 30 } } });
+        var later = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await Undo();
+
+        Assert.That(state["notes"]!.AsArray().Single()!.GetValue<string>(), Does.StartWith("The whole game is one picture on 'screen'").And.Contain("'look'"));
+        Assert.That(later["notes"], Is.Null, "once is enough");
+    }
+
+    [Test]
+    public async Task ATitlePictureAndBoxesAtTheFeetAreFine()
+    {
+        await WriteScene("Title", """
+                private readonly SkiaSharp.SKBitmap art = new(320, 180);
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    art.Erase(SkiaSharp.SKColors.Navy);
+                    e.CreateEntity("backdrop").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2)) { Scale = new Vec2(VirtualWidth / 320.0, VirtualHeight / 180.0) }).With(new CAnimation(new Animation(art, 1, 0)));
+                    e.CreateEntity("title").With(new CTransform(new Vec2(160, 90))).With(new CText("PRESS SPACE", 16));
+                }
+            """);
+        var title = await _server.DoAsync("play_start", new { scene = "Title", steps = new[] { new { ticks = 30 } } });
+        await WriteScene("Feet", """
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    var tree = new PixelCanvas(48, 64);
+                    tree.Rect(0, 0, 48, 64, SkiaSharp.SKColors.Green);
+                    e.CreateEntity("tree").With(new CTransform(new Vec2(100, 100))).With(new CBoundingBox(new Vec2(16, 12), false, true)).With(new CAnimation(tree.ToAnimation()) { Offset = new Vec2(0, -26) });
+                }
+            """);
+        var feet = await _server.DoAsync("play_start", new { scene = "Feet", steps = new[] { new { ticks = 2 } } });
+        for (var n = 0; n < 2; n++) await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(title["notes"], Is.Null, title.ToJsonString());
+            Assert.That(feet["notes"], Is.Null, feet.ToJsonString());
+            Assert.That(feet["entities"]![0]!["CAnimation"]!["drawn"]!["y"]!.GetValue<double>(), Is.EqualTo(106 - 32 - 26), "the offset counts");
+        });
+    }
+
+    // Counting to sixteen on every row goes wrong now and then, and the picture is nearly always right anyway.
+    [Test]
+    public async Task ARowThatIsOneTooShortIsFilledUp()
+    {
+        var palette = new Dictionary<string, string> { ["#"] = "#203040" };
+        var added = await _server.DoAsync("asset_add", new { name = "Odd", pixels = new { palette, scale = 1, frames = new[] { new[] { ".####.", "######", "#####", ".####.." } } } });
+        var refused = await _server.CallAsync("asset_add", new { name = "Torn", pixels = new { palette, scale = 1, frames = new[] { new[] { "######", "######", "##" } } } });
+        var empty = await _server.CallAsync("asset_add", new { name = "Gap", pixels = new { palette, scale = 1, frames = new[] { new[] { "######", "######", "", "############" } } } });
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(empty.IsError, Is.True, "an empty row is not one or two short");
+            Assert.That(added.ToJsonString(), Does.Contain("2 of 4 rows were not 6 characters long").And.Contain("frames[0][2] has 5"));
+            Assert.That(added.ToJsonString(), Does.Contain("6x4"), "the clear pixel that was too many is left out");
+            Assert.That(refused.IsError, Is.True);
+        });
+    }
+
     [Test]
     public async Task GameCodeCannotSeeTheClientsCredentials()
     {

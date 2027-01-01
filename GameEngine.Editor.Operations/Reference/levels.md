@@ -1,4 +1,4 @@
-A level is JSON: metadata and a list of entities, each with a tag and components. It holds what a designer places: walls, pickups, spawn points. Behaviour stays in the scene.
+A level is JSON: metadata and a list of entities, each with a tag and components. It holds what a designer places: walls, doors, monsters, pickups, lamps, spawn points. Behaviour stays in the scene, and scenery can be painted by code under it (see 'look').
 
 Load one in Initialize:
   LevelManager.LoadLevelIntoScene("levels/level1.json", entities, input, audio, LoadAssets());   needs: using GameEngine.Core.Utils;

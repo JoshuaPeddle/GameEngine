@@ -100,7 +100,7 @@ internal sealed class PlaySession
         var state = describe.ToJson(_tick, _tick * _tickSeconds, _problem);
         PlayDescription.AddTimings(state, _tickMilliseconds, _allocatedBytes, images.Count > 0 ? _drawMilliseconds : null);
         PlayDescription.AddLogs(state, _log, _sounds);
-        foreach (var note in describe.TooLarge().Concat(describe.NotMoving()).Where(_said.Add))
+        foreach (var note in describe.TooLarge().Concat(describe.NotMoving()).Concat(describe.LargerThanTheyAre()).Concat(describe.PaintedInOne(_repaints >= 3)).Where(_said.Add))
             notes.Add(note);
         if (_slow.Report() is { } slow)
         {
@@ -182,6 +182,30 @@ internal sealed class PlaySession
         _engine.NotifyFirstPresent();
 
         _problem ??= FindNonFiniteEntity();
+        WatchForRepainting();
+    }
+
+    // A title screen is one picture as well, so only one that keeps changing counts.
+    private int _repaints;
+    private int? _lastPaint;
+
+    private void WatchForRepainting()
+    {
+        if (_tick % 5 != 0 || _repaints >= 3)
+            return;
+
+        if (PlayDescription.WholePicture(_engine, CurrentScene) is not { } entity)
+        {
+            _lastPaint = null;
+            return;
+        }
+
+        var hash = new HashCode();
+        hash.AddBytes(entity.GetComponent<CAnimation>().Texture.GetPixelSpan());
+        var paint = hash.ToHashCode();
+        if (_lastPaint is { } last && last != paint)
+            _repaints++;
+        _lastPaint = paint;
     }
 
     private string? FindNonFiniteEntity()

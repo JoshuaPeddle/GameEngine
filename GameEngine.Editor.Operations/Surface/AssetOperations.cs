@@ -129,6 +129,8 @@ internal sealed partial class AssetOperations(EditorSession session)
         var notes = new List<string>();
         if ((pixels?.Draw() ?? shapes?.Draw(notes)) is { } drawn)
         {
+            if (pixels?.Repaired is { } repaired)
+                notes.Add(repaired);
             using var image = drawn.Image;
             using var data = image.Encode(SKEncodedImageFormat.Png, 100);
             return AddImageAsync(project, name, data.ToArray(), drawn.Frames, frameDelayMs, replace == true,

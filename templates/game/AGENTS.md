@@ -37,13 +37,14 @@ vocabulary. Property names are case-insensitive.
 
 | Type | Required | Optional |
 |---|---|---|
-| `CTransform` | `position` | `velocity`, `scale`, `rotation`, `layer` |
+| `CTransform` | `position` | `velocity`, `scale`, `rotation`, `layer`, `onScreen` |
 | `CBoundingBox` | `size`, `blockVision`, `blockMovement` | |
-| `CAnimation` | `animationName` | |
+| `CAnimation` | `animationName` | `flipX` |
 | `CMovement` | `speed`, `maxSpeed` | |
 | `CText` | | `text`, `size` |
 | `CCamera` | | `position`, `zoom` |
 | `CGravity` | | `acceleration` |
+| `CLight` | | `radius`, `color`, `strength`, `flicker` |
 | `CInput` | | |
 
 `position`, `velocity`, `scale` and `size` are `{ "x": <number>, "y": <number> }`.

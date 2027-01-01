@@ -34,6 +34,29 @@ namespace GameEngine.Core.Components
         public SKBitmap Texture => animation.Texture;
         public bool ShouldDraw { get; set; } = true;
 
+        /// <summary>Mirrored left to right, so that one picture serves both ways of looking.</summary>
+        public bool FlipX { get; set; }
+
+        /// <summary>Mirrored top to bottom.</summary>
+        public bool FlipY { get; set; }
+
+        /// <summary>Moves the picture away from its entity, in virtual pixels: a hop, a recoil, a weapon held beside the body.</summary>
+        public Vec2 Offset { get; set; }
+
+        /// <summary>From 1, solid, to 0, not there.</summary>
+        public double Opacity { get; set; } = 1;
+
+        /// <summary>Fills the picture's shape with one color for a moment, as when something is hit.</summary>
+        public void Flash(SKColor color, double seconds = 0.1)
+        {
+            FlashColor = color;
+            flashLeft = seconds;
+        }
+
+        internal SKColor FlashColor { get; private set; }
+        internal bool IsFlashing => flashLeft > 0;
+        private double flashLeft;
+
         public SKRect GetSourceRect()
         {
             return animation.GetSourceRect(elapsedSeconds);
@@ -42,6 +65,7 @@ namespace GameEngine.Core.Components
         public void Update(double deltaSeconds)
         {
             elapsedSeconds += deltaSeconds;
+            if (flashLeft > 0) flashLeft -= deltaSeconds;
         }
     }
 }

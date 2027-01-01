@@ -48,7 +48,8 @@ namespace GameEngine.Core.Components
                     Optional("velocity", ComponentValueKind.Vector, "Velocity in virtual pixels per second."),
                     Optional("scale", ComponentValueKind.Vector, "Draw scale; defaults to 1 on both axes."),
                     Optional("rotation", ComponentValueKind.Number, "Rotation in degrees; defaults to 0."),
-                    Optional("layer", ComponentValueKind.Integer, "Draw order within the scene; defaults to 0.")
+                    Optional("layer", ComponentValueKind.Integer, "Draw order within the scene; defaults to 0."),
+                    Optional("onScreen", ComponentValueKind.Boolean, "Drawn on the screen and not in the world, for a score or hearts; defaults to false.")
                 ]),
             new("CBoundingBox",
                 "An axis-aligned collision box. blockMovement means solid.",
@@ -60,7 +61,16 @@ namespace GameEngine.Core.Components
             new("CAnimation",
                 "Plays an animation declared in the asset manifest.",
                 [
-                    Required("animationName", ComponentValueKind.Text, "Name of an Animation entry in the asset manifest.")
+                    Required("animationName", ComponentValueKind.Text, "Name of an Animation entry in the asset manifest."),
+                    Optional("flipX", ComponentValueKind.Boolean, "Mirrored left to right; defaults to false.")
+                ]),
+            new("CLight",
+                "Light around the entity, which also holds back the scene's darkness.",
+                [
+                    Optional("radius", ComponentValueKind.Number, "How far it reaches in virtual pixels; defaults to 100."),
+                    Optional("color", ComponentValueKind.Text, "Color like #ffb060; defaults to a warm white."),
+                    Optional("strength", ComponentValueKind.Number, "From 0, off, to 1, full; defaults to 1."),
+                    Optional("flicker", ComponentValueKind.Number, "How much it wavers like a flame, from 0 to 1; defaults to 0.")
                 ]),
             new("CInput",
                 "Directional input flags a scene maps keys onto.",

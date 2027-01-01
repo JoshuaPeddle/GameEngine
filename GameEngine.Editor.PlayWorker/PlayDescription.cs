@@ -129,13 +129,23 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         return described;
     }
 
-    private static SKRect? Drawn(Entity entity)
+    // A game keeps the engine it was made with, and one before 0.1.5 has none of these. Named directly,
+    // they would stop every such game from playing.
+    private static readonly Func<CAnimation, Vec2>? OffsetOf = Reader<Vec2>("Offset");
+    private static readonly Func<CAnimation, bool>? IsFlippedAcross = Reader<bool>("FlipX");
+    private static readonly Func<CAnimation, bool>? IsFlippedDown = Reader<bool>("FlipY");
+
+    private static Func<CAnimation, T>? Reader<T>(string name) =>
+        typeof(CAnimation).GetProperty(name)?.GetMethod?.CreateDelegate<Func<CAnimation, T>>();
+
+    internal static SKRect? Drawn(Entity entity)
     {
         if (!entity.TryGetComponent<CAnimation>(out var animation) || !animation.ShouldDraw || !entity.TryGetComponent<CTransform>(out var transform))
             return null;
 
         var size = SpriteGeometry.DrawSize(new Vec2(animation.Animation.frameWidth, animation.Animation.frameHeight), transform.Scale);
-        return SKRect.Create((float)(entity.Center.X - size.X / 2), (float)(entity.Center.Y - size.Y / 2), (float)size.X, (float)size.Y);
+        var middle = entity.Center + (OffsetOf?.Invoke(animation) ?? default);
+        return SKRect.Create((float)(middle.X - size.X / 2), (float)(middle.Y - size.Y / 2), (float)size.X, (float)size.Y);
     }
 
     /// <summary>
@@ -163,6 +173,79 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
                 break;
             }
         }
+    }
+
+    /// <summary>
+    /// What collides and can be seen to, but is drawn far larger than its box. Heroes then stand in walls,
+    /// and nobody can tell what will hit them. Only what is painted counts, not the clear margin around it.
+    /// </summary>
+    public IEnumerable<string> LargerThanTheyAre()
+    {
+        const double far = 2;
+        const int small = 12;
+        foreach (var group in engine.EntityManager.GetEntities().GroupBy(entity => entity.Tag))
+        {
+            if (group.First() is not { } entity || Drawn(entity) is not { } drawn || !entity.TryGetComponent<CBoundingBox>(out var box) || box.Width < small || box.Height < small)
+                continue;
+
+            var painted = Painted(entity.GetComponent<CAnimation>(), drawn);
+            if (painted.Width < far * box.Width || painted.Height < far * box.Height || IsAtTheFeet(box, entity, painted))
+                continue;
+
+            var scale = entity.GetComponent<CTransform>().Scale;
+            yield return string.Create(CultureInfo.InvariantCulture,
+                $"'{group.Key}' is seen {painted.Width:0}x{painted.Height:0}, but its box is {box.Width:0}x{box.Height:0}, so it overlaps walls and is hit by what does not seem to touch it. ")
+                + (scale.X != 1 || scale.Y != 1
+                    ? string.Create(CultureInfo.InvariantCulture, $"Its picture is {entity.GetComponent<CAnimation>().Animation.frameWidth}x{entity.GetComponent<CAnimation>().Animation.frameHeight}, and CTransform.Scale multiplies that by {scale.X:0.##}. Leave the scale at 1, or make the box fit.")
+                    : "Draw the picture smaller, or make the box fit.");
+        }
+    }
+
+    // Seen from above and the front, as in most adventures, a box at the feet or the trunk is how it should be.
+    private static bool IsAtTheFeet(CBoundingBox box, Entity entity, SKRect painted)
+    {
+        var around = SpriteGeometry.BoxBounds(entity.GetComponent<CTransform>().Position, box.Size);
+        return Math.Abs(around.Bottom - painted.Bottom) <= .15 * painted.Height && Math.Abs(around.MidX - painted.MidX) <= .25 * painted.Width;
+    }
+
+    private static SKRect Painted(CAnimation picture, SKRect drawn)
+    {
+        var frame = picture.GetSourceRect();
+        int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1;
+        for (int y = (int)frame.Top; y < (int)frame.Bottom; y++)
+            for (int x = (int)frame.Left; x < (int)frame.Right; x++)
+                if (picture.Texture.GetPixel(x, y).Alpha > 40)
+                {
+                    left = Math.Min(left, x);
+                    right = Math.Max(right, x);
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+
+        if (right < 0)
+            return SKRect.Empty;
+
+        float across = drawn.Width / frame.Width, down = drawn.Height / frame.Height;
+        float fromLeft = IsFlippedAcross?.Invoke(picture) == true ? frame.Right - 1 - right : left - frame.Left;
+        float fromTop = IsFlippedDown?.Invoke(picture) == true ? frame.Bottom - 1 - bottom : top - frame.Top;
+        return SKRect.Create(drawn.Left + fromLeft * across, drawn.Top + fromTop * down, (right - left + 1) * across, (bottom - top + 1) * down);
+    }
+
+    /// <summary>A game that is one picture, painted by its own code. The engine has nothing to work with then.</summary>
+    public IEnumerable<string> PaintedInOne(bool isRepainted)
+    {
+        if (isRepainted && WholePicture(engine, scene) is { } entity)
+            yield return $"The whole game is one picture on '{entity.Tag}', which its code paints anew again and again. The engine cannot move, collide, sort or light anything in it, levels and the editor stay empty, and it stutters in a browser. "
+                + "engine_reference 'look' has a complete scene that looks as good with entities: paint what stands still once, with PixelCanvas, and give the rest entities of their own.";
+    }
+
+    /// <summary>What fills the screen in a scene that has hardly anything else.</summary>
+    internal static Entity? WholePicture(Engine engine, Scene scene)
+    {
+        const int hardlyAny = 2;
+        var entities = engine.EntityManager.GetEntities();
+        return entities.Count > hardlyAny ? null : entities.FirstOrDefault(entity =>
+            Drawn(entity) is { } drawn && drawn.Width > .8 * scene.VirtualWidth && drawn.Height > .8 * scene.VirtualHeight);
     }
 
     /// <summary>Velocities that nothing acts on. The game runs, and what should fly stands still.</summary>

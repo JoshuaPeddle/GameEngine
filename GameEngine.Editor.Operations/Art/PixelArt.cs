@@ -37,6 +37,9 @@ public sealed record PixelArt : ITidied
     }
     private const int MaxStrip = 8192;
 
+    /// <summary>What had to be made to fit, for whoever sent it.</summary>
+    internal string? Repaired { get; private set; }
+
     public (SKBitmap Image, int Frames) Draw()
     {
         var scale = Scale ?? 4;
@@ -45,7 +48,7 @@ public sealed record PixelArt : ITidied
         if (Frames.Length is 0 or > 64 || Frames[0].Length == 0)
             throw new OperationException("pixels.frames needs 1 to 64 frames with at least one row each.");
 
-        var (width, height) = (Frames[0][0].Length, Frames[0].Length);
+        var (width, height) = (WidthOf(), Frames[0].Length);
         if (width is 0 or > MaxSide || height > MaxSide)
             throw new OperationException($"A frame can be at most {MaxSide} by {MaxSide} characters, but the first is {width} by {height}.");
 
@@ -65,10 +68,7 @@ public sealed record PixelArt : ITidied
             for (var y = 0; y < height; y++)
             {
                 var row = Frames[frame][y];
-                if (row.Length != width)
-                    throw new OperationException($"pixels.frames[{frame}][{y}] is {row.Length} characters long, but the first row is {width}.");
-
-                for (var x = 0; x < width; x++)
+                for (var x = 0; x < Math.Min(width, row.Length); x++)
                 {
                     if (row[x] is '.' or ' ')
                         continue;
@@ -81,6 +81,27 @@ public sealed record PixelArt : ITidied
         }
 
         return (image.Resize(image.Info.WithSize(image.Width * scale, image.Height * scale), SKSamplingOptions.Default), Frames.Length);
+    }
+
+    // Counting to 32 on every row goes wrong now and then, by one or two. Filled up with clear pixels such a
+    // picture is nearly always right, and it is shown, so a wrong one is seen. More than that is another mistake.
+    private int WidthOf()
+    {
+        const int slip = 2;
+        var rows = Frames.SelectMany((frame, f) => frame.Select((row, y) => (Frame: f, Row: y, row.Length, Clear: row.TrimEnd('.', ' ').Length))).ToArray();
+        int usual = rows.GroupBy(row => row.Length).OrderByDescending(group => group.Count()).ThenByDescending(group => group.Key).First().Key;
+        var odd = rows.Where(row => row.Length != usual).ToArray();
+        if (odd.Length == 0)
+            return usual;
+
+        int torn = Array.FindIndex(odd, row => Math.Abs(row.Length - usual) > slip);
+        if (torn >= 0 && odd[torn] is var far)
+            throw new OperationException($"pixels.frames[{far.Frame}][{far.Row}] is {far.Length} characters long, but most rows have {usual}.");
+
+        int width = Math.Max(usual, odd.Max(row => row.Clear));
+        Repaired = $"{odd.Length} of {rows.Length} rows were not {usual} characters long ({string.Join(", ", odd.Take(4).Select(row => $"frames[{row.Frame}][{row.Row}] has {row.Length}"))}{(odd.Length > 4 ? ", ..." : "")}). "
+            + "Short ones were filled up with clear pixels on the right, and clear pixels beyond the others were left out. Look at the picture, and send it again if a row is out of place.";
+        return width;
     }
 
     private static char Key(string key) => key.Length == 1 && key is not "." and not " "
