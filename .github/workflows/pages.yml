@@ -51,6 +51,9 @@ jobs:
           test -f artifacts/browser/wwwroot/index.html
           test -f artifacts/browser/wwwroot/main.js
           test -f artifacts/browser/wwwroot/_framework/dotnet.js
+      # The files can all be there and the game still not start.
+      - name: Start the game
+        run: dotnet run site/starts.cs -- artifacts/browser/wwwroot artifacts/game.png
       - name: Publish the demo alone
         if: steps.what.outputs.site != 'true'
         run: |

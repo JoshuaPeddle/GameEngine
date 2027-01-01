@@ -3,6 +3,8 @@
     <TargetFramework>net10.0-browser</TargetFramework>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Without this, an SDK that cannot link the native graphics library only warns, and the game never starts. -->
+    <WasmBuildNative Condition="'$(_IsPublishing)' == 'true'">true</WasmBuildNative>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GameTemplate.Browser</RootNamespace>
   </PropertyGroup>

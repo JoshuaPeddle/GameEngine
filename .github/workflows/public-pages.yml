@@ -14,6 +14,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  game:
+    name: The browser game starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet workload install wasm-tools
+      # As in pages.yml, which publishes it.
+      - run: >-
+          dotnet publish
+          GameEngine.Runner.Avalonia/GameEngine.Runner.Avalonia.Browser/GameEngine.Runner.Avalonia.Browser.csproj
+          -c Release -p:UsedAvaloniaProducts=
+          -p:RunAOTCompilation=false -p:WasmStripILAfterAOT=false
+          -o artifacts/browser
+      - run: dotnet run site/starts.cs -- artifacts/browser/wwwroot artifacts/game.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-game-picture
+          path: artifacts/game.png
+          if-no-files-found: ignore
+
   current:
     name: Pages are current
     runs-on: ubuntu-latest
