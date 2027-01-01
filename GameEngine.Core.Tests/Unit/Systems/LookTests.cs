@@ -429,12 +429,16 @@ public class LookTests
         Assert.Multiple(() =>
         {
             Assert.That(shadowed.GetPixel(55, 20).Red, Is.LessThan(open.GetPixel(55, 20).Red - 20), "behind the post");
-            Assert.That(Far(shadowed.GetPixel(40, 20), open.GetPixel(40, 20)), Is.LessThan(4), "the post itself");
-            Assert.That(Far(shadowed.GetPixel(30, 20), open.GetPixel(30, 20)), Is.LessThan(4), "before it");
-            Assert.That(Far(shadowed.GetPixel(55, 34), open.GetPixel(55, 34)), Is.LessThan(4), "beside the shadow");
-            Assert.That(Far(shadowed.GetPixel(10, 20), open.GetPixel(10, 20)), Is.LessThan(4), "on the other side");
+            Assert.That(Far(shadowed.GetPixel(40, 20), open.GetPixel(40, 20)), Is.LessThanOrEqualTo(Rounding), "the post itself");
+            Assert.That(Far(shadowed.GetPixel(30, 20), open.GetPixel(30, 20)), Is.LessThanOrEqualTo(Rounding), "before it");
+            Assert.That(Far(shadowed.GetPixel(55, 34), open.GetPixel(55, 34)), Is.LessThanOrEqualTo(Rounding), "beside the shadow");
+            Assert.That(Far(shadowed.GetPixel(10, 20), open.GetPixel(10, 20)), Is.LessThanOrEqualTo(Rounding), "on the other side");
         });
     }
+
+    // A light with shadows is painted in five parts and two passes, and every part is rounded to a whole shade,
+    // on some processors up and on others down. Shadows are told from that by being far darker.
+    private const int Rounding = 5 * 2;
 
     private static int Far(SKColor one, SKColor other) =>
         Math.Max(Math.Abs(one.Red - other.Red), Math.Max(Math.Abs(one.Green - other.Green), Math.Abs(one.Blue - other.Blue)));
@@ -450,7 +454,7 @@ public class LookTests
         Assert.Multiple(() =>
         {
             Assert.That(glass.Bytes, Is.EqualTo(plain.Bytes));
-            Assert.That(day.GetPixel(40, 5), Is.EqualTo(dayPlain.GetPixel(40, 5)));
+            Assert.That(Far(day.GetPixel(40, 5), dayPlain.GetPixel(40, 5)), Is.LessThanOrEqualTo(Rounding));
             Assert.That(day.GetPixel(55, 20), Is.EqualTo(Grey), "without darkness, only what the light adds is missing");
         });
     }
