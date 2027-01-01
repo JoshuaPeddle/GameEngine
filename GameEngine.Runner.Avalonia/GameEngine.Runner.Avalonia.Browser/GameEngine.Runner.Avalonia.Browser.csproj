@@ -3,6 +3,8 @@
     <TargetFramework>net10.0-browser</TargetFramework>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Without this, an SDK that cannot link the native graphics library only warns, and the game never starts. -->
+    <WasmBuildNative Condition="'$(_IsPublishing)' == 'true'">true</WasmBuildNative>
     <Nullable>enable</Nullable>
     <UserSecretsId>5d9292ac-f3f7-4ac4-868d-040fd4f514d6</UserSecretsId>
   </PropertyGroup>
