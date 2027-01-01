@@ -15,9 +15,12 @@ public class SlidingTests
         private readonly MovementSystem movement = new();
         private readonly List<(string Tag, Vec2 At, Vec2 Size, bool Solid, Vec2 Velocity)> boxes = [];
 
+        private Vec2 heroSize;
+
         public PhysicsSystem Physics { get; } = new();
         public CTransform Hero { get; private set; } = null!;
         public List<string> Touched { get; } = [];
+        public Dictionary<string, CTransform> Places { get; } = [];
 
         public World Box(string tag, double x, double y, double width = Tile, double height = Tile, bool solid = true, Vec2 velocity = default)
         {
@@ -37,11 +40,12 @@ public class SlidingTests
             return this;
         }
 
-        public World Start(Vec2 at, Vec2 velocity, double gravity = 0)
+        public World Start(Vec2 at, Vec2 velocity, double gravity = 0, Vec2? size = null)
         {
+            heroSize = size ?? new Vec2(24, 30);
             if (isHeroFirst) AddHero(at, velocity, gravity);
-            foreach (var (tag, place, size, solid, speed) in boxes)
-                entities.CreateEntity(tag).With(new CTransform(place, speed)).With(new CBoundingBox(size, false, solid)).With(new CMovement(0, 100_000));
+            foreach (var (tag, place, extent, solid, speed) in boxes)
+                entities.CreateEntity(tag).With(Places[tag] = new CTransform(place, speed)).With(new CBoundingBox(extent, false, solid)).With(new CMovement(0, 100_000));
             if (!isHeroFirst) AddHero(at, velocity, gravity);
             entities.Update();
             return this;
@@ -50,7 +54,7 @@ public class SlidingTests
         private void AddHero(Vec2 at, Vec2 velocity, double gravity)
         {
             Hero = new CTransform(at, velocity);
-            entities.CreateEntity("hero").With(Hero).With(new CBoundingBox(new Vec2(24, 30), false, isHeroSolid))
+            entities.CreateEntity("hero").With(Hero).With(new CBoundingBox(heroSize, false, isHeroSolid))
                 .With(new CMovement(0, 100_000)).With(new CGravity { Acceleration = gravity });
         }
 
@@ -166,6 +170,150 @@ public class SlidingTests
             Assert.That(world.Hero.Position.Y, Is.EqualTo(300 + lift - 30).Within(3));
             Assert.That(world.Hero.Position.X, Is.EqualTo(140).Within(0.01));
         });
+    }
+
+    // The path after a contact starts at the contact. A straight line from where the step began
+    // would cut the corner, over a kerb or into something that was never in the way.
+    [Test, Combinatorial]
+    public void AFastLandingDoesNotSkipALowKerb([Values] bool isHeroFirst, [Values] bool isHeroSolid)
+    {
+        var world = new World(isHeroFirst, isHeroSolid).Box("floor", -500, 100, 2000).Box("kerb", 50, 96, 8, 4).Start(new Vec2(0, 60), new Vec2(6_000, 6_000));
+        world.Run(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Hero.Position, Is.EqualTo(new Vec2(26, 70)).Using<Vec2>((a, b) => (a - b).Length() < .001));
+            Assert.That(world.Touched, Is.EqualTo(new[] { "floor", "kerb" }));
+        });
+    }
+
+    [Test, Combinatorial]
+    public void AKerbIsNotClimbedByLandingInFrontOfIt([Values] bool isHeroFirst)
+    {
+        var world = new World(isHeroFirst, false).Box("floor", -500, 100, 2000).Box("kerb", 26.2, 96, 40, 4).Start(new Vec2(0, 60), new Vec2(240, 1_200));
+        world.Run(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Hero.Position.X, Is.EqualTo(2.2).Within(.001));
+            Assert.That(world.Hero.Position.Y, Is.EqualTo(70).Within(.001));
+        });
+    }
+
+    [Test, Combinatorial]
+    public void WhatIsNotOnTheWayIsNotTouched([Values] bool isHeroFirst)
+    {
+        var world = new World(isHeroFirst, false).Box("wall", -96, 64).Box("spike", -32, 32, solid: false)
+            .Start(new Vec2(-59, 68), new Vec2(-600, -493.8), size: new Vec2(30, 28));
+        world.Run(1);
+        Assert.That(world.Touched, Is.EqualTo(new[] { "wall" }));
+    }
+
+    [Test, Combinatorial]
+    public void ALandingBodySlidesUnderALowCeiling([Values] bool isHeroFirst)
+    {
+        var world = new World(isHeroFirst, false).Box("floor", -500, 100, 2000).Box("overhang", 32, 37, 100).Start(new Vec2(0, 60), new Vec2(600, 900));
+        world.Run(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Touched, Is.EqualTo(new[] { "floor" }));
+            Assert.That(world.Hero.Position.X, Is.EqualTo(10).Within(.001));
+            Assert.That(world.Hero.Velocity.X, Is.EqualTo(600));
+        });
+    }
+
+    [Test, Combinatorial]
+    public void ACoinPassedWhileSlidingIsPickedUp([Values] bool isHeroFirst)
+    {
+        var world = new World(isHeroFirst, false).Box("floor", -500, 100, 2000).Box("coin", 50, 96, 8, 4, solid: false).Start(new Vec2(0, 60), new Vec2(6_000, 6_000));
+        world.Run(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Touched, Is.EqualTo(new[] { "floor", "coin" }));
+            Assert.That(world.Hero.Position.X, Is.EqualTo(100).Within(.001));
+        });
+    }
+
+    [Test, Combinatorial]
+    public void AKerbOnAMovingPlatformIsMetWhereItIsByThen([Values] bool isHeroFirst, [Values(-600, 600)] double drift)
+    {
+        var world = new World(isHeroFirst, false).Box("platform", -500, 100, 2000, velocity: new Vec2(0, drift))
+            .Box("kerb", 50, 96, 8, 4, velocity: new Vec2(0, drift)).Start(new Vec2(0, 60), new Vec2(6_000, 6_000));
+        world.Run(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Touched, Is.EqualTo(new[] { "platform", "kerb" }));
+            Assert.That(world.Hero.Position.X, Is.EqualTo(26).Within(.001));
+            Assert.That(world.Hero.Position.Y, Is.EqualTo(70 + drift / 60).Within(.001));
+        });
+    }
+
+    // The guide recommends one wide box for this. Made of tiles, the floor comes up into the body
+    // before the step begins, and the side of the next tile then counts as a wall.
+    [Test, Combinatorial]
+    public void AFloorThatIsRaisedByHandCarriesARunner([Values] bool isHeroFirst, [Values(-1, 1)] int direction)
+    {
+        var world = new World(isHeroFirst, false).Box("lift", -500, 300, 3000).Start(new Vec2(100, 270), default, 1100);
+        world.Run(120, () =>
+        {
+            world.Places["lift"].Position += new Vec2(0, direction);
+            world.Hero.Velocity = new Vec2(240, world.Hero.Velocity.Y);
+        });
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Hero.Position.X, Is.EqualTo(580).Within(.01));
+            Assert.That(world.Hero.Position.Y, Is.EqualTo(270 + 120 * direction).Within(3));
+        });
+    }
+
+    [Test]
+    public void ABodyWithoutAPlaceTouchesNothing()
+    {
+        var world = new World(false, false).Row(-64, 100, 6).Start(new Vec2(double.NaN, 90), new Vec2(0, 300));
+        world.Run(2);
+        Assert.That(world.Touched, Is.Empty);
+    }
+
+    // A step cut into thousands of small ones, each tried one axis at a time, needs no sweep and no
+    // order of contacts. It is slow and simple, which makes it a fair judge. The walls never overlap,
+    // because solids push each other apart, and the half pixels keep a body from fitting a gap exactly.
+    [Test, Combinatorial]
+    public void AStepEndsWhereThousandsOfSmallOnesWould([Values] bool isHeroFirst, [Values] bool isHeroSolid, [Values(10, 40, 150)] double reach)
+    {
+        const int pieces = 3_000;
+        for (var seed = 1; seed <= 400; seed++)
+        {
+            var random = new Random(seed);
+            var size = new Vec2(random.Next(4, 40) + .5, random.Next(4, 40) + .5);
+            var at = new Vec2(random.Next(-90, 90), random.Next(-90, 90) - .5);
+            var step = new Vec2((random.NextDouble() * 2 - 1) * reach, (random.NextDouble() * 2 - 1) * reach);
+            var world = new World(isHeroFirst, isHeroSolid);
+            var walls = new List<(Vec2 At, Vec2 Size)>();
+            for (var i = random.Next(1, 12); i > 0; i--)
+            {
+                var isTile = random.Next(2) == 0;
+                var place = isTile ? new Vec2(32 * random.Next(-3, 4), 32 * random.Next(-3, 4)) : new Vec2(random.Next(-100, 100), random.Next(-100, 100));
+                var extent = isTile ? new Vec2(32, 32) : new Vec2(random.Next(2, 60), random.Next(2, 60));
+                if (IsInside(at, size, place, extent, 0) || walls.Any(w => IsInside(place, extent, w.At, w.Size, 0))) continue;
+                walls.Add((place, extent));
+                world.Box("wall", place.X, place.Y, extent.X, extent.Y);
+            }
+
+            var end = at;
+            bool isStoppedX = false, isStoppedY = false;
+            for (var i = 0; i < pieces; i++)
+            {
+                var next = new Vec2(end.X + step.X / pieces, end.Y);
+                if (!isStoppedX) { if (walls.Any(w => IsInside(next, size, w.At, w.Size, 1e-7))) isStoppedX = true; else end = next; }
+                next = new Vec2(end.X, end.Y + step.Y / pieces);
+                if (!isStoppedY) { if (walls.Any(w => IsInside(next, size, w.At, w.Size, 1e-7))) isStoppedY = true; else end = next; }
+            }
+
+            world.Start(at, step * 60, size: size).Run(1);
+            Assert.That((world.Hero.Position - end).Length(), Is.LessThan(2 * reach / pieces + .01),
+                $"seed {seed}: {size.X}x{size.Y} at {at.X}, {at.Y} going {step.X}, {step.Y} came to {world.Hero.Position.X}, {world.Hero.Position.Y} instead of {end.X}, {end.Y}");
+        }
+
+        static bool IsInside(Vec2 a, Vec2 sizeA, Vec2 b, Vec2 sizeB, double depth) =>
+            a.X + sizeA.X > b.X + depth && b.X + sizeB.X > a.X + depth && a.Y + sizeA.Y > b.Y + depth && b.Y + sizeB.Y > a.Y + depth;
     }
 
     [Test]

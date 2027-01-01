@@ -25,4 +25,4 @@ With gravity g, a jump at speed v rises about v * v / (2 * g): 700 at 1100 is 22
 
 Fast bodies are swept, so they do not pass through thin walls. Boxes never rotate and are not affected by CTransform.Scale.
 
-To move something without physics, such as a platform on a path, change its CTransform.Position in Update.
+To move something without physics, such as a platform on a path, change its CTransform.Position in Update. Make a platform that rises one wide box, not a row of tiles: it comes up into whoever stands on it, and the side of the next tile would stop them.
