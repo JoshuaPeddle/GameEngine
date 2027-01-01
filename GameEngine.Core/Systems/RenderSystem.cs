@@ -199,6 +199,12 @@ namespace GameEngine.Core.Systems
         private void DrawResolutionLimited(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds, SKSizeI device,
             RenderStatsCollector? stats)
         {
+            if (options.PixelArt)
+            {
+                DrawPixelArt(canvas, snapshot, bounds, device, stats);
+                return;
+            }
+
             int cap = options.MaxRenderWidth;
             if (cap == 0 || device.Width <= cap)
             {
@@ -231,6 +237,141 @@ namespace GameEngine.Core.Systems
             using (var image = sceneSurface.Snapshot()) canvas.DrawImage(image, bounds, _animationSampling);
             if (stats is not null) stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
         }
+
+        // The scene at its own resolution, one pixel for one, and then made larger. By whole steps
+        // first, so that every pixel keeps its edges, and only what is left is smoothed: at 2.67 times
+        // the size some columns would otherwise be three wide and others two.
+        private void DrawPixelArt(SKCanvas canvas, RenderSnapshot snapshot, SKRect bounds, SKSizeI device, RenderStatsCollector? stats)
+        {
+            long compositeBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+            int width = Math.Max(1, (int)options.VirtualWidth), height = Math.Max(1, (int)options.VirtualHeight);
+            EnsureSurface(ref sceneSurface, canvas, width, height, stats);
+            if (stats is not null)
+            {
+                stats.SceneWidth = width;
+                stats.SceneHeight = height;
+                stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
+            }
+
+            DrawSnapshot(sceneSurface!.Canvas, snapshot, new SKRect(0, 0, width, height), stats);
+
+            compositeBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
+            var viewport = ViewportFor(new Vec2(bounds.Width, bounds.Height));
+            canvas.Clear(options.Effects?.Background?.Fallback ?? SKColors.Black);
+            var target = SKRect.Create(bounds.Left + (float)viewport.OffsetX, bounds.Top + (float)viewport.OffsetY, (float)(width * viewport.ScaleX), (float)(height * viewport.ScaleY));
+            double times = viewport.ScaleX * device.Width / bounds.Width;
+            int whole = Math.Clamp((int)Math.Ceiling(times - .001), 1, 8);
+            using var picture = sceneSurface.Snapshot();
+            if (Math.Abs(times - whole) < .01)
+                canvas.DrawImage(picture, target, NearestSampling);
+            else
+            {
+                EnsureSurface(ref largeSurface, canvas, width * whole, height * whole, stats);
+                largeSurface!.Canvas.DrawImage(picture, SKRect.Create(width * whole, height * whole), NearestSampling);
+                using var large = largeSurface.Snapshot();
+                canvas.DrawImage(large, target, _animationSampling);
+            }
+            if (stats is not null) stats.CompositeTicks += Stopwatch.GetTimestamp() - compositeBegan;
+        }
+
+        private SKSurface? largeSurface;
+        private SKSurface? lightSurface;
+
+        private static void EnsureSurface(ref SKSurface? surface, SKCanvas canvas, int width, int height, RenderStatsCollector? stats)
+        {
+            if (surface is not null && surface.Canvas.DeviceClipBounds.Width == width && surface.Canvas.DeviceClipBounds.Height == height && surface.Context?.Handle == canvas.Context?.Handle)
+                return;
+            surface?.Dispose();
+            var info = new SKImageInfo(width, height);
+            surface = (canvas.Context is { } context ? SKSurface.Create(context, true, info) : SKSurface.Create(info))
+                ?? throw new InvalidOperationException("Cannot allocate a surface to draw on.");
+            if (stats is not null) stats.SurfacesCreated++;
+        }
+
+        // A soft white spot, tinted and sized for every light.
+        private static readonly Lazy<SKImage> Spot = new(() =>
+        {
+            const int size = 128;
+            var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            var pixels = new SKColor[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    double dx = (x + .5 - size / 2.0) / (size / 2.0), dy = (y + .5 - size / 2.0) / (size / 2.0), near = Math.Max(0, 1 - dx * dx - dy * dy);
+                    pixels[y * size + x] = SKColors.White.WithAlpha((byte)Math.Round(255 * near * near));
+                }
+            bitmap.Pixels = pixels;
+            bitmap.SetImmutable();
+            return SKImage.FromBitmap(bitmap);
+        });
+
+        private static readonly SKSamplingOptions SoftSampling = new(SKFilterMode.Linear, SKMipmapMode.None);
+
+        // Both passes work on the screen, after the camera: where no light falls it stays dark, and every
+        // light also adds some of its own color, or a flame would look no brighter than the stone beside it.
+        private void DrawLight(SKCanvas canvas, RenderSnapshot snapshot, RenderStatsCollector? stats)
+        {
+            double darkness = Math.Clamp(options.Darkness, 0, 1);
+            var lights = snapshot.Lights;
+            if (darkness <= 0 && lights.Count == 0) return;
+            float width = options.VirtualWidth, height = options.VirtualHeight;
+
+            if (darkness > 0)
+            {
+                // Light is soft, so half the resolution is enough, except where every pixel shows.
+                float detail = options.PixelArt ? 1 : .5f;
+                EnsureSurface(ref lightSurface, canvas, Math.Max(1, (int)(width * detail)), Math.Max(1, (int)(height * detail)), stats);
+                var dark = lightSurface!.Canvas;
+                dark.Clear(PixelCanvas.Mix(SKColors.White, options.DarknessColor.WithAlpha(255), darkness));
+                dark.Save();
+                dark.Scale(detail);
+                for (int i = 0; i < lights.Count; i++) DrawSpot(dark, lights[i], snapshot.ActiveCamera, 1, 1);
+                dark.Restore();
+                using var image = lightSurface.Snapshot();
+                canvas.DrawImage(image, SKRect.Create(width, height), SoftSampling, _multiplyPaint);
+            }
+
+            for (int i = 0; i < lights.Count; i++) DrawSpot(canvas, lights[i], snapshot.ActiveCamera, .7f, .3f);
+        }
+
+        private void DrawSpot(SKCanvas canvas, in RenderSnapshot.LightData light, RenderSnapshot.CameraData? camera, float reach, float strength)
+        {
+            float halfWidth = options.VirtualWidth / 2, halfHeight = options.VirtualHeight / 2;
+            float x = (float)light.Position.X, y = (float)light.Position.Y, radius = light.Radius * reach;
+            if (camera is { } view)
+            {
+                x = (x - Whole((float)view.Position.X)) * view.Zoom + halfWidth;
+                y = (y - Whole((float)view.Position.Y)) * view.Zoom + halfHeight;
+                radius *= view.Zoom;
+            }
+
+            x = (x - halfWidth) * cameraEffect.Zoom + halfWidth + cameraEffect.Offset.X;
+            y = (y - halfHeight) * cameraEffect.Zoom + halfHeight + cameraEffect.Offset.Y;
+            radius *= cameraEffect.Zoom;
+            if (light.Flicker > 0)
+            {
+                float time = effectTime + light.EntityId * 1.37f;
+                float waver = .5f + .3f * MathF.Sin(time * 11.3f) + .2f * MathF.Sin(time * 23.7f + 1);
+                strength *= 1 - light.Flicker * waver;
+                radius *= 1 - light.Flicker * .25f * waver;
+            }
+
+            if (x + radius < 0 || y + radius < 0 || x - radius > options.VirtualWidth || y - radius > options.VirtualHeight) return;
+            _lightPaint.ColorFilter = TintFor(light.Color);
+            _lightPaint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * Math.Clamp(strength * light.Strength, 0, 1)));
+            canvas.DrawImage(Spot.Value, SKRect.Create(x - radius, y - radius, radius * 2, radius * 2), SoftSampling, _lightPaint);
+        }
+
+        private SKColorFilter TintFor(SKColor color) => FilterFor(_tints, color.WithAlpha(255), SKBlendMode.Modulate);
+
+        private readonly Dictionary<SKColor, SKColorFilter> _tints = [];
+        private readonly SKPaint _lightPaint = new() { BlendMode = SKBlendMode.Plus };
+        private static readonly SKPaint _multiplyPaint = new() { BlendMode = SKBlendMode.Modulate };
+        private static readonly SKSamplingOptions NearestSampling = new(SKFilterMode.Nearest, SKMipmapMode.None);
+        private SKSamplingOptions Sampling => options.PixelArt ? NearestSampling : _animationSampling;
+
+        // Between two pixels a picture of pixels shimmers while it moves.
+        private float Whole(float value) => options.PixelArt ? MathF.Round(value) : value;
 
         private readonly Action<SKCanvas> drawBright;
         private RenderSnapshot drawingSnapshot = RenderSnapshot.Empty;
@@ -277,6 +418,7 @@ namespace GameEngine.Core.Systems
                     backgroundEffects.DrawBackground(canvas, effectFrame, stats);
                     if (stats is not null) stats.BackgroundTicks = Stopwatch.GetTimestamp() - backgroundBegan;
                 }
+                int still = canvas.Save();
                 canvas.Translate(options.VirtualWidth / 2 + cameraEffect.Offset.X, options.VirtualHeight / 2 + cameraEffect.Offset.Y);
                 canvas.Scale(cameraEffect.Zoom);
                 canvas.Translate(-options.VirtualWidth / 2, -options.VirtualHeight / 2);
@@ -287,7 +429,7 @@ namespace GameEngine.Core.Systems
                 {
                     canvas.Translate(options.VirtualWidth / 2, options.VirtualHeight / 2);
                     canvas.Scale(camera.Zoom, camera.Zoom);
-                    canvas.Translate(-((float)camera.Position.X), -((float)camera.Position.Y));
+                    canvas.Translate(-Whole((float)camera.Position.X), -Whole((float)camera.Position.Y));
                 }
                 long entitiesBegan = stats is null ? 0 : Stopwatch.GetTimestamp();
                 DrawSnapshotEntries(canvas, snapshot, activeCamera, stats);
@@ -299,6 +441,9 @@ namespace GameEngine.Core.Systems
                 if (stats is not null) stats.SetLayerCount(layerEffects?.Layers.Length ?? 0);
                 layerEffects?.DrawLayers(canvas, effectFrame, drawBright, stats);
                 drawingSnapshot = RenderSnapshot.Empty;
+                canvas.RestoreToCount(still);
+                DrawLight(canvas, snapshot, stats);
+                if (snapshot.HasOnScreen) DrawSnapshotEntries(canvas, snapshot, null, stats, onScreen: true);
                 canvas.Restore();
 
                 if (options.DrawFps)
@@ -324,7 +469,7 @@ namespace GameEngine.Core.Systems
         // ── Snapshot-based rendering ────────────────────────────────────────
 
         private void DrawSnapshotEntries(SKCanvas canvas, RenderSnapshot snapshot,
-            RenderSnapshot.CameraData? camera, RenderStatsCollector? stats)
+            RenderSnapshot.CameraData? camera, RenderStatsCollector? stats, bool onScreen = false)
         {
             ReadOnlySpan<RenderSnapshot.Entry> entries = snapshot.Entries;
 
@@ -348,10 +493,11 @@ namespace GameEngine.Core.Systems
             }
 
             int batchIndex = 0;
-            var batches = snapshot.AtlasBatches;
+            var batches = onScreen ? [] : snapshot.AtlasBatches;
             for (int i = 0; i < entries.Length; i++)
             {
                 ref readonly var entry = ref entries[i];
+                if (entry.Transform.OnScreen != onScreen) continue;
                 while (batchIndex < batches.Length && batches[batchIndex].Layer < entry.Layer)
                     DrawAtlasBatch(canvas, batches[batchIndex++], stats);
 
@@ -372,13 +518,7 @@ namespace GameEngine.Core.Systems
                 // Draw text
                 if (entry.Text is { ShouldDraw: true } text)
                 {
-                    _textFont.Size = text.Size;
-                    canvas.DrawText(text.Text,
-                        (float)entry.Transform.Position.X,
-                        (float)entry.Transform.Position.Y,
-                        text.TextAlign,
-                        _textFont,
-                        text.Paint);
+                    DrawSnapshotText(canvas, entry, text);
                     if (stats is not null) stats.TextDraws++;
                     drawn = true;
                 }
@@ -411,7 +551,7 @@ namespace GameEngine.Core.Systems
         {
             if (!options.DrawAnimations || batch.Count == 0 || batch.Texture.Handle == IntPtr.Zero) return;
             canvas.DrawAtlas(batch.Texture, batch.Sources, batch.Matrices, batch.Tints,
-                SKBlendMode.Modulate, _animationSampling,
+                SKBlendMode.Modulate, Sampling,
                 batch.Blend == SpriteBlend.Additive ? _additivePaint : _animationPaint);
             if (stats is not null)
             {
@@ -421,6 +561,39 @@ namespace GameEngine.Core.Systems
         }
 
         private static readonly SKPaint _additivePaint = new() { BlendMode = SKBlendMode.Plus };
+
+        private void DrawSnapshotText(SKCanvas canvas, in RenderSnapshot.Entry entry, in RenderSnapshot.TextData text)
+        {
+            bool isPixelFont = text.IsPixelFont ?? options.PixelArt;
+            float x = (float)entry.Transform.Position.X, y = (float)entry.Transform.Position.Y;
+            if (text.Shadow is { } shadow)
+            {
+                _shadowPaint.Color = shadow;
+                _shadowPaint.IsAntialias = !isPixelFont;
+                float by = isPixelFont ? PixelFont.ScaleFor(text.Size) : MathF.Max(1, text.Size / 12);
+                DrawLetters(canvas, text, isPixelFont, x + by, y + by, _shadowPaint);
+            }
+
+            DrawLetters(canvas, text, isPixelFont, x, y, text.Paint);
+        }
+
+        private void DrawLetters(SKCanvas canvas, in RenderSnapshot.TextData text, bool isPixelFont, float x, float y, SKPaint paint)
+        {
+            if (isPixelFont)
+            {
+                // Smoothed edges would put half pixels around every letter.
+                _pixelPaint.Color = paint.Color;
+                PixelFont.Draw(canvas, text.Text, x, y, text.Size, text.TextAlign, _pixelPaint);
+                return;
+            }
+
+            _textFont.Size = text.Size;
+            canvas.DrawText(text.Text, x, y, text.TextAlign, _textFont, paint);
+        }
+
+        private readonly SKPaint _shadowPaint = new();
+        private readonly SKPaint _pixelPaint = new() { IsAntialias = false };
+        private readonly SKPaint _changedPaint = new() { IsAntialias = true };
 
         private bool DrawSnapshotAnimation(SKCanvas canvas,
             in RenderSnapshot.Entry entry, in RenderSnapshot.AnimationData anim)
@@ -437,12 +610,17 @@ namespace GameEngine.Core.Systems
             if (anim.Texture.Handle == IntPtr.Zero)
                 return false;
 
-            Vec2 center = FindEntryCenter(entry);
+            Vec2 center = FindEntryCenter(entry) + anim.Offset;
+            if (options.PixelArt && entry.Transform.Rotation == 0)
+            {
+                double halfWidth = frameWidth * Math.Abs(scale.X) / 2, halfHeight = frameHeight * Math.Abs(scale.Y) / 2;
+                center = new Vec2(Math.Round(center.X - halfWidth) + halfWidth, Math.Round(center.Y - halfHeight) + halfHeight);
+            }
 
             canvas.Save();
             canvas.Translate((float)center.X, (float)center.Y);
             canvas.RotateDegrees((float)entry.Transform.Rotation);
-            canvas.Scale((float)scale.X, (float)scale.Y);
+            canvas.Scale((float)scale.X * (anim.FlipX ? -1 : 1), (float)scale.Y * (anim.FlipY ? -1 : 1));
 
             SKRect destRect = new SKRect(
                 -(frameWidth / 2),
@@ -456,9 +634,32 @@ namespace GameEngine.Core.Systems
                 image = SKImage.FromBitmap(anim.Texture);
                 images.Add(anim.Texture, image);
             }
-            canvas.DrawImage(image, anim.SourceRect, destRect, _animationSampling, _animationPaint);
+            var paint = _animationPaint;
+            if (anim.Flash is not null || anim.Opacity < 1)
+            {
+                paint = _changedPaint;
+                paint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * anim.Opacity));
+                paint.ColorFilter = anim.Flash is { } flash ? FlashFor(flash) : null;
+            }
+            canvas.DrawImage(image, anim.SourceRect, destRect, Sampling, paint);
             canvas.Restore();
             return true;
+        }
+
+        private readonly Dictionary<SKColor, SKColorFilter> _flashes = [];
+        private SKColorFilter FlashFor(SKColor color) => FilterFor(_flashes, color, SKBlendMode.SrcIn);
+
+        // A game may fade a color through every shade there is, so old filters have to go at some point.
+        private static SKColorFilter FilterFor(Dictionary<SKColor, SKColorFilter> made, SKColor color, SKBlendMode mode)
+        {
+            if (made.TryGetValue(color, out var filter)) return filter;
+            if (made.Count >= 256)
+            {
+                foreach (var old in made.Values) old.Dispose();
+                made.Clear();
+            }
+
+            return made[color] = SKColorFilter.CreateBlendMode(color, mode);
         }
 
         private static Vec2 FindEntryCenter(in RenderSnapshot.Entry entry) =>
@@ -480,7 +681,7 @@ namespace GameEngine.Core.Systems
             if (entry.Animation is { ShouldDraw: true } animation)
             {
                 bounds = SpriteGeometry.Union(bounds, SpriteGeometry.SpriteBounds(
-                    SpriteGeometry.Center(position, boxSize),
+                    SpriteGeometry.Center(position, boxSize) + animation.Offset,
                     new Vec2(animation.SourceRect.Width, animation.SourceRect.Height),
                     entry.Transform.Scale,
                     entry.Transform.Rotation));
@@ -536,7 +737,7 @@ namespace GameEngine.Core.Systems
             var entries = snapshot.Entries;
             for (int i = entries.Length - 1; i >= 0; i--)
             {
-                if (Contains(entries[i], worldPoint))
+                if (!entries[i].Transform.OnScreen && Contains(entries[i], worldPoint))
                     return entries[i].EntityId;
             }
 
@@ -551,7 +752,7 @@ namespace GameEngine.Core.Systems
             if (entry.Animation is { ShouldDraw: true } animation
                 && SpriteGeometry.SpriteContains(
                     worldPoint,
-                    SpriteGeometry.Center(position, boxSize),
+                    SpriteGeometry.Center(position, boxSize) + animation.Offset,
                     new Vec2(animation.SourceRect.Width, animation.SourceRect.Height),
                     entry.Transform.Scale,
                     entry.Transform.Rotation))
@@ -608,6 +809,10 @@ namespace GameEngine.Core.Systems
                 _textFont.Dispose();
                 sceneSurface?.Dispose();
                 postSurface?.Dispose();
+                largeSurface?.Dispose();
+                lightSurface?.Dispose();
+                foreach (var filter in _tints.Values.Concat(_flashes.Values)) filter.Dispose();
+                foreach (var paint in new[] { _lightPaint, _shadowPaint, _pixelPaint, _changedPaint }) paint.Dispose();
             }
             GC.SuppressFinalize(this);
         }
@@ -673,6 +878,20 @@ namespace GameEngine.Core.Systems
                 maxRenderWidth = value;
             }
         }
+
+        /// <summary>
+        /// Draws the scene at its own size, one pixel for one, and then makes it larger with hard edges. Give the scene a
+        /// small VirtualWidth and VirtualHeight, such as 480 by 270. Text is drawn in pixel letters, and everything
+        /// lands on whole pixels.
+        /// </summary>
+        public bool PixelArt { get; set; }
+
+        /// <summary>How dark it is where no CLight reaches: 0 is as painted, 1 is DarknessColor alone.</summary>
+        public double Darkness { get; set; }
+
+        /// <summary>The color of the dark. A deep blue looks like night, black like a cellar.</summary>
+        public SKColor DarknessColor { get; set; } = new(0x10, 0x12, 0x28);
+
         public Action<DrawMeasurement>? DrawMeasured { get; set; }
         public RenderStatsHandler? DrawStats { get; set; }
         public RenderEffects? Effects { get; set; }

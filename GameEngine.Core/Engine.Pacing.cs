@@ -147,11 +147,13 @@ public partial class Engine
         var gravity = EntityManager.GetEntitiesWithComponents<CGravity, CTransform>();
         for (int i = 0; i < gravity.Count; i++)
             if (gravity[i].Item2.Acceleration != 0) return FrameActivity.Active;
+        foreach (var (_, light) in EntityManager.GetEntitiesWithComponents<CLight>())
+            if (light.Flicker > 0 && light.Strength > 0) return FrameActivity.Active;
         var animations = EntityManager.GetEntitiesWithComponent<CAnimation>();
         for (int i = 0; i < animations.Count; i++)
         {
             var animation = animations[i].GetComponent<CAnimation>();
-            if (animation.ShouldDraw && animation.Animation.frames > 1 && animation.Animation.delay > 0)
+            if (animation.IsFlashing || animation.ShouldDraw && animation.Animation.frames > 1 && animation.Animation.delay > 0)
                 return FrameActivity.Active;
         }
         return activity;

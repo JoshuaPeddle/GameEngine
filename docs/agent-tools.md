@@ -92,7 +92,7 @@ Arguments:
 
 Look up the engine. *reads.*
 
-Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.
+Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'look' (read it before the first scene too: a polished game with pixel art, light, animation and a HUD, as a complete example), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.
 
 Arguments:
 
@@ -198,7 +198,7 @@ Arguments:
 
 Edit or create a level. *can replace or delete.*
 
-Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked \*: CTransform (position\*, velocity, scale, rotation, layer); CBoundingBox (size\*, blockVision\*, blockMovement\*); CAnimation (animationName\*); CInput; CMovement (speed\*, maxSpeed\*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { "x": 0, "y": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box. Example: {"level":"level2","create":true,"changes":[{"action":"map","map":{"tileSize":32,"rows":["########","#..o...#","########"],"legend":{"#":{"tag":"wall","components":[{"type":"CAnimation","animationName":"Block"},{"type":"CBoundingBox","size":{"x":32,"y":32},"blockMovement":true}]},"o":{"tag":"pickup","components":[{"type":"CAnimation","animationName":"Pickup"},{"type":"CBoundingBox","size":{"x":16,"y":16}}]}}}},{"action":"add","tag":"sign","components":[{"type":"CTransform","position":{"x":48,"y":48}}]}]}
+Changes a level's entities and components, or makes a new level. All changes in one call are made together or not at all, checked by the engine's own rules, and undone as one. Components, with required properties marked \*: CTransform (position\*, velocity, scale, rotation, layer, onScreen); CBoundingBox (size\*, blockVision\*, blockMovement\*); CAnimation (animationName\*, flipX); CLight (radius, color, strength, flicker); CInput; CMovement (speed\*, maxSpeed\*); CText (text, size); CCamera (position, zoom); CGravity (acceleration). Vectors are { "x": 0, "y": 0 } in virtual pixels from the top left, y down. A position is the top left of the bounding box, or the sprite's centre when there is no box. Example: {"level":"level2","create":true,"changes":[{"action":"map","map":{"tileSize":32,"rows":["########","#..o...#","########"],"legend":{"#":{"tag":"wall","components":[{"type":"CAnimation","animationName":"Block"},{"type":"CBoundingBox","size":{"x":32,"y":32},"blockMovement":true}]},"o":{"tag":"pickup","components":[{"type":"CAnimation","animationName":"Pickup"},{"type":"CBoundingBox","size":{"x":16,"y":16}}]}}}},{"action":"add","tag":"sign","components":[{"type":"CTransform","position":{"x":48,"y":48}}]}]}
 
 Arguments:
 

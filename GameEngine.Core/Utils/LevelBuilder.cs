@@ -93,6 +93,17 @@ namespace GameEngine.Core.Utils
             });
         }
 
+        public EntityBuilder AddLight(double radius = 100, string color = "#ffe0b0", double strength = 1, double flicker = 0)
+        {
+            return AddComponent("CLight", new Dictionary<string, object>
+            {
+                ["radius"] = radius,
+                ["color"] = color,
+                ["strength"] = strength,
+                ["flicker"] = flicker
+            });
+        }
+
         public EntityBuilder AddGravity(double acceleration = 200)
         {
             return AddComponent("CGravity", new Dictionary<string, object>

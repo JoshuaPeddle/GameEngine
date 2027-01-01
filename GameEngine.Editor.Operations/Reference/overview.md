@@ -2,7 +2,9 @@ A game is a C# library with one or more scenes, levels in JSON, and assets named
 
 A scene builds entities in Initialize and reacts in Update. Entities are bags of components; the engine's systems move, collide and draw them. Each tick runs input, movement, physics, animation and particles, then the scene's Update, so collisions are already resolved when Update sees them.
 
-Complete example, a paddle that catches falling coins until one is missed:
+How a game is made to look good, with pixel art, light, sparks and a HUD, is in 'look'. Read it before you write the first scene, because it decides how the scene is built.
+
+Complete example of the basics, a paddle that catches falling coins until one is missed:
 
 using GameEngine.Core;
 using GameEngine.Core.Components;
@@ -102,7 +104,7 @@ Things that surprise people:
 - A sprite is drawn at the size of its picture. CTransform.Scale is a factor and not a size: a 64x64 picture with Scale = new Vec2(4, 4) is drawn at 256x256. It grows about its middle, and the box stays as it is. So a full-screen picture of 320x180 on a screen of 1280x720 takes 4, and only a picture of 1x1 pixel takes the size of the screen.
 - Text needs a CTransform; it is centred on the position horizontally, and the position is its baseline.
 - New entities appear in queries from the next tick, and destroyed ones leave them at the end of this one. Queries only ever return active entities.
-- Draw order is CTransform.Layer, then order of creation.
+- Draw order is CTransform.Layer, then order of creation. With OnScreen = true an entity is drawn over the world, where the camera and the darkness do not reach it: use it for scores and hearts.
 - Do not name a type or namespace of the game Input, Audio or Entities: inside a scene those are its properties.
 - A scene that throws stops the engine; it does not throw out of a test or a tick by itself.
 - Public number, text, flag and vector properties of the scene are reported while playing, which makes state like Points easy to check. So is anything written with Console.WriteLine.
@@ -114,6 +116,7 @@ Before you say that a game is done:
 - Play it as its player will, from the first screen to the end and into a second round. Use every key and touch it has, also the wrong ones, and hold them down.
 - Show that the goal can be reached: by a play that reaches it, or a test that does.
 - Read the numbers. Does each rule pay what it says? 3 / 10 is 0 between two whole numbers, and a bonus made that way is never paid.
+- Look at your own screenshot as a stranger would. Can you tell walls from floor at once? Is the hero as large as the space it moves in? Would you want to play this?
 - Ask what a person can see. A moment to act has to be visible before it comes, and the first screen has to say what to do.
 - Something made in the last tick of a round is not found by the clean-up of that tick.
 - Then say what you saw, what you did not check, and nothing you did not see.

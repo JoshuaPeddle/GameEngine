@@ -23,4 +23,6 @@ Every version of a new game plays sound: WAV, OGG and MP3 on the desktop, WAV an
 Images can also be drawn in code: make an SKBitmap with an SKCanvas and use new CAnimation(new Animation(bitmap, 1, 0)). Keep such bitmaps for as long as the game runs.
 This is SkiaSharp 4, which differs from older descriptions: engine_reference knows its types too (SKCanvas, SKPaint, SKPathBuilder). DrawOval(cx, cy, rx, ry) takes a middle and radii, not corners; DrawOval(SKRect, paint) takes a box. An outline needs Style = SKPaintStyle.Stroke; StrokeWidth alone still fills.
 
-A picture made anew each tick, for a renderer of your own: keep one SKBitmap at a low resolution, write its pixels through GetPixelSpan(), call NotifyPixelsChanged(), and show it on one entity in the middle of the screen with CTransform.Scale, a factor, to size it up: screen width / bitmap width. That is cheaper than drawing it into a second, larger bitmap first.
+Scenery by code is easier with PixelCanvas, which paints pixels, ovals, rows of characters, letters and glow, and becomes a picture with ToAnimation(). See 'look'.
+
+A picture can also be made anew each tick, by writing into SKBitmap.GetPixelSpan() and calling NotifyPixelsChanged(). That is for what cannot be built from entities, such as the view of a first-person maze or a simulation of sand. For rooms, platforms and everything else seen from above or from the side it throws away most of the engine: 'look' shows how to get the same picture with entities.

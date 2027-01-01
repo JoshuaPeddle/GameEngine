@@ -138,7 +138,7 @@ internal sealed class ProjectOperations(EditorSession session)
         [.. settings.Where(change => icon.All(other => other.Path != change.Path)), .. icon];
 
     [Operation("engine_reference", "Look up the engine", ReadOnly = true, Idempotent = true)]
-    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.")]
+    [Description("Explains how to write games for this engine. Topics: 'overview' (start here: how a game fits together, with a complete example scene), 'look' (read it before the first scene too: a polished game with pixel art, light, animation and a HUD, as a complete example), 'components', 'input', 'physics', 'levels', 'assets', 'testing', 'effects', 'types' (every public type). Or give type names, such as Entity or CameraEffects, for their public members; SkiaSharp's types are here too. Ask for everything you need at once.")]
     public OperationResult Reference(
         [Also("topic", "types", "names", "type")] [Description("Topics and type names, like [\"overview\", \"input\", \"CText\"].")] string[] topics)
     {

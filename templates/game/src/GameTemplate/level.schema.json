@@ -97,6 +97,9 @@
           "$ref": "#/$defs/CAnimation"
         },
         {
+          "$ref": "#/$defs/CLight"
+        },
+        {
           "$ref": "#/$defs/CInput"
         },
         {
@@ -149,6 +152,10 @@
         "layer": {
           "type": "integer",
           "description": "Draw order within the scene; defaults to 0."
+        },
+        "onScreen": {
+          "type": "boolean",
+          "description": "Drawn on the screen and not in the world, for a score or hearts; defaults to false."
         }
       }
     },
@@ -205,6 +212,44 @@
         "animationName": {
           "type": "string",
           "description": "Name of an Animation entry in the asset manifest."
+        },
+        "flipX": {
+          "type": "boolean",
+          "description": "Mirrored left to right; defaults to false."
+        }
+      }
+    },
+    "CLight": {
+      "title": "CLight",
+      "description": "Light around the entity, which also holds back the scene\u0027s darkness.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "CLight"
+        },
+        "$comment": {
+          "type": "string",
+          "description": "Ignored by the loader."
+        },
+        "radius": {
+          "type": "number",
+          "description": "How far it reaches in virtual pixels; defaults to 100."
+        },
+        "color": {
+          "type": "string",
+          "description": "Color like #ffb060; defaults to a warm white."
+        },
+        "strength": {
+          "type": "number",
+          "description": "From 0, off, to 1, full; defaults to 1."
+        },
+        "flicker": {
+          "type": "number",
+          "description": "How much it wavers like a flame, from 0 to 1; defaults to 0."
         }
       }
     },

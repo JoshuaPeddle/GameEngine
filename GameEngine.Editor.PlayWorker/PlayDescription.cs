@@ -165,6 +165,66 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         }
     }
 
+    /// <summary>
+    /// What collides and can be seen to, but is drawn far larger than its box. Heroes then stand in walls,
+    /// and nobody can tell what will hit them. Only what is painted counts, not the clear margin around it.
+    /// </summary>
+    public IEnumerable<string> LargerThanTheyAre()
+    {
+        const double far = 2;
+        const int small = 12;
+        foreach (var group in engine.EntityManager.GetEntities().GroupBy(entity => entity.Tag))
+        {
+            if (group.First() is not { } entity || Drawn(entity) is not { } drawn || !entity.TryGetComponent<CBoundingBox>(out var box) || box.Width < small || box.Height < small)
+                continue;
+
+            var painted = Painted(entity.GetComponent<CAnimation>(), drawn);
+            if (painted.Width < far * box.Width || painted.Height < far * box.Height)
+                continue;
+
+            var scale = entity.GetComponent<CTransform>().Scale;
+            yield return string.Create(CultureInfo.InvariantCulture,
+                $"'{group.Key}' is seen {painted.Width:0}x{painted.Height:0}, but its box is {box.Width:0}x{box.Height:0}, so it overlaps walls and is hit by what does not seem to touch it. ")
+                + (scale.X != 1 || scale.Y != 1
+                    ? string.Create(CultureInfo.InvariantCulture, $"Its picture is {entity.GetComponent<CAnimation>().Animation.frameWidth}x{entity.GetComponent<CAnimation>().Animation.frameHeight}, and CTransform.Scale multiplies that by {scale.X:0.##}. Leave the scale at 1, or make the box fit.")
+                    : "Draw the picture smaller, or make the box fit.");
+        }
+    }
+
+    private static SKRect Painted(CAnimation picture, SKRect drawn)
+    {
+        var frame = picture.GetSourceRect();
+        int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1;
+        for (int y = (int)frame.Top; y < (int)frame.Bottom; y++)
+            for (int x = (int)frame.Left; x < (int)frame.Right; x++)
+                if (picture.Texture.GetPixel(x, y).Alpha > 40)
+                {
+                    left = Math.Min(left, x);
+                    right = Math.Max(right, x);
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+
+        return right < 0 ? SKRect.Empty : SKRect.Create((right - left + 1) * drawn.Width / frame.Width, (bottom - top + 1) * drawn.Height / frame.Height);
+    }
+
+    /// <summary>A game that is one picture, painted by its own code. The engine has nothing to work with then.</summary>
+    public IEnumerable<string> PaintedInOne()
+    {
+        const int hardlyAny = 2;
+        var entities = engine.EntityManager.GetEntities();
+        if (entities.Count > hardlyAny)
+            yield break;
+
+        foreach (var entity in entities)
+        {
+            if (Drawn(entity) is { } drawn && !entity.GetComponent<CAnimation>().Texture.IsImmutable
+                && drawn.Width > .8 * scene.VirtualWidth && drawn.Height > .8 * scene.VirtualHeight)
+                yield return $"The whole game is one picture on '{entity.Tag}'. If its code paints that anew every tick, the engine cannot move, collide, sort or light anything in it, levels and the editor stay empty, and it stutters in a browser. "
+                    + "engine_reference 'look' has a complete scene that looks as good with entities: paint what stands still once, with PixelCanvas, and give the rest entities of their own.";
+        }
+    }
+
     /// <summary>Velocities that nothing acts on. The game runs, and what should fly stands still.</summary>
     public IEnumerable<string> NotMoving() =>
         engine.EntityManager.GetEntities()

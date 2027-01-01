@@ -10,6 +10,12 @@
 
         public int Layer = 0;
 
+        /// <summary>
+        /// Drawn on the screen and not in the world, for a score or hearts: the camera does not move it, no light
+        /// or darkness reaches it, and it lies over everything that is in the world.
+        /// </summary>
+        public bool OnScreen = false;
+
         public CTransform(Vec2 position)
         {
             Position = position;

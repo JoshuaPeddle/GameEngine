@@ -19,7 +19,8 @@ namespace GameEngine.Core.Components
                     { "CMovement", CreateCMovement },
                     { "CText", CreateCText },
                     { "CCamera", CreateCCamera },
-                    { "CGravity", CreateCGravity }
+                    { "CGravity", CreateCGravity },
+                    { "CLight", CreateCLight }
                 };
         }
 
@@ -41,7 +42,8 @@ namespace GameEngine.Core.Components
                 Velocity = data.Vector("velocity", new Vec2(0, 0)),
                 Scale = data.Vector("scale", new Vec2(1, 1)),
                 Rotation = data.Number("rotation"),
-                Layer = data.Integer("layer")
+                Layer = data.Integer("layer"),
+                OnScreen = data.Boolean("onScreen")
             };
 
             return transform;
@@ -60,6 +62,21 @@ namespace GameEngine.Core.Components
         private static Component CreateCGravity(ComponentReader data) =>
             new CGravity { Acceleration = data.Number("acceleration", 200) };
 
+        private static Component CreateCLight(ComponentReader data)
+        {
+            var light = new CLight
+            {
+                Radius = data.Number("radius", 100),
+                Strength = data.Number("strength", 1),
+                Flicker = data.Number("flicker")
+            };
+            string color = data.Text("color");
+            if (color.Length > 0)
+                light.Color = SkiaSharp.SKColor.TryParse(color, out var parsed) ? parsed
+                    : throw new LevelSchemaException($"Component 'CLight' has the color '{color}', which is not one like #ffb060.");
+            return light;
+        }
+
         private Component CreateCAnimation(ComponentReader data)
         {
             var animationName = data.Text("animationName");
@@ -67,7 +84,7 @@ namespace GameEngine.Core.Components
                 throw new LevelSchemaException(
                     $"Component 'CAnimation' needs animation '{animationName}', but this loader was built without assets.");
 
-            return new CAnimation(assets.GetAnimation(animationName));
+            return new CAnimation(assets.GetAnimation(animationName)) { FlipX = data.Boolean("flipX") };
         }
 
         private static Component CreateCBoundingBox(ComponentReader data) =>

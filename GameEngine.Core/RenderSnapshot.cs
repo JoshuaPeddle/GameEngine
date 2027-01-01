@@ -23,9 +23,11 @@ public sealed partial class RenderSnapshot
         public readonly Vec2 Position;
         public readonly Vec2 Scale;
         public readonly double Rotation;
+        public readonly bool OnScreen;
 
         public TransformData(CTransform t)
         {
+            OnScreen = t.OnScreen;
             Position = t.Position;
             Scale = t.Scale;
             Rotation = t.Rotation;
@@ -37,9 +39,19 @@ public sealed partial class RenderSnapshot
         public readonly SKBitmap Texture;
         public readonly SKRect SourceRect;
         public readonly bool ShouldDraw;
+        public readonly bool FlipX;
+        public readonly bool FlipY;
+        public readonly Vec2 Offset;
+        public readonly float Opacity;
+        public readonly SKColor? Flash;
 
         public AnimationData(CAnimation a)
         {
+            FlipX = a.FlipX;
+            FlipY = a.FlipY;
+            Offset = a.Offset;
+            Opacity = (float)Math.Clamp(a.Opacity, 0, 1);
+            Flash = a.IsFlashing ? a.FlashColor : null;
             Texture = a.Texture;
             SourceRect = a.GetSourceRect();
             ShouldDraw = a.ShouldDraw;
@@ -53,9 +65,13 @@ public sealed partial class RenderSnapshot
         public readonly float Size;
         public readonly SKTextAlign TextAlign;
         public readonly bool ShouldDraw;
+        public readonly bool? IsPixelFont;
+        public readonly SKColor? Shadow;
 
         public TextData(CText t)
         {
+            IsPixelFont = t.IsPixelFont;
+            Shadow = t.Shadow;
             Text = t.Text;
             Paint = t.Paint; // SKPaint is only read during render; safe to share
             Size = t.Size;
@@ -87,6 +103,8 @@ public sealed partial class RenderSnapshot
             Zoom = c.Zoom;
         }
     }
+
+    public readonly record struct LightData(int EntityId, Vec2 Position, float Radius, SKColor Color, float Strength, float Flicker);
 
     public readonly struct Entry
     {
@@ -124,6 +142,13 @@ public sealed partial class RenderSnapshot
 
     private static readonly Comparison<Entry> CompareLayers = LayerComparer.Instance.Compare;
 
+    private readonly List<LightData> _lights = [];
+    public IReadOnlyList<LightData> Lights => _lights;
+    internal void AddLight(in LightData light) => _lights.Add(light);
+
+    /// <summary>Whether anything is drawn on the screen and not in the world.</summary>
+    public bool HasOnScreen { get; private set; }
+
     private Entry[] _entries = [];
     private int _count;
 
@@ -152,6 +177,8 @@ public sealed partial class RenderSnapshot
             Array.Clear(_entries, 0, _count);
 
         _count = 0;
+        _lights.Clear();
+        HasOnScreen = false;
         ResetAtlasBatches();
         ActiveCamera = null;
     }
@@ -163,6 +190,7 @@ public sealed partial class RenderSnapshot
             Array.Resize(ref _entries, _entries.Length == 0 ? 16 : _entries.Length * 2);
 
         _entries[_count++] = entry;
+        HasOnScreen |= entry.Transform.OnScreen;
     }
 
     /// <summary>Engine thread: record the camera to render through.</summary>

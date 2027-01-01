@@ -8,6 +8,15 @@ namespace GameEngine.Core.Components
         public float Size { get; set; } = 24;
         public SKTextAlign TextAlign { get; set; } = SKTextAlign.Center;
 
+        /// <summary>
+        /// Pixel letters instead of the system's. Left alone, they are used when RenderOptions.PixelArt is on.
+        /// Their sizes go in steps of 8.
+        /// </summary>
+        public bool? IsPixelFont { get; set; }
+
+        /// <summary>A shadow below and right of the letters, which keeps them readable on any background.</summary>
+        public SKColor? Shadow { get; set; }
+
         public CText() { }
 
         public CText(string text, int size)

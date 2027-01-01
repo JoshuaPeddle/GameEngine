@@ -563,6 +563,100 @@ public class EditorServerTests
         });
     }
 
+    // What assistants copy is what they read first, so the showpiece has to run as it is printed.
+    [Test]
+    public async Task ThePolishedExampleInTheReferenceRunsAndCanBeFinished()
+    {
+        var guide = (await _server.DoAsync("engine_reference", new { topics = new[] { "look" } }))["text"]!.GetValue<string>();
+        await _server.DoAsync("files_write", new { path = "src/Hopper/ClearingScene.cs", content = guide[guide.IndexOf("using GameEngine.Core;", StringComparison.Ordinal)..] });
+        var state = await _server.DoAsync("play_start", new { scene = "ClearingScene", view = new { tags = new[] { "wisp", "walker" } }, steps = new[] { new { ticks = 30 } } });
+        var notes = state["notes"];
+
+        // Walks to the nearest wisp until none is left, as a player would.
+        for (var turn = 0; turn < 120 && state["sceneState"]!["gathered"]!.GetValue<int>() < 7; turn++)
+        {
+            (double X, double Y) At(System.Text.Json.Nodes.JsonNode entity) => (entity["CTransform"]!["position"]!["x"]!.GetValue<double>(), entity["CTransform"]!["position"]!["y"]!.GetValue<double>());
+            var entities = state["entities"]!.AsArray();
+            var (x, y) = At(entities.Single(entity => entity!["tag"]!.GetValue<string>() == "walker")!);
+            var next = entities.Where(entity => entity!["tag"]!.GetValue<string>() == "wisp").Select(entity => At(entity!)).MinBy(at => Math.Abs(at.X - x) + Math.Abs(at.Y - y));
+            var keys = new List<string>();
+            if (Math.Abs(next.X - x) > 4) keys.Add(next.X > x ? "D" : "A");
+            if (Math.Abs(next.Y - y) > 4) keys.Add(next.Y > y ? "S" : "W");
+            state = await _server.DoAsync("play_step", new { view = new { tags = new[] { "wisp", "walker" } }, steps = new[] { new { hold = keys.ToArray(), ticks = 8 } } });
+        }
+
+        await _server.DoAsync("play_stop", new { });
+        await Undo();
+        Assert.Multiple(() =>
+        {
+            Assert.That(notes, Is.Null);
+            Assert.That(state["succeeded"]!.GetValue<bool>(), Is.True);
+            Assert.That(state["sceneState"]!["gathered"]!.GetValue<int>(), Is.EqualTo(7), state.ToJsonString());
+        });
+    }
+
+    // Seen in a match between assistants: a hero twice as large as the corridor it walks in.
+    [Test]
+    public async Task WhoIsDrawnFarLargerThanItsBoxIsNamed()
+    {
+        await WriteScene("Giants", """
+                private static CAnimation Picture(int size, int margin)
+                {
+                    var canvas = new PixelCanvas(size, size);
+                    canvas.Rect(margin, margin, size - 2 * margin, size - 2 * margin, SkiaSharp.SKColors.Green);
+                    return new(canvas.ToAnimation());
+                }
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    e.CreateEntity("slime").With(new CTransform(new Vec2(100, 50)) { Scale = new Vec2(2, 2) }).With(new CBoundingBox(new Vec2(24, 24), false, false)).With(Picture(32, 0));
+                    e.CreateEntity("bat").With(new CTransform(new Vec2(200, 50))).With(new CBoundingBox(new Vec2(24, 24), false, false)).With(Picture(64, 18));
+                    e.CreateEntity("coin").With(new CTransform(new Vec2(250, 90))).With(new CBoundingBox(new Vec2(24, 24), false, false)).With(Picture(30, 0));
+                }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Giants", steps = new[] { new { ticks = 2 } } });
+        await Undo();
+
+        var notes = state["notes"]!.AsArray().Select(note => note!.GetValue<string>()).ToArray();
+        Assert.That(notes, Has.Length.EqualTo(1), "the bat has only a clear margin around it");
+        Assert.That(notes[0], Does.StartWith("'slime' is seen 64x64, but its box is 24x24").And.Contain("multiplies that by 2"));
+    }
+
+    [Test]
+    public async Task AGameThatPaintsItselfIsShownTheOtherWay()
+    {
+        await WriteScene("Painter", """
+                private readonly SkiaSharp.SKBitmap screen = new(160, 90);
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r) =>
+                    e.CreateEntity("screen").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2)) { Scale = new Vec2(2, 2) }).With(new CAnimation(new Animation(screen, 1, 0)));
+                public override void Update(EntityManager e, SystemContainer s, double d) { screen.Erase(SkiaSharp.SKColors.Navy); screen.NotifyPixelsChanged(); }
+            """);
+
+        var state = await _server.DoAsync("play_start", new { scene = "Painter", steps = new[] { new { ticks = 2 } } });
+        var later = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
+        await Undo();
+
+        Assert.That(state["notes"]!.AsArray().Single()!.GetValue<string>(), Does.StartWith("The whole game is one picture on 'screen'").And.Contain("'look'"));
+        Assert.That(later["notes"], Is.Null, "once is enough");
+    }
+
+    // Counting to sixteen on every row goes wrong now and then, and the picture is nearly always right anyway.
+    [Test]
+    public async Task ARowThatIsOneTooShortIsFilledUp()
+    {
+        var palette = new Dictionary<string, string> { ["#"] = "#203040" };
+        var added = await _server.DoAsync("asset_add", new { name = "Odd", pixels = new { palette, scale = 1, frames = new[] { new[] { ".####.", "######", "#####", ".####.." } } } });
+        var refused = await _server.CallAsync("asset_add", new { name = "Torn", pixels = new { palette, scale = 1, frames = new[] { new[] { "######", "######", "##" } } } });
+        await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(added.ToJsonString(), Does.Contain("2 of 4 rows were not 6 characters long").And.Contain("frames[0][2] has 5"));
+            Assert.That(added.ToJsonString(), Does.Contain("6x4"), "the clear pixel that was too many is left out");
+            Assert.That(refused.IsError, Is.True);
+        });
+    }
+
     [Test]
     public async Task GameCodeCannotSeeTheClientsCredentials()
     {
