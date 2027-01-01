@@ -10,6 +10,8 @@ blockMovement means solid:
 - two solids separate, and one that is not moving stays put,
 - two non-solids only report the contact; use that for pickups, bullets and triggers.
 
+A contact stops only the direction that is blocked. A body runs along a floor at full speed, over the seams between tiles too, and slides down a wall it is held against, so neither needs code of your own.
+
 There is no bounce or friction. To bounce, set the velocity yourself in Update from VelocityA or VelocityB.
 
 CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall and to jump. To jump, set a negative Y velocity while it stands on something solid:
