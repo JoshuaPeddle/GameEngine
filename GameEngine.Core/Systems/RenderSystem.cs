@@ -255,15 +255,21 @@ namespace GameEngine.Core.Systems
             int saved = canvas.Save();
             try
             {
-                canvas.Clear(options.Effects?.Background?.Fallback ?? SKColors.White);
-                canvas.Translate(bounds.Left, bounds.Top);
-
                 var viewport = ViewportFor(new Vec2(bounds.Width, bounds.Height));
+
+                // A window of another shape than the game leaves bars beside it. They take the game's
+                // background color, or are black around the white a game without one is drawn on.
+                var background = options.Effects?.Background?.Fallback;
+                bool hasBars = viewport.OffsetX > 0.5 || viewport.OffsetY > 0.5;
+                canvas.Clear(background ?? (hasBars ? SKColors.Black : SKColors.White));
+                canvas.Translate(bounds.Left, bounds.Top);
 
                 canvas.Save();
                 canvas.Translate((float)viewport.OffsetX, (float)viewport.OffsetY);
                 canvas.Scale((float)viewport.ScaleX, (float)viewport.ScaleY);
                 canvas.ClipRect(new SKRect(0, 0, options.VirtualWidth, options.VirtualHeight));
+                if (background is null && hasBars)
+                    canvas.DrawColor(SKColors.White);
                 var effectFrame = new EffectFrame(effectTime, new SKSize(options.VirtualWidth, options.VirtualHeight), snapshot.ActiveCamera is { } active ? new SKPoint((float)active.Position.X, (float)active.Position.Y) : default);
                 if (options.Effects is { } backgroundEffects)
                 {

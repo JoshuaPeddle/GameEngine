@@ -96,7 +96,7 @@ A game made with an older engine may lack these. engine_reference describes the 
 Things that surprise people:
 - A sprite is drawn around its position, not down and right from it. A full-screen picture belongs at (VirtualWidth / 2, VirtualHeight / 2); at (0, 0) three quarters of it are off screen. With a CBoundingBox, the position is the top left of the box and the sprite is centred on the box.
 - Units are virtual pixels from the top left, y down, and seconds. The engine scales the scene to any window.
-- The background is white and text is black unless something else is drawn. For a coloured background, give a large entity a low Layer, or set Engine!.RenderOptions.Effects in Initialize (see 'effects').
+- The background is white and text is black unless something else is drawn. For a coloured background, give a large entity a low Layer, or set Engine!.RenderOptions.Effects in Initialize (see 'effects'). When the window has another shape than the game, the bars beside it are black, or the fallback color of that Background.
 - An FPS counter is drawn until the scene turns it off: Engine!.RenderOptions.DrawFps = false.
 - CMovement(speed, maxSpeed): speed is an acceleration, maxSpeed is the speed. With a speed of 0, keys and swipes do nothing. Velocity only moves an entity that has a CMovement, so a body that just flies takes new CMovement(0, itsTopSpeed). Without a CInput it keeps its velocity.
 - A sprite is drawn at the size of its picture. CTransform.Scale is a factor and not a size: a 64x64 picture with Scale = new Vec2(4, 4) is drawn at 256x256. It grows about its middle, and the box stays as it is. So a full-screen picture of 320x180 on a screen of 1280x720 takes 4, and only a picture of 1x1 pixel takes the size of the screen.
