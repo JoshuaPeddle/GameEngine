@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ matrix.version == 'fix' && '3a9194793ddca421ca88dcc05de01a85af75ebfc' || 'eddba17' }}
+          ref: ${{ matrix.version == 'fix' && '3a9194793ddca421ca88dcc05de01a85af75ebfc' || 'eddba17aeaa9ebcc6ddde938e9c2ec7839f3dc0b' }}
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
         with:
