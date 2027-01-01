@@ -250,7 +250,10 @@ namespace GameEngine.Core.Systems
                     var contact = _sweptContacts[n];
                     var at = _reached + (body.transform.Position - _reached) * contact.Entry;
                     double time = _elapsed + (1 - _elapsed) * contact.Entry;
-                    int other = _candidates[contact.Slot];
+
+                    // Taken before the contact is resolved, which may stop the other one as well.
+                    var (_, bbox, transform) = _colliders.Items[_candidates[contact.Slot]];
+                    var wall = PlaceAt(transform, time);
 
                     isBent = Meet(index, body, contact, at, time);
                     if (!isBent)
@@ -267,8 +270,7 @@ namespace GameEngine.Core.Systems
                     }
 
                     // Exactly at the face, so that rounding cannot leave the body a hair inside it.
-                    var (_, bbox, transform) = _colliders.Items[other];
-                    _reached = AgainstFace(at, body.bbox.Size, PlaceAt(transform, time), bbox.Size, contact);
+                    _reached = AgainstFace(at, body.bbox.Size, wall, bbox.Size, contact);
                     _elapsed = time;
                 }
             }

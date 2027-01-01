@@ -246,6 +246,20 @@ public class SlidingTests
         });
     }
 
+    [Test, Combinatorial]
+    public void TwoSolidsThatMeetEachGoOnFromWhereTheyMet([Values] bool isHeroFirst)
+    {
+        var world = new World(isHeroFirst, true).Box("other", 30, -4, 20, 44, velocity: new Vec2(-600, 0)).Box("still", 25.5, -26, 20, 20)
+            .Start(default, new Vec2(600, -600), size: new Vec2(20, 20));
+        world.Run(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.Touched, Is.EqualTo(new[] { "other" }));
+            Assert.That(world.Hero.Position.X, Is.EqualTo(5).Within(.001));
+            Assert.That(world.Hero.Position.Y, Is.EqualTo(-10).Within(.001));
+        });
+    }
+
     // The guide recommends one wide box for this. Made of tiles, the floor comes up into the body
     // before the step begins, and the side of the next tile then counts as a wall.
     [Test, Combinatorial]
