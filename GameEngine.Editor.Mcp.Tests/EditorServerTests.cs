@@ -656,18 +656,51 @@ public class EditorServerTests
     public async Task AGameThatPaintsItselfIsShownTheOtherWay()
     {
         await WriteScene("Painter", """
+                private int frame;
                 private readonly SkiaSharp.SKBitmap screen = new(160, 90);
                 public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r) =>
                     e.CreateEntity("screen").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2)) { Scale = new Vec2(2, 2) }).With(new CAnimation(new Animation(screen, 1, 0)));
-                public override void Update(EntityManager e, SystemContainer s, double d) { screen.Erase(SkiaSharp.SKColors.Navy); screen.NotifyPixelsChanged(); }
+                public override void Update(EntityManager e, SystemContainer s, double d) { screen.Erase(new SkiaSharp.SKColor((byte)++frame, 20, 60)); screen.NotifyPixelsChanged(); }
             """);
 
-        var state = await _server.DoAsync("play_start", new { scene = "Painter", steps = new[] { new { ticks = 2 } } });
+        var state = await _server.DoAsync("play_start", new { scene = "Painter", steps = new[] { new { ticks = 30 } } });
         var later = await _server.DoAsync("play_step", new { steps = new[] { new { ticks = 1 } } });
         await Undo();
 
         Assert.That(state["notes"]!.AsArray().Single()!.GetValue<string>(), Does.StartWith("The whole game is one picture on 'screen'").And.Contain("'look'"));
         Assert.That(later["notes"], Is.Null, "once is enough");
+    }
+
+    [Test]
+    public async Task ATitlePictureAndBoxesAtTheFeetAreFine()
+    {
+        await WriteScene("Title", """
+                private readonly SkiaSharp.SKBitmap art = new(320, 180);
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    art.Erase(SkiaSharp.SKColors.Navy);
+                    e.CreateEntity("backdrop").With(new CTransform(new Vec2(VirtualWidth / 2, VirtualHeight / 2)) { Scale = new Vec2(VirtualWidth / 320.0, VirtualHeight / 180.0) }).With(new CAnimation(new Animation(art, 1, 0)));
+                    e.CreateEntity("title").With(new CTransform(new Vec2(160, 90))).With(new CText("PRESS SPACE", 16));
+                }
+            """);
+        var title = await _server.DoAsync("play_start", new { scene = "Title", steps = new[] { new { ticks = 30 } } });
+        await WriteScene("Feet", """
+                public override void Initialize(EntityManager e, InputManager i, AudioSystem? a, Action<Scene?> r)
+                {
+                    var tree = new PixelCanvas(48, 64);
+                    tree.Rect(0, 0, 48, 64, SkiaSharp.SKColors.Green);
+                    e.CreateEntity("tree").With(new CTransform(new Vec2(100, 100))).With(new CBoundingBox(new Vec2(16, 12), false, true)).With(new CAnimation(tree.ToAnimation()) { Offset = new Vec2(0, -26) });
+                }
+            """);
+        var feet = await _server.DoAsync("play_start", new { scene = "Feet", steps = new[] { new { ticks = 2 } } });
+        for (var n = 0; n < 2; n++) await Undo();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(title["notes"], Is.Null, title.ToJsonString());
+            Assert.That(feet["notes"], Is.Null, feet.ToJsonString());
+            Assert.That(feet["entities"]![0]!["CAnimation"]!["drawn"]!["y"]!.GetValue<double>(), Is.EqualTo(106 - 32 - 26), "the offset counts");
+        });
     }
 
     // Counting to sixteen on every row goes wrong now and then, and the picture is nearly always right anyway.
@@ -677,10 +710,12 @@ public class EditorServerTests
         var palette = new Dictionary<string, string> { ["#"] = "#203040" };
         var added = await _server.DoAsync("asset_add", new { name = "Odd", pixels = new { palette, scale = 1, frames = new[] { new[] { ".####.", "######", "#####", ".####.." } } } });
         var refused = await _server.CallAsync("asset_add", new { name = "Torn", pixels = new { palette, scale = 1, frames = new[] { new[] { "######", "######", "##" } } } });
+        var empty = await _server.CallAsync("asset_add", new { name = "Gap", pixels = new { palette, scale = 1, frames = new[] { new[] { "######", "######", "", "############" } } } });
         await Undo();
 
         Assert.Multiple(() =>
         {
+            Assert.That(empty.IsError, Is.True, "an empty row is not one or two short");
             Assert.That(added.ToJsonString(), Does.Contain("2 of 4 rows were not 6 characters long").And.Contain("frames[0][2] has 5"));
             Assert.That(added.ToJsonString(), Does.Contain("6x4"), "the clear pixel that was too many is left out");
             Assert.That(refused.IsError, Is.True);

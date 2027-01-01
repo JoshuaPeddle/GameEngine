@@ -129,13 +129,14 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         return described;
     }
 
-    private static SKRect? Drawn(Entity entity)
+    internal static SKRect? Drawn(Entity entity)
     {
         if (!entity.TryGetComponent<CAnimation>(out var animation) || !animation.ShouldDraw || !entity.TryGetComponent<CTransform>(out var transform))
             return null;
 
         var size = SpriteGeometry.DrawSize(new Vec2(animation.Animation.frameWidth, animation.Animation.frameHeight), transform.Scale);
-        return SKRect.Create((float)(entity.Center.X - size.X / 2), (float)(entity.Center.Y - size.Y / 2), (float)size.X, (float)size.Y);
+        var middle = entity.Center + animation.Offset;
+        return SKRect.Create((float)(middle.X - size.X / 2), (float)(middle.Y - size.Y / 2), (float)size.X, (float)size.Y);
     }
 
     /// <summary>
@@ -179,7 +180,7 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
                 continue;
 
             var painted = Painted(entity.GetComponent<CAnimation>(), drawn);
-            if (painted.Width < far * box.Width || painted.Height < far * box.Height)
+            if (painted.Width < far * box.Width || painted.Height < far * box.Height || IsAtTheFeet(box, entity, painted))
                 continue;
 
             var scale = entity.GetComponent<CTransform>().Scale;
@@ -189,6 +190,13 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
                     ? string.Create(CultureInfo.InvariantCulture, $"Its picture is {entity.GetComponent<CAnimation>().Animation.frameWidth}x{entity.GetComponent<CAnimation>().Animation.frameHeight}, and CTransform.Scale multiplies that by {scale.X:0.##}. Leave the scale at 1, or make the box fit.")
                     : "Draw the picture smaller, or make the box fit.");
         }
+    }
+
+    // Seen from above and the front, as in most adventures, a box at the feet or the trunk is how it should be.
+    private static bool IsAtTheFeet(CBoundingBox box, Entity entity, SKRect painted)
+    {
+        var around = SpriteGeometry.BoxBounds(entity.GetComponent<CTransform>().Position, box.Size);
+        return Math.Abs(around.Bottom - painted.Bottom) <= .15 * painted.Height && Math.Abs(around.MidX - painted.MidX) <= .25 * painted.Width;
     }
 
     private static SKRect Painted(CAnimation picture, SKRect drawn)
@@ -205,24 +213,29 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
                     bottom = Math.Max(bottom, y);
                 }
 
-        return right < 0 ? SKRect.Empty : SKRect.Create((right - left + 1) * drawn.Width / frame.Width, (bottom - top + 1) * drawn.Height / frame.Height);
+        if (right < 0)
+            return SKRect.Empty;
+
+        float across = drawn.Width / frame.Width, down = drawn.Height / frame.Height;
+        float fromLeft = picture.FlipX ? frame.Right - 1 - right : left - frame.Left, fromTop = picture.FlipY ? frame.Bottom - 1 - bottom : top - frame.Top;
+        return SKRect.Create(drawn.Left + fromLeft * across, drawn.Top + fromTop * down, (right - left + 1) * across, (bottom - top + 1) * down);
     }
 
     /// <summary>A game that is one picture, painted by its own code. The engine has nothing to work with then.</summary>
-    public IEnumerable<string> PaintedInOne()
+    public IEnumerable<string> PaintedInOne(bool isRepainted)
+    {
+        if (isRepainted && WholePicture(engine, scene) is { } entity)
+            yield return $"The whole game is one picture on '{entity.Tag}', which its code paints anew again and again. The engine cannot move, collide, sort or light anything in it, levels and the editor stay empty, and it stutters in a browser. "
+                + "engine_reference 'look' has a complete scene that looks as good with entities: paint what stands still once, with PixelCanvas, and give the rest entities of their own.";
+    }
+
+    /// <summary>What fills the screen in a scene that has hardly anything else.</summary>
+    internal static Entity? WholePicture(Engine engine, Scene scene)
     {
         const int hardlyAny = 2;
         var entities = engine.EntityManager.GetEntities();
-        if (entities.Count > hardlyAny)
-            yield break;
-
-        foreach (var entity in entities)
-        {
-            if (Drawn(entity) is { } drawn && !entity.GetComponent<CAnimation>().Texture.IsImmutable
-                && drawn.Width > .8 * scene.VirtualWidth && drawn.Height > .8 * scene.VirtualHeight)
-                yield return $"The whole game is one picture on '{entity.Tag}'. If its code paints that anew every tick, the engine cannot move, collide, sort or light anything in it, levels and the editor stay empty, and it stutters in a browser. "
-                    + "engine_reference 'look' has a complete scene that looks as good with entities: paint what stands still once, with PixelCanvas, and give the rest entities of their own.";
-        }
+        return entities.Count > hardlyAny ? null : entities.FirstOrDefault(entity =>
+            Drawn(entity) is { } drawn && drawn.Width > .8 * scene.VirtualWidth && drawn.Height > .8 * scene.VirtualHeight);
     }
 
     /// <summary>Velocities that nothing acts on. The game runs, and what should fly stands still.</summary>

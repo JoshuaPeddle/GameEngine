@@ -94,12 +94,13 @@ public sealed record PixelArt : ITidied
         if (odd.Length == 0)
             return usual;
 
-        if (odd.FirstOrDefault(row => Math.Abs(row.Length - usual) > slip) is { Length: > 0 } far)
+        int torn = Array.FindIndex(odd, row => Math.Abs(row.Length - usual) > slip);
+        if (torn >= 0 && odd[torn] is var far)
             throw new OperationException($"pixels.frames[{far.Frame}][{far.Row}] is {far.Length} characters long, but most rows have {usual}.");
 
         int width = Math.Max(usual, odd.Max(row => row.Clear));
         Repaired = $"{odd.Length} of {rows.Length} rows were not {usual} characters long ({string.Join(", ", odd.Take(4).Select(row => $"frames[{row.Frame}][{row.Row}] has {row.Length}"))}{(odd.Length > 4 ? ", ..." : "")}). "
-            + "They were filled up with clear pixels on the right. Look at the picture, and send it again if a row is out of place.";
+            + "Short ones were filled up with clear pixels on the right, and clear pixels beyond the others were left out. Look at the picture, and send it again if a row is out of place.";
         return width;
     }
 

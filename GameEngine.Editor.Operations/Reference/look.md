@@ -4,7 +4,7 @@ What makes a picture look rich is cheap here:
 - Paint what stands still by code, once, with PixelCanvas: walls of stones that all differ, a floor with cracks, a sky. Loops and a seeded Random give hundreds of details. ToAnimation() makes it a picture for one entity on a low Layer.
 - Put everything that moves, burns, can be picked up or walked into on entities of its own. The engine then moves, collides, sorts and lights it, levels and the editor can hold it, and it stays fast in a browser.
 - RenderOptions.PixelArt = true with a small screen such as 480x270: every pixel is sharp and lands on a whole position, and text is drawn in pixel letters. Use sizes of 8, 16 and 24, and pictures with scale 1 in asset_add.
-- RenderOptions.Darkness with a CLight on lamps, fires, the hero, shots and treasure. Nothing gives a place more mood for less work. Paint the ground as bright as by day and let the darkness do the rest, at .5 to .65: what is painted dark and then darkened again cannot be seen, and players get lost.
+- RenderOptions.Darkness with a CLight on lamps, fires, the hero, shots and treasure. Nothing gives a place more mood for less work. Paint the ground as bright as by day and let the darkness do the rest, at .5 to .65: what is painted dark and then darkened again cannot be seen, and players get lost. PixelArt and Darkness stay as they are when the scene changes, so every scene sets both, a menu too.
 - OnScreen = true for hearts, scores and frames: no camera moves them and no darkness covers them.
 
 Do not paint the whole game into one picture every tick. It looks the same as this and costs a great deal: no levels, no editor, no lights, collisions and letters of your own, and a browser that stutters.

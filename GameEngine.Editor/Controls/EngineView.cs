@@ -231,7 +231,9 @@ namespace GameEngine.Editor.Controls
                     screenPoint, engine.InputManager.RealResolution, snapshot.ActiveCamera, out var world))
                 return null;
 
-            var picked = RenderSystem.PickTopmost(snapshot, world);
+            var picked = renderSystem.TryScreenToWorld(screenPoint, engine.InputManager.RealResolution, null, out var place)
+                ? RenderSystem.PickTopmost(snapshot, world, place)
+                : RenderSystem.PickTopmost(snapshot, world);
 
             return picked.HasValue && engine.EntityManager.TryGetEntity(picked.Value, out var entity)
                 ? entity.Capture()
@@ -525,6 +527,7 @@ namespace GameEngine.Editor.Controls
                 canvas.Save();
                 canvas.Translate((float)viewport.OffsetX, (float)viewport.OffsetY);
                 canvas.Scale((float)viewport.ScaleX, (float)viewport.ScaleY);
+                canvas.Save();
                 if (snapshot.ActiveCamera is { } camera)
                 {
                     canvas.Translate(options.VirtualWidth / 2, options.VirtualHeight / 2);
@@ -534,28 +537,34 @@ namespace GameEngine.Editor.Controls
 
                 line.StrokeWidth = 3 / (float)viewport.ScaleX;
                 using var chosen = new SKPaint { Color = new SKColor(0x7F, 0xB2, 0xFF), Style = SKPaintStyle.Stroke, IsAntialias = true, StrokeWidth = 2 / (float)viewport.ScaleX };
-                foreach (var entry in snapshot.Entries)
-                {
-                    if (_level.DocumentIdOf(entry.EntityId) is not { } id)
-                        continue;
-
-                    if (id == _selected)
-                    {
-                        var around = RenderSystem.VisualBounds(entry);
-                        around.Inflate(chosen.StrokeWidth, chosen.StrokeWidth);
-                        canvas.DrawRect(around, chosen);
-                    }
-
-                    if (_highlighted.Count == 0 || !_highlighted.Contains(id))
-                        continue;
-
-                    var bounds = RenderSystem.VisualBounds(entry);
-                    bounds.Inflate(4, 4);
-                    canvas.DrawRoundRect(bounds, 4, 4, glow);
-                    canvas.DrawRoundRect(bounds, 4, 4, line);
-                }
-
+                Mark(onScreen: false);
                 canvas.Restore();
+                Mark(onScreen: true);
+                canvas.Restore();
+
+                void Mark(bool onScreen)
+                {
+                    foreach (var entry in snapshot.Entries)
+                    {
+                        if (entry.Transform.OnScreen != onScreen || _level.DocumentIdOf(entry.EntityId) is not { } id)
+                            continue;
+
+                        if (id == _selected)
+                        {
+                            var around = RenderSystem.VisualBounds(entry);
+                            around.Inflate(chosen.StrokeWidth, chosen.StrokeWidth);
+                            canvas.DrawRect(around, chosen);
+                        }
+
+                        if (_highlighted.Count == 0 || !_highlighted.Contains(id))
+                            continue;
+
+                        var bounds = RenderSystem.VisualBounds(entry);
+                        bounds.Inflate(4, 4);
+                        canvas.DrawRoundRect(bounds, 4, 4, glow);
+                        canvas.DrawRoundRect(bounds, 4, 4, line);
+                    }
+                }
             }
         }
     }

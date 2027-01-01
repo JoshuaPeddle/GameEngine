@@ -125,6 +125,30 @@ public partial class Engine
         return true;
     }
 
+    private bool AnyLightFlickersInView()
+    {
+        var lights = EntityManager.GetEntitiesWithComponents<CLight, CTransform>();
+        if (lights.Count == 0) return false;
+        double halfWidth = RenderOptions.VirtualWidth / 2, halfHeight = RenderOptions.VirtualHeight / 2;
+        var middle = new Vec2(halfWidth, halfHeight);
+        if (EntityManager.ActiveCamera is { } camera)
+        {
+            middle = camera.Position;
+            halfWidth /= camera.Zoom;
+            halfHeight /= camera.Zoom;
+        }
+
+        for (int i = 0; i < lights.Count; i++)
+        {
+            var light = lights[i].Item2;
+            if (!(light.Flicker > 0 && light.Strength > 0 && light.Radius > 0)) continue;
+            var away = lights[i].Item1.Center - middle;
+            if (Math.Abs(away.X) <= halfWidth + light.Radius && Math.Abs(away.Y) <= halfHeight + light.Radius) return true;
+        }
+
+        return false;
+    }
+
     private FrameActivity DetectActivity()
     {
         if (InputManager.HasActivity || CameraEffects.IsActive) return FrameActivity.Active;
@@ -147,8 +171,7 @@ public partial class Engine
         var gravity = EntityManager.GetEntitiesWithComponents<CGravity, CTransform>();
         for (int i = 0; i < gravity.Count; i++)
             if (gravity[i].Item2.Acceleration != 0) return FrameActivity.Active;
-        foreach (var (_, light) in EntityManager.GetEntitiesWithComponents<CLight>())
-            if (light.Flicker > 0 && light.Strength > 0) return FrameActivity.Active;
+        if (AnyLightFlickersInView()) return FrameActivity.Active;
         var animations = EntityManager.GetEntitiesWithComponent<CAnimation>();
         for (int i = 0; i < animations.Count; i++)
         {

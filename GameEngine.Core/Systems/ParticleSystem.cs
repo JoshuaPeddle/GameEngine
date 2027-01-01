@@ -59,6 +59,7 @@ public sealed class ParticleSystem : ISystem, IFrameActivitySource, IDisposable
     public void Burst(Vec2 position, int count, SKColor color, float speed = 80, float seconds = .5f, float size = 2,
         float gravity = 0, int layer = 100, bool isGlowing = false)
     {
+        if (count <= 0 || seconds <= 0) return;
         var options = Simple(color, speed, seconds, size, gravity, layer, isGlowing);
         for (int i = 0; i < count; i++)
         {
@@ -88,6 +89,10 @@ public sealed class ParticleSystem : ISystem, IFrameActivitySource, IDisposable
     {
         var key = (color, speed, seconds, size, gravity, layer, isGlowing);
         if (_simple.TryGetValue(key, out var known)) return known;
+        if (!float.IsFinite(speed) || speed < 0) throw new ArgumentOutOfRangeException(nameof(speed), speed, "Sparks need a speed of 0 or more.");
+        if (!float.IsFinite(seconds) || seconds <= 0) throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Sparks need to last longer than 0 seconds.");
+        if (!float.IsFinite(size) || size < 0) throw new ArgumentOutOfRangeException(nameof(size), size, "Sparks need a size of 0 or more.");
+        if (!float.IsFinite(gravity)) throw new ArgumentOutOfRangeException(nameof(gravity), gravity, "Gravity has to be a number.");
         if (_simple.Count >= 256) _simple.Clear();
         return _simple[key] = new ParticleOptions
         {

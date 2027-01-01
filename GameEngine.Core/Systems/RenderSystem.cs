@@ -457,7 +457,21 @@ namespace GameEngine.Core.Systems
                 drawingSnapshot = RenderSnapshot.Empty;
                 foreach (var image in _frameImages.Values) image.Dispose();
                 _frameImages.Clear();
+                ForgetUnseenImages();
             }
+        }
+
+        // A picture that is painted anew and again leaves one behind each time, and nobody says when that is over.
+        private void ForgetUnseenImages()
+        {
+            const int often = 60;
+            if (++_draws % often != 0) return;
+            foreach (var (texture, kept) in _immutableImages)
+                if (kept.Seen < _draws - often)
+                {
+                    kept.Image.Dispose();
+                    _immutableImages.Remove(texture);
+                }
         }
 
         /// <summary>
@@ -628,12 +642,7 @@ namespace GameEngine.Core.Systems
                 (frameWidth / 2),
                 (frameHeight / 2));
 
-            var images = anim.Texture.IsImmutable ? _immutableImages : _frameImages;
-            if (!images.TryGetValue(anim.Texture, out var image))
-            {
-                image = SKImage.FromBitmap(anim.Texture);
-                images.Add(anim.Texture, image);
-            }
+            var image = ImageOf(anim.Texture);
             var paint = _animationPaint;
             if (anim.Flash is not null || anim.Opacity < 1)
             {
@@ -646,6 +655,26 @@ namespace GameEngine.Core.Systems
             return true;
         }
 
+        private SKImage ImageOf(SKBitmap texture)
+        {
+            if (!texture.IsImmutable)
+            {
+                if (!_frameImages.TryGetValue(texture, out var copy)) _frameImages.Add(texture, copy = SKImage.FromBitmap(texture));
+                return copy;
+            }
+
+            if (!_immutableImages.TryGetValue(texture, out var kept)) _immutableImages.Add(texture, kept = new KeptImage(SKImage.FromBitmap(texture)));
+            kept.Seen = _draws;
+            return kept.Image;
+        }
+
+        private sealed class KeptImage(SKImage image)
+        {
+            public SKImage Image { get; } = image;
+            public long Seen { get; set; }
+        }
+
+        private long _draws;
         private readonly Dictionary<SKColor, SKColorFilter> _flashes = [];
         private SKColorFilter FlashFor(SKColor color) => FilterFor(_flashes, color, SKBlendMode.SrcIn);
 
@@ -653,7 +682,7 @@ namespace GameEngine.Core.Systems
         private static SKColorFilter FilterFor(Dictionary<SKColor, SKColorFilter> made, SKColor color, SKBlendMode mode)
         {
             if (made.TryGetValue(color, out var filter)) return filter;
-            if (made.Count >= 256)
+            if (made.Count >= 1024)
             {
                 foreach (var old in made.Values) old.Dispose();
                 made.Clear();
@@ -730,14 +759,21 @@ namespace GameEngine.Core.Systems
 
         // Entries are already in draw order, so the last one the point falls inside is the one
         // on top.
-        public static int? PickTopmost(RenderSnapshot snapshot, Vec2 worldPoint)
+        public static int? PickTopmost(RenderSnapshot snapshot, Vec2 worldPoint) => Pick(snapshot, worldPoint, onScreen: false);
+
+        /// <summary>The same, with what stands on the screen first, because it is drawn over everything.</summary>
+        /// <param name="screenPoint">The place without any camera, in virtual pixels.</param>
+        public static int? PickTopmost(RenderSnapshot snapshot, Vec2 worldPoint, Vec2 screenPoint) =>
+            Pick(snapshot, screenPoint, onScreen: true) ?? Pick(snapshot, worldPoint, onScreen: false);
+
+        private static int? Pick(RenderSnapshot snapshot, Vec2 point, bool onScreen)
         {
             ArgumentNullException.ThrowIfNull(snapshot);
 
             var entries = snapshot.Entries;
             for (int i = entries.Length - 1; i >= 0; i--)
             {
-                if (!entries[i].Transform.OnScreen && Contains(entries[i], worldPoint))
+                if (entries[i].Transform.OnScreen == onScreen && Contains(entries[i], point))
                     return entries[i].EntityId;
             }
 
@@ -804,7 +840,7 @@ namespace GameEngine.Core.Systems
             {
                 if (_disposed) return;
                 _disposed = true;
-                foreach (var image in _immutableImages.Values) image.Dispose();
+                foreach (var kept in _immutableImages.Values) kept.Image.Dispose();
                 _immutableImages.Clear();
                 _textFont.Dispose();
                 sceneSurface?.Dispose();
@@ -820,7 +856,7 @@ namespace GameEngine.Core.Systems
         private SKSurface? postSurface;
         private readonly object _drawLock = new();
         private bool _disposed;
-        private readonly Dictionary<SKBitmap, SKImage> _immutableImages = [];
+        private readonly Dictionary<SKBitmap, KeptImage> _immutableImages = [];
         private readonly Dictionary<SKBitmap, SKImage> _frameImages = [];
 
         private readonly SKFont _textFont = new(SKTypeface.Default, 24);
@@ -882,11 +918,14 @@ namespace GameEngine.Core.Systems
         /// <summary>
         /// Draws the scene at its own size, one pixel for one, and then makes it larger with hard edges. Give the scene a
         /// small VirtualWidth and VirtualHeight, such as 480 by 270. Text is drawn in pixel letters, and everything
-        /// lands on whole pixels.
+        /// lands on whole pixels. It stays as it is when the scene changes, so every scene sets it.
         /// </summary>
         public bool PixelArt { get; set; }
 
-        /// <summary>How dark it is where no CLight reaches: 0 is as painted, 1 is DarknessColor alone.</summary>
+        /// <summary>
+        /// How dark it is where no CLight reaches: 0 is as painted, 1 is DarknessColor alone. It stays as it is when the
+        /// scene changes, so every scene sets it.
+        /// </summary>
         public double Darkness { get; set; }
 
         /// <summary>The color of the dark. A deep blue looks like night, black like a cellar.</summary>

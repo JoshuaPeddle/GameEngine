@@ -75,7 +75,13 @@ public static class PixelFont
     internal static void Draw(SKCanvas canvas, string text, float x, float baseline, float size, SKTextAlign align, SKPaint paint)
     {
         if (text.Length == 0) return;
-        var (shape, width) = ShapeOf(text);
+        // Held while drawing as well: another engine's renderer may be the one that clears out the old shapes.
+        lock (Shapes) DrawShape(canvas, ShapeOf(text), x, baseline, size, align, paint);
+    }
+
+    private static void DrawShape(SKCanvas canvas, (SKPath Shape, int Width) text, float x, float baseline, float size, SKTextAlign align, SKPaint paint)
+    {
+        var (shape, width) = text;
         int scale = ScaleFor(size);
         float left = align switch { SKTextAlign.Left => x, SKTextAlign.Right => x - width * scale, _ => x - width * scale / 2f };
         canvas.Save();
@@ -87,20 +93,17 @@ public static class PixelFont
 
     private static (SKPath Shape, int Width) ShapeOf(string text)
     {
-        lock (Shapes)
+        if (Shapes.TryGetValue(text, out var known)) return known;
+        // A game that counts up makes a new text every tick.
+        if (Shapes.Count >= MostTexts)
         {
-            if (Shapes.TryGetValue(text, out var known)) return known;
-            // A game that counts up makes a new text every tick.
-            if (Shapes.Count >= MostTexts)
-            {
-                foreach (var old in Shapes.Values) old.Shape.Dispose();
-                Shapes.Clear();
-            }
-
-            using var builder = new SKPathBuilder();
-            Each(text, (x, y) => builder.AddRect(SKRect.Create(x, y, 1, 1)));
-            return Shapes[text] = (builder.Detach(), Measure(text));
+            foreach (var old in Shapes.Values) old.Shape.Dispose();
+            Shapes.Clear();
         }
+
+        using var builder = new SKPathBuilder();
+        Each(text, (x, y) => builder.AddRect(SKRect.Create(x, y, 1, 1)));
+        return Shapes[text] = (builder.Detach(), Measure(text));
     }
 
     private static byte[] LetterFor(char letter) => Letters[letter is >= ' ' and <= '~' ? letter - ' ' : '?' - ' '];

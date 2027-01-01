@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ReactiveUI;
 
 namespace GameEngine.Editor.ViewModels
@@ -328,12 +329,34 @@ namespace GameEngine.Editor.ViewModels
 
                     writer.WriteEndObject();
                 }
-                _rawJson = Encoding.UTF8.GetString(ms.ToArray());
+                _rawJson = WithWhatTheFormDoesNotShow(Encoding.UTF8.GetString(ms.ToArray()));
                 this.RaisePropertyChanged(nameof(RawJson));
             }
             finally
             {
                 _suppressSync = false;
+            }
+        }
+
+        // The form covers the usual members only. The others, such as onScreen and flipX, were written
+        // in the JSON or by an agent, and moving an entity must not drop them.
+        private string WithWhatTheFormDoesNotShow(string written)
+        {
+            try
+            {
+                if (JsonNode.Parse(_rawJson) is not JsonObject before || before["type"]?.ToString() != Type)
+                    return written;
+
+                var now = JsonNode.Parse(written)!.AsObject();
+                var isMore = false;
+                foreach (var (name, value) in before)
+                    isMore |= now.TryAdd(name, value?.DeepClone());
+
+                return isMore ? now.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) : written;
+            }
+            catch (JsonException)
+            {
+                return written;
             }
         }
 

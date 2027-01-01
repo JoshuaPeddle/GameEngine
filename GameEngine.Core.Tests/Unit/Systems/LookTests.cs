@@ -288,4 +288,100 @@ public class LookTests
             Assert.That(() => Make("CLight", """{ "type": "CLight", "color": "warm" }"""), Throws.Exception.With.Message.Contains("#ffb060"));
         });
     }
+
+    [Test]
+    public void PicturesNobodyDrawsAnyMoreAreLetGo()
+    {
+        Entity? ground = null;
+        using var engine = new Engine(audioEnabled: false);
+        engine.SizeChanged(80, 40);
+        engine.ChangeScene(new Stage((_, entities) => ground = entities.CreateEntity("ground").With(new CTransform(new Vec2(40, 20))).With(Filled(80, 40, Grey))));
+        engine.Tick(1 / 120.0);
+        engine.NotifyFirstPresent();
+        using var bitmap = new SKBitmap(80, 40);
+        using var canvas = new SKCanvas(bitmap);
+        var renderer = engine.Systems.Get<RenderSystem>();
+        var kept = (System.Collections.IDictionary)typeof(RenderSystem).GetField("_immutableImages", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(renderer)!;
+        for (int i = 0; i < 600; i++)
+        {
+            ground!.RemoveComponent<CAnimation>();
+            ground.With(Filled(80, 40, new SKColor((byte)i, 100, 100)));
+            engine.Tick(1 / 120.0);
+            renderer.DrawEntitiesToCanvas(canvas, engine.GetRenderSnapshot());
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(kept.Count, Is.LessThanOrEqualTo(120));
+            Assert.That(bitmap.GetPixel(40, 20), Is.EqualTo(new SKColor(599 % 256, 100, 100)), "and the last one is there");
+        });
+    }
+
+    [TestCase(20, 40, 20, true), TestCase(0, 40, 20, false), TestCase(20, 4000, 20, false), TestCase(20, 95, 20, true)]
+    public void OnlyAFlickerThatCanBeSeenKeepsAStillGameDrawing(double radius, double x, double y, bool draws)
+    {
+        using var engine = new Engine(audioEnabled: false);
+        engine.SizeChanged(80, 40);
+        engine.ChangeScene(new Stage((_, entities) => entities.CreateEntity("lamp").With(new CTransform(new Vec2(x, y))).With(new CLight(radius, SKColors.White) { Flicker = .3 })));
+        for (int i = 0; i < 120; i++) { engine.Present(1 / 60.0); engine.NotifyFirstPresent(); }
+
+        int frames = 0;
+        for (int i = 0; i < 30; i++) if (engine.Present(1 / 60.0)) frames++;
+
+        Assert.That(frames, draws ? Is.GreaterThan(20) : Is.Zero);
+    }
+
+    [Test]
+    public void AFlickerIsLookedForWhereTheCameraIs([Values] bool isThere)
+    {
+        using var engine = new Engine(audioEnabled: false);
+        engine.SizeChanged(80, 40);
+        engine.ChangeScene(new Stage((_, entities) =>
+        {
+            entities.CreateEntity("camera").With(new CCamera { Position = new Vec2(4000, 2000), Zoom = 2 });
+            entities.CreateEntity("lamp").With(new CTransform(isThere ? new Vec2(4010, 2005) : new Vec2(40, 20))).With(new CLight(5, SKColors.White) { Flicker = .3 });
+        }));
+        for (int i = 0; i < 120; i++) { engine.Present(1 / 60.0); engine.NotifyFirstPresent(); }
+
+        int frames = 0;
+        for (int i = 0; i < 30; i++) if (engine.Present(1 / 60.0)) frames++;
+
+        Assert.That(frames, isThere ? Is.GreaterThan(20) : Is.Zero);
+    }
+
+    [Test]
+    public void SparksThatLastNoTimeAreNoneAndNonsenseIsNamed()
+    {
+        using var engine = new Engine(audioEnabled: false);
+        engine.ChangeScene(new Stage((_, _) => { }));
+        engine.Tick(1 / 120.0);
+        var sparks = engine.Systems.Get<ParticleSystem>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => sparks.Burst(default, 5, SKColors.Red, seconds: 0), Throws.Nothing);
+            Assert.That(() => sparks.Burst(default, -5, SKColors.Red), Throws.Nothing);
+            Assert.That(() => sparks.Burst(default, 5, SKColors.Red, speed: float.NaN), Throws.InstanceOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo("speed"));
+            Assert.That(() => sparks.Burst(default, 5, SKColors.Red, seconds: float.NaN), Throws.InstanceOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo("seconds"));
+            Assert.That(() => sparks.Stream(default, 5, SKColors.Red, size: float.NaN), Throws.InstanceOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo("size"));
+        });
+    }
+
+    [Test]
+    public void WhatStandsOnTheScreenIsPickedThereAndFirst()
+    {
+        var entities = new EntityManager();
+        var hud = entities.CreateEntity("hud").With(new CTransform(new Vec2(10, 10)) { OnScreen = true }).With(Filled(8, 8, Grey));
+        var floor = entities.CreateEntity("floor").With(new CTransform(new Vec2(500, 500))).With(Filled(80, 40, Grey));
+        entities.Update();
+        var snapshot = new RenderSnapshot();
+        entities.BuildRenderSnapshot(snapshot);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RenderSystem.PickTopmost(snapshot, new Vec2(500, 500), new Vec2(10, 10)), Is.EqualTo(hud.Id));
+            Assert.That(RenderSystem.PickTopmost(snapshot, new Vec2(500, 500), new Vec2(40, 20)), Is.EqualTo(floor.Id));
+            Assert.That(RenderSystem.PickTopmost(snapshot, new Vec2(10, 10)), Is.Null);
+        });
+    }
 }

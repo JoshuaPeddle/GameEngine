@@ -423,6 +423,31 @@ namespace GameEngine.Core
             liveTags.Clear();
         }
 
+        // A camera entity is not required to carry a CTransform (none of the demo scenes give it
+        // one), so it has to be found through its own component set rather than while walking the
+        // transforms. The entity tagged "camera" wins, as in the legacy renderer. Any other camera
+        // is a fallback, so untagged setups still render through one.
+        internal CCamera? ActiveCamera
+        {
+            get
+            {
+                if (!componentIndexes.TryGetValue(typeof(CCamera), out var cameras))
+                    return null;
+
+                CCamera? any = null;
+                foreach (var entity in cameras.Entities)
+                {
+                    if (!entity.TryPeek<CCamera>(out var camera))
+                        continue;
+                    if (entity.Tag == CameraTag)
+                        return camera;
+                    any ??= camera;
+                }
+
+                return any;
+            }
+        }
+
         /// Fill <paramref name="buffer"/> with all renderable entity state.
         /// Called on the engine thread after Update() so all deferred adds/removes are applied.
         /// The buffer is reused frame to frame, so this allocates nothing once its backing
@@ -433,30 +458,8 @@ namespace GameEngine.Core
         {
             buffer.Reset(entities.Count);
 
-            // A camera entity is not required to carry a CTransform (none of the demo scenes
-            // give it one), so it has to be found through its own component set rather than
-            // while walking the transforms.
-            if (componentIndexes.TryGetValue(typeof(CCamera), out var cameras))
-            {
-                CCamera? activeCamera = null;
-                foreach (var entity in cameras.Entities)
-                {
-                    if (!entity.TryPeek<CCamera>(out var cam))
-                        continue;
-
-                    // Match the legacy renderer: the entity tagged "camera" wins. Any other
-                    // camera is a fallback so untagged setups still render through one.
-                    if (entity.Tag == CameraTag)
-                    {
-                        activeCamera = cam;
-                        break;
-                    }
-                    activeCamera ??= cam;
-                }
-
-                if (activeCamera != null)
-                    buffer.SetCamera(new RenderSnapshot.CameraData(activeCamera));
-            }
+            if (ActiveCamera is { } camera)
+                buffer.SetCamera(new RenderSnapshot.CameraData(camera));
 
             bool anyNonDefaultLayer = false;
 
