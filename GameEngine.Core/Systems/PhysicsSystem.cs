@@ -117,6 +117,31 @@ namespace GameEngine.Core.Systems
             ScriptStats.Current?.Collided(_colliders.Items, _candidatePairs, CollisionEvents.Count);
         }
 
+        /// <summary>
+        /// Whether an entity stands on something solid: a box that blocks movement directly under its feet,
+        /// while it is not on its way up. Ask this before a jump. A contact cannot answer it, because a body
+        /// at rest touches the ground only every other tick: it has to sink in a little to be pushed out.
+        /// </summary>
+        /// <param name="entity">The one that stands, with a CBoundingBox.</param>
+        /// <param name="on">Only count ground with this tag.</param>
+        public bool IsStanding(Entity entity, string? on = null)
+        {
+            const double reach = 1;
+            ArgumentNullException.ThrowIfNull(entity);
+            if (!entity.TryGetComponent<CBoundingBox>(out var box) || !entity.TryGetComponent<CTransform>(out var body) || body.Velocity.Y < 0)
+                return false;
+
+            double feet = body.Position.Y + box.Size.Y, left = body.Position.X, right = left + box.Size.X;
+            foreach (var (ground, solid, place) in _colliders.Items)
+            {
+                if (solid.BlockMovement && ground != entity && Math.Abs(place.Position.Y - feet) <= reach
+                    && left < place.Position.X + solid.Size.X && right > place.Position.X && (on == null || ground.Tag == on) && ground.Active)
+                    return true;
+            }
+
+            return false;
+        }
+
         private void ProcessCollisions()
         {
             int count = _colliders.Items.Length;

@@ -12,12 +12,14 @@ blockMovement means solid:
 
 There is no bounce or friction. To bounce, set the velocity yourself in Update from VelocityA or VelocityB.
 
-CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall. To jump, set a negative Y velocity while standing on something. With gravity g, a jump at speed v rises v * v / (2 * g): 700 at 1100 is 223 pixels. Check that against the level, because a ledge has to be lower than that. Do not steer such a hero with MapDirections (see 'input'). A contact does not say from which side it came, so compare the boxes, which have been pushed apart by the time Update runs:
+CGravity adds to the downward velocity every tick; the entity also needs a CMovement to move, with a MaxSpeed high enough to fall and to jump. To jump, set a negative Y velocity while it stands on something solid:
 
-  bool standing = false;
-  foreach (var contact in systems.Get<PhysicsSystem>().CollisionEvents)
-      if (contact.TryGetOther(player, out var other) && other.Tag == "ground")
-          standing |= body.Position.Y + playerHeight <= other.GetComponent<CTransform>().Position.Y + 1;
+  standing = systems.Get<PhysicsSystem>().IsStanding(player);          in Update, every tick; IsStanding(player, "ground") for one tag
+  if (standing) body.Velocity = new Vec2(body.Velocity.X, -700);       in the handler of the jump key
+
+Do not take a contact for it: a body at rest touches the ground only every other tick, so half of the presses would be lost.
+
+With gravity g, a jump at speed v rises about v * v / (2 * g): 700 at 1100 is 223 pixels. Check that against the level, because a ledge has to be lower than that. Do not steer such a hero with MapDirections (see 'input').
 
 Fast bodies are swept, so they do not pass through thin walls. Boxes never rotate and are not affected by CTransform.Scale.
 

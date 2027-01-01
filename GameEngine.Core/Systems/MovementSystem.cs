@@ -30,7 +30,7 @@ namespace GameEngine.Core.Systems
             
             if (entity.TryPeek<CInput>(out var input))
             {
-                ProcessInputBasedMovement(input, transform, moveSpeed, deltaSeconds);
+                ProcessInputBasedMovement(input, transform, moveSpeed, deltaSeconds, entity.TryPeek<CGravity>(out _));
             }
 
             ApplySpeedLimits(transform, movement.MaxSpeed);
@@ -39,16 +39,18 @@ namespace GameEngine.Core.Systems
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void ProcessInputBasedMovement(CInput input, CTransform transform, double moveSpeed, double deltaSeconds)
+        private static void ProcessInputBasedMovement(CInput input, CTransform transform, double moveSpeed, double deltaSeconds, bool falls)
         {
             double speedDelta = moveSpeed * deltaSeconds;
 
             if (!input.Any)
             {
                 double decelerationFactor = Math.Pow(DecelerationBase, deltaSeconds);
+                // Letting go of the keys stops a walk and not a jump or a fall: those belong to gravity,
+                // or a jump would be higher while a key is held.
                 transform.Velocity = new Vec2(
                     transform.Velocity.X * decelerationFactor,
-                    transform.Velocity.Y * decelerationFactor
+                    falls ? transform.Velocity.Y : transform.Velocity.Y * decelerationFactor
                 );
                 return;
             }
