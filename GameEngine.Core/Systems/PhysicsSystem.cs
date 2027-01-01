@@ -295,7 +295,13 @@ namespace GameEngine.Core.Systems
                     continue;
 
                 var (_, bbox, transform) = _colliders.Items[_candidates[slot]];
-                var place = PlaceAt(transform, _elapsed);
+                var place = _elapsed == 0 ? transform.PreviousPosition : PlaceAt(transform, _elapsed);
+
+                // What the body is in already is not met on the way. In a pile that is nearly everything.
+                if (_reached.X + epsilon < place.X + bbox.Size.X && _reached.X + body.bbox.Size.X > place.X + epsilon
+                    && _reached.Y + epsilon < place.Y + bbox.Size.Y && _reached.Y + body.bbox.Size.Y > place.Y + epsilon)
+                    continue;
+
                 if (TrySweptContact(_reached, body.bbox.Size, place, bbox.Size, travel - (transform.Position - place),
                         out double entryTime, out bool onXAxis, out int direction))
                     _sweptContacts.Add(new SweptContact(slot, entryTime, onXAxis, direction));
@@ -523,8 +529,9 @@ namespace GameEngine.Core.Systems
 
                         var (_, bbox, place) = _colliders.Items[other];
                         Vec2 start = place.PreviousPosition, end = place.Position;
-                        if (Math.Min(start.X, end.X) > right || Math.Max(start.X, end.X) + bbox.Size.X < left
-                            || Math.Min(start.Y, end.Y) > bottom || Math.Max(start.Y, end.Y) + bbox.Size.Y < top)
+                        if (start.X > right && end.X > right || start.Y > bottom && end.Y > bottom
+                            || start.X + bbox.Size.X < left && end.X + bbox.Size.X < left
+                            || start.Y + bbox.Size.Y < top && end.Y + bbox.Size.Y < top)
                             continue;
 
                         _candidates.Add(other);
