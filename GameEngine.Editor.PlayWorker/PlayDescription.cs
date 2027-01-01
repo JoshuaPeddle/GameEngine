@@ -129,13 +129,22 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
         return described;
     }
 
+    // A game keeps the engine it was made with, and one before 0.1.5 has none of these. Named directly,
+    // they would stop every such game from playing.
+    private static readonly Func<CAnimation, Vec2>? OffsetOf = Reader<Vec2>("Offset");
+    private static readonly Func<CAnimation, bool>? IsFlippedAcross = Reader<bool>("FlipX");
+    private static readonly Func<CAnimation, bool>? IsFlippedDown = Reader<bool>("FlipY");
+
+    private static Func<CAnimation, T>? Reader<T>(string name) =>
+        typeof(CAnimation).GetProperty(name)?.GetMethod?.CreateDelegate<Func<CAnimation, T>>();
+
     internal static SKRect? Drawn(Entity entity)
     {
         if (!entity.TryGetComponent<CAnimation>(out var animation) || !animation.ShouldDraw || !entity.TryGetComponent<CTransform>(out var transform))
             return null;
 
         var size = SpriteGeometry.DrawSize(new Vec2(animation.Animation.frameWidth, animation.Animation.frameHeight), transform.Scale);
-        var middle = entity.Center + animation.Offset;
+        var middle = entity.Center + (OffsetOf?.Invoke(animation) ?? default);
         return SKRect.Create((float)(middle.X - size.X / 2), (float)(middle.Y - size.Y / 2), (float)size.X, (float)size.Y);
     }
 
@@ -217,7 +226,8 @@ internal sealed class PlayDescription(Engine engine, Scene scene, PlayView view)
             return SKRect.Empty;
 
         float across = drawn.Width / frame.Width, down = drawn.Height / frame.Height;
-        float fromLeft = picture.FlipX ? frame.Right - 1 - right : left - frame.Left, fromTop = picture.FlipY ? frame.Bottom - 1 - bottom : top - frame.Top;
+        float fromLeft = IsFlippedAcross?.Invoke(picture) == true ? frame.Right - 1 - right : left - frame.Left;
+        float fromTop = IsFlippedDown?.Invoke(picture) == true ? frame.Bottom - 1 - bottom : top - frame.Top;
         return SKRect.Create(drawn.Left + fromLeft * across, drawn.Top + fromTop * down, (right - left + 1) * across, (bottom - top + 1) * down);
     }
 
