@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      # The machine has newer SDKs too, and the newest is used unless this says otherwise. .NET 11 cannot
+      # link the native graphics library of a .NET 10 game.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
       - run: dotnet workload install wasm-tools
       # As in pages.yml, which publishes it.
       - run: >-
