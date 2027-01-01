@@ -173,29 +173,36 @@ public class SimulationFuzzTests
             .With(new CBoundingBox(new Vec2(random.Next(4, 41), random.Next(4, 41)), blockVision: false, blockMove: false));
     }
 
-    // Each body reports the bodies it met first along its path, then those it ends up overlapping.
+    // Nothing here is solid, so a body meets everything on its path. It reports those in the order
+    // it meets them, then what it was in all along. Of two bodies the one that moved reports, or
+    // the older one when both did or neither.
     private static List<(int, int)> TouchingPairs(Body[] bodies)
     {
-        const double Tolerance = 0.0001;
         var pairs = new List<(int, int)>();
         for (int i = 0; i < bodies.Length; i++)
         {
-            var met = new List<(int Id, double Time)>();
+            var met = new List<(int Index, double Time)>();
             var overlapping = new List<int>();
-            for (int j = i + 1; j < bodies.Length; j++)
+            for (int j = 0; j < bodies.Length; j++)
             {
-                if (MeetingTime(bodies[i], bodies[j]) is { } time) met.Add((bodies[j].Id, time));
+                if (i == j || !Reports(i, j)) continue;
+                if (MeetingTime(bodies[i], bodies[j]) is { } time) met.Add((j, time));
                 else if (Overlap(bodies[i].To.X, bodies[i].Size.X, bodies[j].To.X, bodies[j].Size.X)
                     && Overlap(bodies[i].To.Y, bodies[i].Size.Y, bodies[j].To.Y, bodies[j].Size.Y))
-                    overlapping.Add(bodies[j].Id);
+                    overlapping.Add(j);
             }
 
-            double first = met.Count == 0 ? 0 : met.Min(other => other.Time);
-            pairs.AddRange(met.Where(other => other.Time <= first + Tolerance).Select(other => (bodies[i].Id, other.Id)));
-            pairs.AddRange(overlapping.Select(other => (bodies[i].Id, other)));
+            pairs.AddRange(met.OrderBy(other => other.Time).Select(other => other.Index).Concat(overlapping)
+                .Select(j => (bodies[Math.Min(i, j)].Id, bodies[Math.Max(i, j)].Id)));
         }
 
         return pairs;
+
+        bool Reports(int i, int j)
+        {
+            bool isMoving = bodies[i].From != bodies[i].To, isOtherMoving = bodies[j].From != bodies[j].To;
+            return isMoving == isOtherMoving ? i < j : isMoving;
+        }
     }
 
     private static bool Overlap(double a, double sizeA, double b, double sizeB) => a < b + sizeB && b < a + sizeA;

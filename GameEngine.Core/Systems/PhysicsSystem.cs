@@ -93,9 +93,21 @@ namespace GameEngine.Core.Systems
         private long _candidatePairs;
 
         private readonly List<int> _candidates = new(64);
-        private readonly List<(int Index, double Entry, bool OnXAxis)> _sweptContacts = new(16);
-        private readonly List<int> _overlapCandidates = new(64);
+        private readonly List<SweptContact> _sweptContacts = new(16);
         private int[] _lastPairedWith = [];
+        private int[] _order = [];
+        private double _longestPush;
+
+        // Where the body being followed is, and how much of the step is behind it.
+        private Vec2 _reached;
+        private double _elapsed;
+
+        // Slot is the place in the candidate list, Entry the part of the remaining step; Direction is the way the body went along the
+        // contact axis, seen from the other one.
+        private readonly record struct SweptContact(int Slot, double Entry, bool OnXAxis, int Direction);
+
+        private static readonly Comparison<SweptContact> EarliestFirst = (a, b) =>
+            a.Entry != b.Entry ? a.Entry.CompareTo(b.Entry) : a.Slot.CompareTo(b.Slot);
         private double _cellSize = MinimumCellSize;
 
         /// <summary>Cells the broad phase keeps mapped: bounded by demand plus a fixed slack.</summary>
@@ -154,187 +166,263 @@ namespace GameEngine.Core.Systems
                 _lastPairedWith = new int[Math.Max(count, _lastPairedWith.Length * 2)];
             Array.Fill(_lastPairedWith, -1, 0, count);
 
+            OrderColliders(count);
+
             for (int i = 0; i < count; i++)
             {
-                (Entity entity, CBoundingBox bbox, CTransform transform) entityA = _colliders.Items[i];
+                (Entity entity, CBoundingBox bbox, CTransform transform) body = _colliders.Items[i];
 
-                CollectCandidates(i, entityA.transform, entityA.bbox.Size);
+                CollectCandidates(i, body.transform, body.bbox.Size);
                 _candidates.Sort();
-                _candidatePairs += _candidates.Count;
 
-                SortCandidatesByKind(entityA);
-                ResolveEarliestSweptContacts(entityA);
+                FollowPath(i, body);
 
-                // Positions have moved since the pre-filter above, so the overlap is measured
-                // again rather than taken on trust.
-                foreach (int j in _overlapCandidates)
+                // What was not met along the way may have been overlapping from the start.
+                foreach (int j in _candidates)
                 {
-                    (Entity entity, CBoundingBox bbox, CTransform transform) entityB = _colliders.Items[j];
+                    if (j < 0)
+                        continue;
 
-                    Vec2 overlap = Physics.GetOverlap(
-                        entityA.transform, entityB.transform,
-                        entityA.bbox, entityB.bbox);
+                    (Entity entity, CBoundingBox bbox, CTransform transform) other = _colliders.Items[j];
+                    if (!QuickAABBTest(
+                            body.transform.Position, body.bbox.Size, other.transform.Position, other.bbox.Size))
+                        continue;
+
+                    var (a, b) = i < j ? (body, other) : (other, body);
+                    Vec2 overlap = Physics.GetOverlap(a.transform, b.transform, a.bbox, b.bbox);
 
                     if (overlap.X > 0.0 && overlap.Y > 0.0)
                     {
                         CollisionEvents.Add(new CollisionEvent(
-                            entityA.entity, entityB.entity, overlap,
-                            entityA.transform.Velocity, entityB.transform.Velocity));
+                            a.entity, b.entity, overlap, a.transform.Velocity, b.transform.Velocity));
 
-                        ResolveCollision(
-                            entityA.bbox, entityA.transform,
-                            entityB.bbox, entityB.transform);
+                        ResolveCollision(a.bbox, a.transform, b.bbox, b.transform);
                     }
                 }
             }
         }
 
-        // One pass over the candidates, splitting them into the pairs that met somewhere along
-        // this step and the pairs that are simply overlapping now.
-        private void SortCandidatesByKind((Entity entity, CBoundingBox bbox, CTransform transform) a)
+        // Each pair is looked at once, from the side of the body that a contact would stop, so
+        // that everything it meets is taken in the order it is met. Seen from the walls instead,
+        // the order would be the one they were created in, and the next floor tile could stop a
+        // runner sideways before the tile underfoot had carried them.
+        // Lower goes first: what is not solid before what is, then what moved before what did not,
+        // then the older before the newer.
+        private void OrderColliders(int count)
         {
-            _sweptContacts.Clear();
-            _overlapCandidates.Clear();
+            if (_order.Length < count)
+                _order = new int[Math.Max(count, _order.Length * 2)];
 
-            foreach (int j in _candidates)
+            _longestPush = 0;
+            for (int i = 0; i < count; i++)
             {
-                (Entity entity, CBoundingBox bbox, CTransform transform) b = _colliders.Items[j];
-
-                if (TrySweptContact(
-                        a.transform, a.bbox.Size, b.transform, b.bbox.Size,
-                        out double entryTime, out bool onXAxis))
-                {
-                    _sweptContacts.Add((j, entryTime, onXAxis));
-                    continue;
-                }
-
-                if (QuickAABBTest(
-                        a.transform.Position, a.bbox.Size, b.transform.Position, b.bbox.Size))
-                    _overlapCandidates.Add(j);
+                var (_, bbox, transform) = _colliders.Items[i];
+                var step = transform.Position - transform.PreviousPosition;
+                bool isMoving = Math.Abs(step.X) > epsilon || Math.Abs(step.Y) > epsilon;
+                if (isMoving && bbox.BlockMovement)
+                    _longestPush = Math.Max(_longestPush, Math.Max(Math.Abs(step.X), Math.Abs(step.Y)));
+                _order[i] = ((bbox.BlockMovement ? 2 : 0) + (isMoving ? 0 : 1)) * count + i;
             }
         }
 
         // A body fast enough to clear a wall inside one step never overlaps it at the end of
         // the step, so an overlap test alone cannot see the contact. Sweeping the two boxes
-        // along the paths they took finds the moment they met, and backing the moving body up
-        // to it resolves the contact. Only solid pairs are separated; a pass-through still
-        // reports the contact, so a trigger or a pickup is not missed either.
-        // Every candidate is swept before anything is resolved, because resolving the first
-        // contact found would move the body and hide the walls it met at the same instant.
-        // Only the earliest contacts are kept: anything later did not happen, since the body
-        // stopped before it got there.
-        private void ResolveEarliestSweptContacts((Entity entity, CBoundingBox bbox, CTransform transform) a)
+        // along the paths they took finds the moment they met. Only solid pairs are separated;
+        // a pass-through still reports the contact, so a trigger or a pickup is not missed either.
+        // A contact takes back the movement into the wall and leaves the movement along it, so a
+        // body runs over a floor and slides down a wall. That bends the path, so the rest of the
+        // step is swept again from the contact on: it may meet something the straight path missed,
+        // and may no longer reach what that one met. Whatever was met is marked in the candidate
+        // list, which also ends the loop.
+        private void FollowPath(int index, (Entity entity, CBoundingBox bbox, CTransform transform) body)
         {
-            double earliest = double.PositiveInfinity;
-            foreach (var contact in _sweptContacts)
-            {
-                if (contact.Entry < earliest)
-                    earliest = contact.Entry;
-            }
+            _reached = body.transform.PreviousPosition;
+            _elapsed = 0;
 
-            foreach (var contact in _sweptContacts)
+            bool isBent = true;
+            while (isBent)
             {
-                if (contact.Entry <= earliest + epsilon)
-                    ReportSweptContact(a, _colliders.Items[contact.Index], contact.Entry, contact.OnXAxis);
+                isBent = false;
+                SweepCandidates(body);
+
+                for (int n = 0; n < _sweptContacts.Count && !isBent; n++)
+                {
+                    var contact = _sweptContacts[n];
+                    var at = _reached + (body.transform.Position - _reached) * contact.Entry;
+                    double time = _elapsed + (1 - _elapsed) * contact.Entry;
+
+                    // Taken before the contact is resolved, which may stop the other one as well.
+                    var (_, bbox, transform) = _colliders.Items[_candidates[contact.Slot]];
+                    var wall = PlaceAt(transform, time);
+
+                    isBent = Meet(index, body, contact, at, time);
+                    if (!isBent)
+                        continue;
+
+                    // A wall made of several boxes is met all at once.
+                    for (int m = n + 1; m < _sweptContacts.Count; m++)
+                    {
+                        var next = _sweptContacts[m];
+                        if (next.Entry > contact.Entry + epsilon)
+                            break;
+                        if (next.OnXAxis == contact.OnXAxis && next.Direction == contact.Direction)
+                            Meet(index, body, next, at, time);
+                    }
+
+                    // Exactly at the face, so that rounding cannot leave the body a hair inside it.
+                    _reached = AgainstFace(at, body.bbox.Size, wall, bbox.Size, contact);
+                    _elapsed = time;
+                }
             }
         }
 
-        private void ReportSweptContact(
-            (Entity entity, CBoundingBox bbox, CTransform transform) a,
-            (Entity entity, CBoundingBox bbox, CTransform transform) b,
-            double entryTime, bool onXAxis)
+        private static Vec2 PlaceAt(CTransform transform, double time) =>
+            transform.PreviousPosition + (transform.Position - transform.PreviousPosition) * time;
+
+        private static Vec2 AgainstFace(Vec2 place, Vec2 size, Vec2 other, Vec2 otherSize, SweptContact contact) =>
+            contact.OnXAxis
+                ? new Vec2(contact.Direction > 0 ? other.X - size.X : other.X + otherSize.X, place.Y)
+                : new Vec2(place.X, contact.Direction > 0 ? other.Y - size.Y : other.Y + otherSize.Y);
+
+        private void SweepCandidates((Entity entity, CBoundingBox bbox, CTransform transform) body)
         {
+            _sweptContacts.Clear();
+            var travel = body.transform.Position - _reached;
+
+            for (int slot = 0; slot < _candidates.Count; slot++)
+            {
+                if (_candidates[slot] < 0)
+                    continue;
+
+                var (_, bbox, transform) = _colliders.Items[_candidates[slot]];
+                var place = _elapsed == 0 ? transform.PreviousPosition : PlaceAt(transform, _elapsed);
+
+                // What the body is in already is not met on the way. In a pile that is nearly everything.
+                if (_reached.X + epsilon < place.X + bbox.Size.X && _reached.X + body.bbox.Size.X > place.X + epsilon
+                    && _reached.Y + epsilon < place.Y + bbox.Size.Y && _reached.Y + body.bbox.Size.Y > place.Y + epsilon)
+                    continue;
+
+                if (TrySweptContact(_reached, body.bbox.Size, place, bbox.Size, travel - (transform.Position - place),
+                        out double entryTime, out bool onXAxis, out int direction))
+                    _sweptContacts.Add(new SweptContact(slot, entryTime, onXAxis, direction));
+            }
+
+            if (_sweptContacts.Count > 1)
+                _sweptContacts.Sort(EarliestFirst);
+        }
+
+        // Reports the contact and says whether it stopped the body.
+        private bool Meet(int index, (Entity entity, CBoundingBox bbox, CTransform transform) body, SweptContact contact, Vec2 at, double time)
+        {
+            int otherIndex = _candidates[contact.Slot];
+            _candidates[contact.Slot] = ~otherIndex;
+
+            (Entity entity, CBoundingBox bbox, CTransform transform) other = _colliders.Items[otherIndex];
+            var (a, b) = index < otherIndex ? (body, other) : (other, body);
             var velocityA = a.transform.Velocity;
             var velocityB = b.transform.Velocity;
 
-            if (a.bbox.BlockMovement || b.bbox.BlockMovement)
-                ResolveSweptContact(a.bbox, a.transform, b.bbox, b.transform, entryTime, onXAxis);
+            bool isStopped = (body.bbox.BlockMovement || other.bbox.BlockMovement)
+                && StopWhoGivesWay(body.bbox, body.transform, other.bbox, other.transform, contact, at, time);
 
             CollisionEvents.Add(new CollisionEvent(
                 a.entity, b.entity,
                 Physics.GetOverlap(a.transform, b.transform, a.bbox, b.bbox),
                 velocityA, velocityB));
+            return isStopped;
         }
 
         // Slab sweep in the frame where B is still: the entry time is the latest axis to start
         // overlapping and the exit time the earliest to stop, so a contact needs entry <= exit
         // within this step.
         private static bool TrySweptContact(
-            CTransform a, Vec2 sizeA, CTransform b, Vec2 sizeB,
-            out double entryTime, out bool onXAxis)
+            Vec2 placeA, Vec2 sizeA, Vec2 placeB, Vec2 sizeB, Vec2 relative,
+            out double entryTime, out bool onXAxis, out int direction)
         {
             entryTime = 0;
             onXAxis = false;
+            direction = 0;
 
-            double relativeX = (a.Position.X - a.PreviousPosition.X) - (b.Position.X - b.PreviousPosition.X);
-            double relativeY = (a.Position.Y - a.PreviousPosition.Y) - (b.Position.Y - b.PreviousPosition.Y);
-
-            if (Math.Abs(relativeX) <= epsilon && Math.Abs(relativeY) <= epsilon)
+            if (Math.Abs(relative.X) <= epsilon && Math.Abs(relative.Y) <= epsilon)
                 return false;
 
-            if (!AxisSweep(a.PreviousPosition.X, sizeA.X, b.PreviousPosition.X, sizeB.X, relativeX,
-                    out double entryX, out double exitX))
+            if (!AxisSweep(placeA.X, sizeA.X, placeB.X, sizeB.X, relative.X, out double entryX, out double exitX))
                 return false;
 
-            if (!AxisSweep(a.PreviousPosition.Y, sizeA.Y, b.PreviousPosition.Y, sizeB.Y, relativeY,
-                    out double entryY, out double exitY))
+            if (!AxisSweep(placeA.Y, sizeA.Y, placeB.Y, sizeB.Y, relative.Y, out double entryY, out double exitY))
                 return false;
 
             entryTime = Math.Max(entryX, entryY);
             double exit = Math.Min(exitX, exitY);
 
-            if (entryTime > exit || entryTime < 0 || entryTime >= 1)
+            // Boxes that only touched at the start and then moved apart did not meet. Asked this way
+            // round, a place that is not a number meets nothing.
+            if (!(entryTime <= exit && exit > 0 && entryTime >= 0 && entryTime < 1))
                 return false;
 
             onXAxis = entryX > entryY;
+            direction = Math.Sign(onXAxis ? relative.X : relative.Y);
             return true;
         }
 
+        // Boxes that touch are not inside each other. Rounding can say otherwise by a hair, and a
+        // body that stands on a floor would then count as in it and be stopped by the next tile.
         private static bool AxisSweep(
             double startA, double sizeA, double startB, double sizeB, double relativeDelta,
             out double entry, out double exit)
         {
+            double toLowSide = startB - (startA + sizeA);
+            double toHighSide = startB + sizeB - startA;
+            if (Math.Abs(toLowSide) <= epsilon) toLowSide = 0;
+            if (Math.Abs(toHighSide) <= epsilon) toHighSide = 0;
+
             if (Math.Abs(relativeDelta) <= epsilon)
             {
                 entry = double.NegativeInfinity;
                 exit = double.PositiveInfinity;
-                return startA + sizeA > startB && startB + sizeB > startA;
+                return toLowSide < 0 && toHighSide > 0;
             }
 
-            double towardPositive = (startB - (startA + sizeA)) / relativeDelta;
-            double towardNegative = (startB + sizeB - startA) / relativeDelta;
-
-            entry = Math.Min(towardPositive, towardNegative);
-            exit = Math.Max(towardPositive, towardNegative);
+            entry = Math.Min(toLowSide / relativeDelta, toHighSide / relativeDelta);
+            exit = Math.Max(toLowSide / relativeDelta, toHighSide / relativeDelta);
             return true;
         }
 
-        private static void ResolveSweptContact(
-            CBoundingBox boxA, CTransform a, CBoundingBox boxB, CTransform b,
-            double entryTime, bool onXAxis)
+        // Says whether A was stopped.
+        private static bool StopWhoGivesWay(
+            CBoundingBox boxA, CTransform a, CBoundingBox boxB, CTransform b, SweptContact contact, Vec2 atA, double time)
         {
-            double deltaA = onXAxis ? a.Position.X - a.PreviousPosition.X : a.Position.Y - a.PreviousPosition.Y;
-            double deltaB = onXAxis ? b.Position.X - b.PreviousPosition.X : b.Position.Y - b.PreviousPosition.Y;
+            double deltaA = contact.OnXAxis ? a.Position.X - a.PreviousPosition.X : a.Position.Y - a.PreviousPosition.Y;
+            double deltaB = contact.OnXAxis ? b.Position.X - b.PreviousPosition.X : b.Position.Y - b.PreviousPosition.Y;
 
             GetSeparationShares(boxA.BlockMovement, boxB.BlockMovement, deltaA, deltaB,
                 out double shareA, out double shareB);
 
-            if (shareA > 0)
+            // Who gives way alone ends up against the face of the other, wherever that one went.
+            // Two that give way stop where they met.
+            if (shareA > 0 && shareB > 0)
             {
-                a.Position = AtContact(a, entryTime);
-                a.Velocity = onXAxis ? new Vec2(0, a.Velocity.Y) : new Vec2(a.Velocity.X, 0);
+                StopAt(a, contact.OnXAxis, atA);
+                StopAt(b, contact.OnXAxis, PlaceAt(b, time));
+            }
+            else if (shareA > 0)
+            {
+                StopAt(a, contact.OnXAxis, AgainstFace(a.Position, boxA.Size, b.Position, boxB.Size, contact));
+            }
+            else
+            {
+                StopAt(b, contact.OnXAxis, AgainstFace(b.Position, boxB.Size, a.Position, boxA.Size,
+                    contact with { Direction = -contact.Direction }));
             }
 
-            if (shareB > 0)
-            {
-                b.Position = AtContact(b, entryTime);
-                b.Velocity = onXAxis ? new Vec2(0, b.Velocity.Y) : new Vec2(b.Velocity.X, 0);
-            }
+            return shareA > 0;
         }
 
-        private static Vec2 AtContact(CTransform transform, double entryTime) =>
-            new(transform.PreviousPosition.X + (transform.Position.X - transform.PreviousPosition.X) * entryTime,
-                transform.PreviousPosition.Y + (transform.Position.Y - transform.PreviousPosition.Y) * entryTime);
+        private static void StopAt(CTransform transform, bool onXAxis, Vec2 place)
+        {
+            transform.Position = onXAxis ? new Vec2(place.X, transform.Position.Y) : new Vec2(transform.Position.X, place.Y);
+            transform.Velocity = onXAxis ? new Vec2(0, transform.Velocity.Y) : new Vec2(transform.Velocity.X, 0);
+        }
 
         private void BuildSpatialGrid()
         {
@@ -413,7 +501,16 @@ namespace GameEngine.Core.Systems
         private void CollectCandidates(int index, CTransform transform, Vec2 size)
         {
             _candidates.Clear();
+            int order = _order[index];
             SweptCellRange(transform, size, out int minX, out int minY, out int maxX, out int maxY);
+
+            // One long floor makes the cells as large as itself, so most of what shares a cell is far
+            // away. A body can leave the box around its step only by being pushed, by no more than
+            // the solid that pushes it moves.
+            double slack = _longestPush + epsilon;
+            Vec2 from = transform.PreviousPosition, to = transform.Position;
+            double left = Math.Min(from.X, to.X) - slack, right = Math.Max(from.X, to.X) + size.X + slack;
+            double top = Math.Min(from.Y, to.Y) - slack, bottom = Math.Max(from.Y, to.Y) + size.Y + slack;
 
             for (int cellY = minY; cellY <= maxY; cellY++)
             {
@@ -424,10 +521,19 @@ namespace GameEngine.Core.Systems
 
                     foreach (int other in cell.Items)
                     {
-                        if (other <= index || _lastPairedWith[other] == index)
+                        if (_order[other] <= order || _lastPairedWith[other] == index)
                             continue;
 
                         _lastPairedWith[other] = index;
+                        _candidatePairs++;
+
+                        var (_, bbox, place) = _colliders.Items[other];
+                        Vec2 start = place.PreviousPosition, end = place.Position;
+                        if (start.X > right && end.X > right || start.Y > bottom && end.Y > bottom
+                            || start.X + bbox.Size.X < left && end.X + bbox.Size.X < left
+                            || start.Y + bbox.Size.Y < top && end.Y + bbox.Size.Y < top)
+                            continue;
+
                         _candidates.Add(other);
                     }
                 }
